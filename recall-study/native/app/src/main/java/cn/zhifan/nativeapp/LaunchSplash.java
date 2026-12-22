@@ -46,16 +46,27 @@ final class LaunchSplash extends View {
     private final Path coverLeft = new Path();
     private final Path coverRight = new Path();
     private final Path upperPage = new Path();
+    private final Path upperPageTrail = new Path();
     private final Path lowerPage = new Path();
+    private final Path returnTrail = new Path();
     private final Path loopPath = new Path();
-    private final Path arrowPath = new Path();
+    private final Path arrowUpper = new Path();
+    private final Path arrowLower = new Path();
     private final Path segment = new Path();
     private final RectF strokeRect = new RectF();
 
     private final PathMeasure coverLeftMeasure;
     private final PathMeasure coverRightMeasure;
+    private final PathMeasure upperPageMeasure;
+    private final PathMeasure returnMeasure;
     private final PathMeasure loopMeasure;
-    private final PathMeasure arrowMeasure;
+    private final PathMeasure arrowUpperMeasure;
+    private final PathMeasure arrowLowerMeasure;
+    private final float returnTotalLen;
+    private final float loopTotalLen;
+    private final float lowerLeg1Len;
+    private final float lowerPageLen;
+    private final float loopStartDist;
     private final float[] tipPos = new float[2];
     private final float[] tipTan = new float[2];
 
@@ -77,7 +88,6 @@ final class LaunchSplash extends View {
     private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint markStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint markFill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint pageWipePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tipGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint gleamPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint prismSweepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -89,9 +99,8 @@ final class LaunchSplash extends View {
     private final Matrix matA = new Matrix();
     private final Matrix matB = new Matrix();
     private final Matrix sweepMatrix = new Matrix();
-    private final Matrix pageMatrix = new Matrix();
-    private LinearGradient pageShader;
 
+    private final PathInterpolator returnCurve = new PathInterpolator(0.35f, 0.05f, 0.25f, 1f);
     private final PathInterpolator emblemReleaseCurve = new PathInterpolator(0.32f, 0f, 0.22f, 1f);
     private final PathInterpolator homeSettleCurve = new PathInterpolator(0.18f, 0.90f, 0.24f, 1f);
 
@@ -135,8 +144,16 @@ final class LaunchSplash extends View {
         buildMarkPaths();
         coverLeftMeasure = new PathMeasure(coverLeft, false);
         coverRightMeasure = new PathMeasure(coverRight, false);
+        upperPageMeasure = new PathMeasure(upperPageTrail, false);
+        returnMeasure = new PathMeasure(returnTrail, false);
         loopMeasure = new PathMeasure(loopPath, false);
-        arrowMeasure = new PathMeasure(arrowPath, false);
+        arrowUpperMeasure = new PathMeasure(arrowUpper, false);
+        arrowLowerMeasure = new PathMeasure(arrowLower, false);
+        returnTotalLen = returnMeasure.getLength();
+        loopTotalLen = loopMeasure.getLength();
+        lowerLeg1Len = (float) Math.hypot(36.667 - 75.5, 178.0 - 61.5);
+        lowerPageLen = lowerLeg1Len + (116f - 36.667f);
+        loopStartDist = lowerPageLen - 10f;
         sampleSparks();
 
         markStroke.setStyle(Paint.Style.STROKE);
@@ -144,7 +161,6 @@ final class LaunchSplash extends View {
         markStroke.setStrokeJoin(Paint.Join.ROUND);
 
         markFill.setStyle(Paint.Style.FILL);
-        pageWipePaint.setStyle(Paint.Style.FILL);
         rimPaint.setStyle(Paint.Style.STROKE);
         gleamPaint.setStrokeCap(Paint.Cap.ROUND);
 
@@ -158,13 +174,13 @@ final class LaunchSplash extends View {
         arcToSvg(coverLeft, 16.02f, 179.94f, 16f, false, false, 31.199f, 201f);
         coverLeft.lineTo(170f, 201f);
 
-        // Inner spine
-        coverRight.moveTo(195.856f, 45f);
-        coverRight.lineTo(114.694f, 45f);
-        arcToSvg(coverRight, 114.694f, 45f, 19f, false, false, 96.669f, 57.992f);
-        coverRight.lineTo(64f, 156f);
+        // Inner spine (grows from lower-left up and right to match left-to-right flow)
+        coverRight.moveTo(64f, 156f);
+        coverRight.lineTo(96.669f, 57.992f);
+        arcToSvg(coverRight, 96.669f, 57.992f, 19f, false, true, 114.694f, 45f);
+        coverRight.lineTo(195.856f, 45f);
 
-        // Upper page fill
+        // Upper page fill & clipped centerline trail
         upperPage.moveTo(114f, 58.5f);
         upperPage.lineTo(194.432f, 58.5f);
         arcToSvg(upperPage, 194.432f, 58.5f, 1.5f, false, true, 195.558f, 60.991f);
@@ -179,6 +195,10 @@ final class LaunchSplash extends View {
         arcToSvg(upperPage, 106.885f, 63.628f, 7.5f, false, true, 114f, 58.5f);
         upperPage.close();
 
+        upperPageTrail.moveTo(85f, 142f);
+        upperPageTrail.lineTo(114f, 66f);
+        upperPageTrail.lineTo(193f, 66f);
+
         // Lower page fill
         lowerPage.moveTo(36.667f, 185.5f);
         arcToSvg(lowerPage, 36.667f, 185.5f, 7.5f, false, true, 29.552f, 175.628f);
@@ -191,7 +211,16 @@ final class LaunchSplash extends View {
         lowerPage.lineTo(116f, 185.5f);
         lowerPage.close();
 
-        // Return loop stroke
+        // Single continuous centerline from upper-left lower-page tip through loop to arrow stem
+        returnTrail.moveTo(75.5f, 61.5f);
+        returnTrail.lineTo(36.667f, 178f);
+        returnTrail.lineTo(116f, 178f);
+        returnTrail.cubicTo(170f, 178f, 197f, 159f, 197f, 132f);
+        arcToSvg(returnTrail, 197f, 132f, 40f, true, false, 117f, 132f);
+        returnTrail.cubicTo(117f, 160f, 145f, 178f, 187f, 178f);
+        returnTrail.lineTo(230f, 178f);
+
+        // Return loop stroke (exact zhifan_mark.xml geometry)
         loopPath.moveTo(106f, 178f);
         loopPath.lineTo(116f, 178f);
         loopPath.cubicTo(170f, 178f, 197f, 159f, 197f, 132f);
@@ -199,10 +228,11 @@ final class LaunchSplash extends View {
         loopPath.cubicTo(117f, 160f, 145f, 178f, 187f, 178f);
         loopPath.lineTo(230f, 178f);
 
-        // Arrow head
-        arrowPath.moveTo(222f, 134.5f);
-        arrowPath.lineTo(236.5f, 178f);
-        arrowPath.lineTo(214.5f, 197.5f);
+        // Arrow wings growing outward from the meeting tip (236.5, 178)
+        arrowUpper.moveTo(236.5f, 178f);
+        arrowUpper.lineTo(222f, 134.5f);
+        arrowLower.moveTo(236.5f, 178f);
+        arrowLower.lineTo(214.5f, 197.5f);
     }
 
     private void sampleSparks() {
@@ -265,9 +295,6 @@ final class LaunchSplash extends View {
                 rimPaint.setShader(new LinearGradient(0f, 0f, LOGICAL, LOGICAL,
                         new int[]{0xc4e8f8ff, 0x4864adff, 0x2c419aff, 0x92d8f4ff},
                         new float[]{0f, 0.34f, 0.68f, 1f}, Shader.TileMode.CLAMP));
-                pageShader = new LinearGradient(-60f, -180f, 60f, 180f,
-                        new int[]{0x008be6ff, 0xd4aaddff, 0xfff7f7f9, 0xfff7f7f9},
-                        new float[]{0f, 0.14f, 0.32f, 1f}, Shader.TileMode.CLAMP);
                 auroraShaderA = new RadialGradient(0f, 0f, 1f,
                         new int[]{0xff419aff, 0x70247fff, 0x00247fff},
                         new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
@@ -298,9 +325,6 @@ final class LaunchSplash extends View {
                 rimPaint.setShader(new LinearGradient(0f, 0f, LOGICAL, LOGICAL,
                         new int[]{0xfaffffff, 0x5c68b4ff, 0x423482dc, 0xb8e6ffff},
                         new float[]{0f, 0.36f, 0.68f, 1f}, Shader.TileMode.CLAMP));
-                pageShader = new LinearGradient(-60f, -180f, 60f, 180f,
-                        new int[]{0x0066cdff, 0xc4248dff, ui.blue, ui.button},
-                        new float[]{0f, 0.16f, 0.36f, 1f}, Shader.TileMode.CLAMP);
                 auroraShaderA = new RadialGradient(0f, 0f, 1f,
                         new int[]{0xff248dff, 0x50095fe7, 0x00095fe7},
                         new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
@@ -317,7 +341,6 @@ final class LaunchSplash extends View {
             auroraA.setShader(auroraShaderA);
             auroraB.setShader(auroraShaderB);
             prismSweepPaint.setShader(prismSweepShader);
-            pageWipePaint.setShader(pageShader);
             markFill.setColor(coreColor);
         } else {
             coreColor = Color.WHITE;
@@ -334,8 +357,6 @@ final class LaunchSplash extends View {
             auroraB.setShader(null);
             prismSweepShader = null;
             prismSweepPaint.setShader(null);
-            pageShader = null;
-            pageWipePaint.setShader(null);
             markFill.setColor(Color.WHITE);
         }
         invalidate();
@@ -630,15 +651,25 @@ final class LaunchSplash extends View {
         c.scale(tileScale, tileScale);
         c.translate(-tileSize * 0.5f, -tileSize * 0.5f);
 
+        // Composite the entire emblem offscreen before applying alpha so overlapping strokes fade uniformly.
+        boolean useLayer = emblemAlpha < 0.999f;
+        int layerSave = -1;
+        float drawAlpha = useLayer ? 1f : emblemAlpha;
+        if (useLayer) {
+            float pad = tileSize * 0.40f;
+            layerSave = c.saveLayerAlpha(-pad, -pad, tileSize + pad, tileSize + pad,
+                    Math.round(255f * emblemAlpha));
+        }
+
         // Soft diffused shadow / aura behind the clear crystal tile.
-        if (ui.glass && emblemAlpha > 0.01f) {
+        if (ui.glass && drawAlpha > 0.01f) {
             c.save();
             c.scale(unit, unit);
-            auraPaint.setAlpha(Math.round(255f * emblemAlpha * (0.70f + 0.30f * clamp(t / 0.6f))));
+            auraPaint.setAlpha(Math.round(255f * drawAlpha * (0.70f + 0.30f * clamp(t / 0.6f))));
             c.drawCircle(LOGICAL * 0.5f, LOGICAL * 0.5f, 235f, auraPaint);
             if (!ui.dark) {
-                drawShadowLayer(c, 0f, 14f, 8f, 0x10, 0x0d2147, emblemAlpha);
-                drawShadowLayer(c, 0f, 5f, 1.5f, 0x0b, 0x0d2147, emblemAlpha);
+                drawShadowLayer(c, 0f, 14f, 8f, 0x10, 0x0d2147, drawAlpha);
+                drawShadowLayer(c, 0f, 5f, 1.5f, 0x0b, 0x0d2147, drawAlpha);
             }
             c.restore();
         }
@@ -648,11 +679,11 @@ final class LaunchSplash extends View {
         c.scale(unit, unit);
         c.clipPath(tilePath);
 
-        facePaint.setAlpha(Math.round(255f * emblemAlpha));
+        facePaint.setAlpha(Math.round(255f * drawAlpha));
         c.drawRect(0f, 0f, LOGICAL, LOGICAL, facePaint);
 
-        if (ui.glass && emblemAlpha > 0.01f) {
-            crystalSheenPaint.setAlpha(Math.round(255f * emblemAlpha));
+        if (ui.glass && drawAlpha > 0.01f) {
+            crystalSheenPaint.setAlpha(Math.round(255f * drawAlpha));
             c.drawRect(0f, 0f, LOGICAL, LOGICAL, crystalSheenPaint);
         }
 
@@ -660,37 +691,73 @@ final class LaunchSplash extends View {
         c.save();
         c.translate(MARK_OFFSET_X, MARK_OFFSET_Y);
 
-        float coverP = easeOutCubic(clamp((t - 0.08f) / 0.30f));
-        if (coverP > 0.005f) {
-            drawFlowingStroke(c, coverLeft, coverLeftMeasure, coverP, 7f, 0.90f * emblemAlpha);
-            drawFlowingStroke(c, coverRight, coverRightMeasure, coverP, 7f, 0.90f * emblemAlpha);
-        }
+        float coverLeftP = easeOutCubic(clamp((t - 0.04f) / 0.34f));
+        float returnP = returnCurve.getInterpolation(clamp((t - 0.06f) / 0.62f));
+        float innerP = easeOutCubic(clamp((t - 0.14f) / 0.32f));
+        float arrowP = easeOutCubic(clamp((t - 0.65f) / 0.16f));
 
-        float pageP = easeOutCubic(clamp((t - 0.12f) / 0.30f));
-        if (pageP > 0.005f) {
-            if (ui.glass && pageShader != null) {
-                float wipe = -180f + 420f * pageP;
-                pageMatrix.setRotate(18f);
-                pageMatrix.postTranslate(0f, wipe);
-                pageShader.setLocalMatrix(pageMatrix);
-                pageWipePaint.setAlpha(Math.round(255f * Math.min(1f, pageP * 1.4f) * emblemAlpha));
-                c.drawPath(upperPage, pageWipePaint);
-                c.drawPath(lowerPage, pageWipePaint);
-            } else {
-                markFill.setAlpha(Math.round(255f * pageP * emblemAlpha));
-                c.drawPath(upperPage, markFill);
-                c.drawPath(lowerPage, markFill);
+        float curDist = returnTotalLen * returnP;
+        float returnAlpha = Math.min(1f, returnP * 5f) * drawAlpha;
+        float loopProg = curDist > loopStartDist ? clamp((curDist - loopStartDist) / Math.max(1f, loopTotalLen)) : 0f;
+
+        // Pass 1: draw all outer halos underneath so no stroke glow slices across joints.
+        if (ui.glass) {
+            if (coverLeftP > 0.005f) {
+                drawStrokeGlow(c, coverLeft, coverLeftMeasure, coverLeftP, 7f, 0.90f * drawAlpha);
+            }
+            if (innerP > 0.005f) {
+                drawStrokeGlow(c, coverRight, coverRightMeasure, innerP, 7f, 0.90f * drawAlpha);
+                drawUpperPageGlow(c, innerP, drawAlpha);
+            }
+            if (returnP > 0.005f) {
+                drawLowerPageGlow(c, curDist, returnAlpha);
+                if (loopProg > 0.001f) {
+                    drawStrokeGlowRaw(c, loopPath, loopMeasure, loopProg, 15f, returnAlpha);
+                }
+            }
+            if (arrowP > 0.005f) {
+                drawStrokeGlow(c, arrowUpper, arrowUpperMeasure, arrowP, 14f, drawAlpha);
+                drawStrokeGlow(c, arrowLower, arrowLowerMeasure, arrowP, 14f, drawAlpha);
             }
         }
 
-        float loopP = easeInOutCubic(clamp((t - 0.22f) / 0.48f));
-        if (loopP > 0.005f) {
-            drawFlowingStroke(c, loopPath, loopMeasure, loopP, 15f, emblemAlpha);
+        // Pass 2: draw all solid cores on top for seamless joins matching zhifan_mark.xml.
+        if (coverLeftP > 0.005f) {
+            drawStrokeCore(c, coverLeft, coverLeftMeasure, coverLeftP, 7f, 0.90f * drawAlpha);
+        }
+        if (innerP > 0.005f) {
+            drawStrokeCore(c, coverRight, coverRightMeasure, innerP, 7f, 0.90f * drawAlpha);
+            if (innerP >= 0.995f) {
+                markFill.setAlpha(Math.round(255f * drawAlpha));
+                c.drawPath(upperPage, markFill);
+            } else {
+                float innerAlpha = Math.min(1f, innerP * 4f) * drawAlpha;
+                c.save();
+                c.clipPath(upperPage);
+                drawStrokeCoreRaw(c, upperPageTrail, upperPageMeasure, innerP, 16.5f, innerAlpha);
+                c.restore();
+            }
+        }
 
-            if (ui.glass && loopP > 0.02f && loopP < 0.99f) {
-                float dist = loopMeasure.getLength() * loopP;
-                if (loopMeasure.getPosTan(dist, tipPos, null)) {
-                    float fade = Math.min(1f, Math.min(loopP / 0.10f, (1f - loopP) / 0.14f)) * emblemAlpha;
+        if (returnP > 0.005f) {
+            // Lower page grows continuously from upper-left tip (75.5, 61.5) into the loop.
+            if (curDist >= lowerPageLen + 8.5f) {
+                markFill.setAlpha(Math.round(255f * drawAlpha));
+                c.drawPath(lowerPage, markFill);
+            } else if (curDist > 0.5f) {
+                c.save();
+                c.clipPath(lowerPage);
+                drawStrokeCoreByDist(c, returnMeasure, curDist, 16.5f, returnAlpha);
+                c.restore();
+            }
+
+            if (loopProg > 0.001f) {
+                drawStrokeCoreRaw(c, loopPath, loopMeasure, loopProg, 15f, returnAlpha);
+            }
+
+            if (ui.glass && returnP > 0.01f && returnP < 0.99f) {
+                if (returnMeasure.getPosTan(curDist, tipPos, null)) {
+                    float fade = Math.min(1f, Math.min(returnP / 0.08f, (1f - returnP) / 0.12f)) * drawAlpha;
                     tipGlow.setAlpha(Math.round(235f * fade));
                     c.save();
                     c.translate(tipPos[0], tipPos[1]);
@@ -700,19 +767,21 @@ final class LaunchSplash extends View {
                 }
             }
 
-            if (ui.glass) {
-                drawLoopSparks(c, loopP, t, emblemAlpha);
+            if (ui.glass && loopProg > 0.01f) {
+                drawLoopSparks(c, loopProg, t, drawAlpha);
             }
         }
 
-        float arrowP = easeOutCubic(clamp((t - 0.58f) / 0.20f));
         if (arrowP > 0.005f) {
-            drawFlowingStroke(c, arrowPath, arrowMeasure, arrowP, 14f, emblemAlpha);
-            if (ui.glass && arrowP > 0.25f && arrowP < 0.98f) {
-                float dist = arrowMeasure.getLength() * arrowP;
-                if (arrowMeasure.getPosTan(dist, tipPos, null)) {
-                    float fade = (float) Math.sin(arrowP * Math.PI) * emblemAlpha;
-                    drawGleam(c, tipPos[0], tipPos[1], 13f * fade, fade);
+            drawStrokeCoreRaw(c, arrowUpper, arrowUpperMeasure, arrowP, 14f, drawAlpha);
+            drawStrokeCoreRaw(c, arrowLower, arrowLowerMeasure, arrowP, 14f, drawAlpha);
+            if (ui.glass && arrowP > 0.15f && arrowP < 0.95f) {
+                float fade = (float) Math.sin(arrowP * Math.PI) * drawAlpha;
+                if (arrowUpperMeasure.getPosTan(arrowUpperMeasure.getLength() * arrowP, tipPos, null)) {
+                    drawGleam(c, tipPos[0], tipPos[1], 11f * fade, fade);
+                }
+                if (arrowLowerMeasure.getPosTan(arrowLowerMeasure.getLength() * arrowP, tipPos, null)) {
+                    drawGleam(c, tipPos[0], tipPos[1], 11f * fade, fade);
                 }
             }
         }
@@ -726,7 +795,7 @@ final class LaunchSplash extends View {
             sweepMatrix.setRotate(30f);
             sweepMatrix.postTranslate(cx, LOGICAL * 0.5f);
             prismSweepShader.setLocalMatrix(sweepMatrix);
-            float sweepFade = (float) Math.sin(sp * Math.PI) * emblemAlpha;
+            float sweepFade = (float) Math.sin(sp * Math.PI) * drawAlpha;
             prismSweepPaint.setAlpha(Math.round(255f * sweepFade));
             c.drawRect(0f, 0f, LOGICAL, LOGICAL, prismSweepPaint);
         }
@@ -734,22 +803,26 @@ final class LaunchSplash extends View {
         c.restore(); // unclip tilePath
 
         // Crisp Fresnel rim (0.90dp) in logical 304 space so gradient corners match exactly.
-        if (ui.glass && emblemAlpha > 0.01f) {
+        if (ui.glass && drawAlpha > 0.01f) {
             c.save();
             c.scale(unit, unit);
             float rimWidth = Math.max(1f, ui.density * 0.90f) / Math.max(0.01f, unit);
             float inset = rimWidth * 0.5f;
             strokeRect.set(inset, inset, LOGICAL - inset, LOGICAL - inset);
             rimPaint.setStrokeWidth(rimWidth);
-            rimPaint.setAlpha(Math.round(255f * emblemAlpha));
+            rimPaint.setAlpha(Math.round(255f * drawAlpha));
             c.drawRoundRect(strokeRect, Math.max(0f, TILE_RADIUS_UNIT - inset), Math.max(0f, TILE_RADIUS_UNIT - inset), rimPaint);
             c.restore();
 
             // Lighter volumetric EdgeBeam flowing around the crystal emblem (force=0 avoids inner clip seam).
             float edgePhase = 0.06f + 0.86f * clamp(t + eT * 0.14f);
-            float edgePulse = emblemAlpha * (0.50f + 0.34f * (float) Math.sin(clamp(t) * Math.PI));
+            float edgePulse = drawAlpha * (0.50f + 0.34f * (float) Math.sin(clamp(t) * Math.PI));
             emblemBeam.draw(c, tileSize, 0f, tileSize, tileRadius, tileRadius, tileRadius,
                     edgePhase, edgePulse, 0f, 0.80f);
+        }
+
+        if (useLayer) {
+            c.restoreToCount(layerSave);
         }
 
         c.restore();
@@ -778,23 +851,96 @@ final class LaunchSplash extends View {
         c.drawRect(0f, 0f, w, h, auroraB);
     }
 
-    private void drawFlowingStroke(Canvas c, Path full, PathMeasure measure, float progress, float baseWidth, float alphaScale) {
+    private void drawStrokeGlow(Canvas c, Path full, PathMeasure measure, float progress, float baseWidth, float alphaScale) {
         float env = Math.min(1f, progress * 1.8f) * alphaScale;
-        if (ui.glass) {
-            // Tight outer electric-blue halo (kept crisp, not hazy)
-            markStroke.setStrokeWidth(baseWidth * 1.70f);
-            markStroke.setColor(Ui.alpha(outerGlowColor, Math.round((ui.dark ? 50f : 30f) * env)));
-            drawPartialPath(c, full, measure, progress, markStroke);
+        if (env <= 0.004f) return;
+        // Tight outer electric-blue halo (kept crisp, not hazy)
+        markStroke.setStrokeWidth(baseWidth * 1.70f);
+        markStroke.setColor(Ui.alpha(outerGlowColor, Math.round((ui.dark ? 50f : 30f) * env)));
+        drawPartialPath(c, full, measure, progress, markStroke);
 
-            // Clean middle cyan sheath
-            markStroke.setStrokeWidth(baseWidth * 1.32f);
-            markStroke.setColor(Ui.alpha(midGlowColor, Math.round((ui.dark ? 115f : 72f) * env)));
-            drawPartialPath(c, full, measure, progress, markStroke);
+        // Clean middle cyan sheath
+        markStroke.setStrokeWidth(baseWidth * 1.32f);
+        markStroke.setColor(Ui.alpha(midGlowColor, Math.round((ui.dark ? 115f : 72f) * env)));
+        drawPartialPath(c, full, measure, progress, markStroke);
+    }
+
+    private void drawStrokeGlowRaw(Canvas c, Path full, PathMeasure measure, float progress, float baseWidth, float alphaScale) {
+        if (alphaScale <= 0.004f) return;
+        markStroke.setStrokeWidth(baseWidth * 1.70f);
+        markStroke.setColor(Ui.alpha(outerGlowColor, Math.round((ui.dark ? 50f : 30f) * alphaScale)));
+        drawPartialPath(c, full, measure, progress, markStroke);
+
+        markStroke.setStrokeWidth(baseWidth * 1.32f);
+        markStroke.setColor(Ui.alpha(midGlowColor, Math.round((ui.dark ? 115f : 72f) * alphaScale)));
+        drawPartialPath(c, full, measure, progress, markStroke);
+    }
+
+    private void drawLowerPageGlow(Canvas c, float curDist, float alphaScale) {
+        if (alphaScale <= 0.004f || curDist <= 0.5f) return;
+        c.save();
+        if (curDist < lowerPageLen && returnMeasure.getPosTan(curDist, tipPos, null)) {
+            if (curDist < lowerLeg1Len) {
+                c.clipRect(16f, 48f, 92f, tipPos[1] + 10f);
+            } else {
+                c.clipRect(16f, 48f, tipPos[0] + 10f, 198f);
+            }
         }
-        // Crisp bright core
+        // Trace the exact lowerPage perimeter so the upper-left slanted tip never gets a round-cap blob.
+        markStroke.setStrokeWidth(10.5f);
+        markStroke.setColor(Ui.alpha(outerGlowColor, Math.round((ui.dark ? 50f : 30f) * alphaScale)));
+        c.drawPath(lowerPage, markStroke);
+
+        markStroke.setStrokeWidth(4.8f);
+        markStroke.setColor(Ui.alpha(midGlowColor, Math.round((ui.dark ? 115f : 72f) * alphaScale)));
+        c.drawPath(lowerPage, markStroke);
+        c.restore();
+    }
+
+    private void drawUpperPageGlow(Canvas c, float innerP, float alphaScale) {
+        float env = Math.min(1f, innerP * 1.8f) * alphaScale;
+        if (env <= 0.004f) return;
+        c.save();
+        if (innerP < 0.995f && upperPageMeasure.getPosTan(upperPageMeasure.getLength() * innerP, tipPos, null)) {
+            if (innerP < 0.52f) {
+                c.clipRect(64f, tipPos[1] - 10f, 128f, 162f);
+            } else {
+                c.clipRect(64f, 44f, tipPos[0] + 10f, 162f);
+            }
+        }
+        // Trace the exact upperPage perimeter so slanted cuts never grow round-cap ghost blobs.
+        markStroke.setStrokeWidth(10.5f);
+        markStroke.setColor(Ui.alpha(outerGlowColor, Math.round((ui.dark ? 50f : 30f) * env)));
+        c.drawPath(upperPage, markStroke);
+
+        markStroke.setStrokeWidth(4.8f);
+        markStroke.setColor(Ui.alpha(midGlowColor, Math.round((ui.dark ? 115f : 72f) * env)));
+        c.drawPath(upperPage, markStroke);
+        c.restore();
+    }
+
+    private void drawStrokeCore(Canvas c, Path full, PathMeasure measure, float progress, float baseWidth, float alphaScale) {
+        float env = Math.min(1f, progress * 1.8f) * alphaScale;
+        if (env <= 0.004f) return;
         markStroke.setStrokeWidth(baseWidth);
         markStroke.setColor(Ui.alpha(coreColor, Math.round(255f * env)));
         drawPartialPath(c, full, measure, progress, markStroke);
+    }
+
+    private void drawStrokeCoreRaw(Canvas c, Path full, PathMeasure measure, float progress, float baseWidth, float alphaScale) {
+        if (alphaScale <= 0.004f) return;
+        markStroke.setStrokeWidth(baseWidth);
+        markStroke.setColor(Ui.alpha(coreColor, Math.round(255f * alphaScale)));
+        drawPartialPath(c, full, measure, progress, markStroke);
+    }
+
+    private void drawStrokeCoreByDist(Canvas c, PathMeasure measure, float dist, float baseWidth, float alphaScale) {
+        if (alphaScale <= 0.004f || dist <= 0.05f) return;
+        markStroke.setStrokeWidth(baseWidth);
+        markStroke.setColor(Ui.alpha(coreColor, Math.round(255f * alphaScale)));
+        segment.rewind();
+        measure.getSegment(0f, dist, segment, true);
+        c.drawPath(segment, markStroke);
     }
 
     private void drawLoopSparks(Canvas c, float loopP, float t, float alphaScale) {
@@ -845,9 +991,5 @@ final class LaunchSplash extends View {
     private static float easeOutCubic(float t) {
         float inv = 1f - t;
         return 1f - inv * inv * inv;
-    }
-
-    private static float easeInOutCubic(float t) {
-        return t < 0.5f ? 4f * t * t * t : 1f - (float) Math.pow(-2f * t + 2f, 3.0) * 0.5f;
     }
 }

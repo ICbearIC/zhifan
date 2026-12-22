@@ -208,7 +208,7 @@ final class FilesHub {
         card.addView(u.text(a.bank.optString("title")+"  ·  已练 "+a.records().length()+" 题",15,u.blue,false));card.addView(u.gap(11));
         card.addView(u.text("记录保存在本机，包含进度、计划、收藏和回顾日历。旧版用户可先在原应用导出记录，再在这里导入。同一门课只需迁移一次。",15,u.muted,false));card.addView(u.gap(18));
         LinearLayout row=u.row();u.weight(row,u.clearButton("导出记录",()->pick(PROGRESS)));row.addView(u.space(10));u.weight(row,u.button("导入记录",false,()->pick(RECORDS)));
-        card.addView(row);l.addView(card);l.addView(u.gap(18));l.addView(u.text("知返·原生   2.1.4   ·   离线使用",14,u.muted,false));return a.scroll(l);
+        card.addView(row);l.addView(card);l.addView(u.gap(18));l.addView(u.text("知返·原生   2.1.5   ·   离线使用",14,u.muted,false));return a.scroll(l);
     }
     private View feedbackOptions(){
         Ui u=a.u;
