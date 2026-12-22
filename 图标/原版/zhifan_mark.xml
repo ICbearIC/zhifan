@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two upright books seen from above. The lower page continues through the loop. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="456" android:viewportHeight="456">
+    <!-- The central 304 units correspond to the nominal 72 dp launcher mask. -->
+    <group android:translateX="104" android:translateY="100">
+        <path android:name="covers"
+            android:strokeColor="#FFFFFF" android:strokeWidth="7"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M56 55 L16.02 179.94 A16 16 0 0 0 31.199 201 H170 M205 45 H114.694 A19 19 0 0 0 96.669 57.992 L64 156"/>
+        <path android:name="upper-page"
+            android:strokeColor="#FFFFFF" android:strokeWidth="15"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M84 154 L114 66 H194"/>
+        <path android:name="lower-page"
+            android:strokeColor="#FFFFFF" android:strokeWidth="15"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M75 62 L36.6667 178 H116"/>
+        <path android:name="loop"
+            android:strokeColor="#FFFFFF" android:strokeWidth="15"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M106 178 H116 C170 178 197 159 197 132 A40 40 0 1 0 117 132 C117 160 145 178 187 178 H236"/>
+        <path android:name="arrow"
+            android:strokeColor="#FFFFFF" android:strokeWidth="15"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M212 154 L236 178 L212 202"/>
+    </group>
+</vector>

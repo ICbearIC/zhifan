@@ -1,0 +1,194 @@
+/* A quiet base for each reading surface, with reflected light near the controls. */
+:root[data-glass=true]{
+  --wash:191,214,245;--glow:224,236,251;--panel:#ffffffef;
+  --lip:#fffffffa;--edge:#819abc22;--ink-shadow:44,65,96;
+  --glass-tint:#0060d4;--danger-glass:#ffe0df;--uncertain-glass:#ffedc8;--success-glass:#d9f5e5;
+  --danger-ink:#b12429;--uncertain-ink:#824605;--success-ink:#12663b;
+  --sheet-radius:28px;--radius:24px;
+  --sheet-light:inset 0 1px 0 var(--lip),inset 0 0 0 var(--hairline) var(--edge),0 7px 24px rgba(var(--ink-shadow),.045);
+  --float-light:inset 0 1px 1px var(--lip),inset 0 -1px 2px var(--edge),0 3px 12px rgba(var(--ink-shadow),.08);
+}
+:root[data-theme=paper][data-glass=true]{
+  --wash:204,217,194;--glow:234,222,194;--panel:#fffef9f5;
+  --edge:#66584424;--lip:#fffef9;--ink-shadow:50,58,40;--sheet-radius:21px;--radius:19px;
+  --glass-tint:#214f44;--danger-glass:#fbe4d8;--uncertain-glass:#f9ebc8;--success-glass:#deeee0;
+  --danger-ink:#9d391f;--uncertain-ink:#74470a;--success-ink:#185332;
+}
+:root[data-theme=night][data-glass=true]{
+  --wash:29,52,78;--glow:28,38,56;--panel:#1a1c21f7;
+  --lip:#ffffff1c;--edge:#b6caeb22;--ink-shadow:0,0,0;
+  --glass-tint:#085ec9;--danger-glass:#4e252b;--uncertain-glass:#493719;--success-glass:#143f31;
+  --danger-ink:#ffa6a2;--uncertain-ink:#ffcf72;--success-ink:#7ee6ae;
+}
+:root[data-glass=true] body:before{
+  content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(ellipse 680px 46% at 64% 100%,rgba(var(--wash),.56),transparent),
+    radial-gradient(ellipse 640px 50% at 27% 26%,rgba(var(--glow),.48),transparent);
+}
+:root[data-glass=true] :is(.taskPanel,.focusToday,.menuGroup,.monthSheet,#recapRows,.looks .swatches,.looks .glassChoice,.page:not(.recap),dialog:not(.photoModal)){
+  border-color:transparent;background-color:var(--panel);box-shadow:var(--sheet-light)
+}
+:root[data-theme=paper][data-glass=true] .overview :is(.focusToday,.taskPanel){
+  background:none;box-shadow:none;border-top-color:var(--line)
+}
+:root[data-glass=true] :is(.focusToday,.menuGroup,.taskPanel,.monthSheet,#recapRows){border-radius:var(--radius)}
+:root[data-glass=true] :is(.recapFilters label,.recapFilters select){background-color:var(--panel);box-shadow:var(--sheet-light)}
+:root[data-glass=true] .dayHeading .freeEntry{padding-inline:14px 9px;font-size:.93rem;
+  background-color:var(--panel);box-shadow:var(--float-light);border-radius:30px;min-height:38px}
+:root[data-glass=true] .dayHeading .row{min-height:45px}
+:root[data-glass=true] .planProgress i,:root[data-glass=true] .exercise .lineTrack i{border-radius:12px}
+:root[data-glass=true] .tabBar:after{opacity:.32}
+/* Fade long explanations out before the fixed result label. One continuous
+   surface beneath both rows avoids a visible seam above the tab bar. */
+:root[data-glass=true] #main[data-actions=true]+.tabBar:before{
+  inset:auto 0 0;height:calc(100% + var(--actions) + 10px);
+  background:radial-gradient(ellipse 640px 82% at 64% 100%,rgba(var(--wash),.26),transparent),
+    linear-gradient(transparent,var(--canvas) 22px)
+}
+:root[data-glass=true] #main[data-actions=true]+.tabBar:after{display:none}
+:root[data-glass=true] #main:is([data-page=cards],[data-page=run],[data-page=redo]){
+  --actionWidth:min(92vw,600px);padding-top:12px;
+}
+:root[data-glass=true] .exercise .work{
+  border:none;background:transparent;box-shadow:none;gap:13px;min-width:0
+}
+:root[data-glass=true] .exercise .runBar{
+  padding:0 3px;min-height:43px;border:0;gap:9px
+}
+:root[data-glass=true] .exercise .runBar b{
+  color:var(--text);font-size:.91rem;font-weight:530;line-height:1.45
+}
+:root[data-glass=true] .exercise .runBar button{
+  background:var(--panel);box-shadow:var(--float-light);border-radius:26px;gap:2px;
+  padding:0 15px 0 9px;min-height:39px;font-size:.93rem
+}
+:root[data-glass=true] .exercise .runBar .shuffle{padding-inline:13px;gap:5px}
+:root[data-glass=true] .exercise .runBar button svg{stroke-width:2.15}
+:root[data-glass=true] .exercise .modes{
+  padding:4px;min-height:44px;height:auto;flex-shrink:0;
+  border:none;border-radius:26px;background:var(--selection);box-shadow:inset 0 1px 2px rgba(var(--ink-shadow),.04)
+}
+:root[data-glass=true] .exercise .modes>div{height:auto;gap:0;align-items:stretch}
+:root[data-glass=true] .exercise .mode{
+  flex:1;min-height:36px;height:auto;gap:0;min-width:0;line-height:1.25;
+  padding:4px 0;font-size:.91rem;color:var(--text);border-radius:23px;font-weight:440;
+}
+:root[data-glass=true] .exercise .mode[aria-pressed=true]{
+  background:var(--panel);box-shadow:var(--float-light);color:var(--navy);font-weight:620
+}
+:root[data-glass=true] .exercise .mode:after{display:none}
+:root[data-glass=true] .exercise :is(.cardBody,.empty){
+  position:relative;border-radius:var(--sheet-radius);background:var(--panel);
+  box-shadow:var(--sheet-light);padding:18px 26px 26px;
+}
+:root[data-glass=true] .exercise .cardBody{min-width:0}
+:root[data-glass=true] .exercise .track{gap:12px;margin-block:-5px 6px}
+:root[data-glass=true] .exercise .turnStep{min-height:42px;font-weight:480}
+:root[data-glass=true] .exercise .segments i,:root[data-glass=true] .exercise .lineTrack{height:4px}
+:root[data-glass=true] .exercise .fraction b{color:var(--navy);font-weight:600}
+:root[data-glass=true] .exercise .cardBody>.row:not(.track){
+  padding-block:6px 0;border-top:var(--hairline) solid var(--line)
+}
+:root[data-glass=true] .exercise .tag:not(.hot){font-size:.86rem;font-weight:440}
+:root[data-glass=true] .exercise .tag.hot{font-size:.83rem;color:var(--fuzzy)}
+:root[data-glass=true] .exercise .bookmark{min-height:37px;min-width:38px;border-radius:50%}
+:root[data-glass=true] .exercise .bookmark.on{color:var(--blue)}
+:root[data-glass=true] .exercise .sourceCaption{font-size:.84rem;margin-bottom:12px;line-height:1.55}
+:root[data-glass=true] .exercise .front:not(.gaps,.math) h3{
+  font-size:clamp(1.45rem,5.9vw,1.8rem);line-height:1.5;font-weight:670
+}
+:root[data-glass=true] .exercise :is(.front,.answer){padding-inline:0;padding-block:18px 28px}
+:root[data-glass=true] .exercise :is(.coverAnswer,.sourceButton,.blank){border-radius:18px}
+:root[data-glass=true] .exercise :is(.coverAnswer,.sourceButton){
+  background:var(--soft);color:var(--blue);font-weight:480;box-shadow:inset 0 0 0 var(--hairline) var(--edge)
+}
+:root[data-glass=true] .exercise .answer .coverAnswer{margin:14px 0 6px}
+:root[data-glass=true] .exercise .answer .originalText{margin-top:18px;line-height:1.95;font-weight:450}
+:root[data-glass=true] .exercise .options button{border-radius:18px;box-shadow:inset 0 0 0 var(--hairline) var(--edge)}
+:root[data-glass=true] .exercise .gaps .blank{border:0;box-shadow:inset 0 0 0 1px var(--highlight)}
+:root[data-glass=true] .exercise .gaps .blank[aria-pressed=true]{border-radius:12px}
+:root[data-glass=true] .exercise .explain{line-height:1.8}
+
+/* Keep layout and hit areas stable. The tinted shader sits under native labels. */
+:root[data-glass=true]{--actions:72px}
+:root[data-glass=true] .exercise .ratings{gap:10px}
+:root[data-glass=true] .exercise :is(.reveal,.ratings,.nextBar){height:52px;bottom:calc(var(--tabHeight) + 10px)}
+:root[data-glass=true] .exercise .ratings button{height:100%;font-size:.95rem;min-width:0;font-weight:570;gap:5px;line-height:1.1}
+:root[data-glass=true] .exercise .nextBar>button{min-width:45%}
+:root[data-glass=true] .exercise .nextBar b{font-size:.96rem;font-weight:560}
+:root[data-glass=true] .exercise .nextBar b svg{flex:none}
+:root[data-glass=true] :is(.exercise .ratings>button,.exercise .nextBar>button,.replayActions button,.focusToday .begin){
+  position:relative
+}
+:root[data-glass=true] :is(.exercise button.reveal,.exercise .ratings>button,.exercise .nextBar>button,.replayActions button,.focusToday .begin){
+  --material:var(--glass-tint);--touch-x:50%;
+  color:var(--on-btn);border-radius:99px;isolation:isolate;overflow:visible;
+  border:none;filter:none;white-space:nowrap;
+  background:linear-gradient(163deg,#ffffff1c,transparent 46%),var(--material);
+  box-shadow:inset 0 1.5px 1.5px #ffffff75,inset 0 -1.25px 1px #ffffff4a,
+    inset 0 0 0 var(--hairline) #ffffff32,0 4px 10px rgba(var(--ink-shadow),.095);
+  touch-action:manipulation;-webkit-user-select:none;user-select:none;
+  transition:transform 85ms ease-out
+}
+:root[data-glass=true] .exercise .ratings .red{--material:var(--danger-glass);color:var(--danger-ink)}
+:root[data-glass=true] .exercise .ratings .gold{--material:var(--uncertain-glass);color:var(--uncertain-ink)}
+:root[data-glass=true] .exercise .ratings .green{--material:var(--success-glass);color:var(--success-ink)}
+:root[data-glass=true] .replayActions button.secondary{--material:var(--surface);color:var(--blue)}
+:root[data-glass=true] .exercise .ratings button svg{width:19px;height:19px}
+:root[data-glass=true] .exercise button.reveal{font-size:1.06rem}
+:root[data-glass=true] :is(.exercise button,.replayActions button,.focusToday button)[data-lit]{
+  background:transparent;box-shadow:none
+}
+.actionLens{position:absolute;visibility:hidden;pointer-events:none;z-index:-1;max-width:none;width:0;height:0}
+button[data-lit]>.actionLens{visibility:visible}
+:root[data-glass=true] button[data-lit]::after{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;border-radius:inherit;
+  background:linear-gradient(180deg,#ffffff15,transparent 40%,transparent 78%,#ffffff08);
+  box-shadow:inset 0 1px 1px #ffffff61,inset 0 -1px 1px #ffffff26
+}
+:root[data-glass=true] button[data-lit][data-pressed]::after{
+  background:radial-gradient(ellipse 80px 38px at var(--touch-x) 0%,#ffffff54,transparent),
+    linear-gradient(180deg,#ffffff18,transparent 35%,transparent 75%,#ffffff17)
+}
+.actionWake{pointer-events:none;position:fixed;z-index:24;border-radius:999px;
+  box-shadow:inset 0 -1px 2px #fff5,inset 0 1px 1px #fff9;opacity:0}
+@media(prefers-reduced-motion:no-preference){
+  :root[data-glass=true] :is(.exercise button,.replayActions button,.focusToday button)[data-pressed]{
+    transform:scale(.969,.906)
+  }
+  :root[data-glass=true] button[data-pressed]:not([data-lit]){
+    background:radial-gradient(ellipse at var(--touch-x) 15%,#ffffff49,transparent 65%),var(--material)
+  }
+}
+@media(max-width:660px){
+  :root[data-glass=true] .exercise .work{gap:12px}
+  :root[data-glass=true] .exercise :is(.cardBody,.empty){padding:13px 19px 19px}
+  :root[data-glass=true] .exercise .track{gap:9px}
+  :root[data-glass=true] .exercise .runBar b{font-size:.86rem}
+  :root[data-glass=true] .exercise .tag:not(.hot){font-size:.81rem}
+  :root[data-glass=true] .exercise .sourceCaption{font-size:.82rem}
+  :root[data-glass=true] .exercise .runBar button{font-size:.89rem}
+  :root[data-glass=true] .exercise .modes .mode{font-size:.86rem}
+  :root[data-glass=true] .exercise .ratings{gap:8px}
+  :root[data-glass=true] .exercise .ratings button{font-size:.91rem;gap:4px}
+  :root[data-glass=true] .exercise .nextBar b{font-size:.91rem}
+}
+@media(max-width:390px){
+  :root[data-glass=true] .exercise .ratings button{font-size:.86rem;padding-inline:2px}
+  :root[data-glass=true] .exercise .ratings{gap:6px}
+  :root[data-glass=true] .exercise .ratings button svg{width:16px;height:16px}
+  :root[data-glass=true] .exercise .track{gap:6px}
+  :root[data-glass=true] .exercise :is(.cardBody,.empty){padding-inline:14px}
+  :root[data-glass=true] .exercise .runBar{gap:5px;padding-inline:0}
+  :root[data-glass=true] .exercise .runBar :is(button,b){font-size:.81rem}
+  :root[data-glass=true] .exercise .runBar button{padding-inline:6px 10px}
+  :root[data-glass=true] .exercise .nextBar b{font-size:.86rem}
+  :root[data-glass=true] .exercise .nextBar{padding-left:0;gap:5px}
+  :root[data-glass=true] .exercise .nextBar>button{padding-inline:10px}
+}
+@media(max-height:540px){
+  :root[data-glass=true]{--actions:58px}
+  :root[data-glass=true] .exercise :is(.reveal,.ratings,.nextBar){height:44px;bottom:calc(var(--tabHeight) + 7px)}
+  :root[data-glass=true] .exercise .work{gap:7px}
+}
+

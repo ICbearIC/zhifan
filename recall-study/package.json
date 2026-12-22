@@ -1,0 +1,13 @@
+{
+  "name": "zhifan-study",
+  "private": true,
+  "version": "2.0.0",
+  "description": "基于本地题库的记忆卡和短测练习",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "standalone": "node scripts/standalone.mjs",
+    "test": "node --test",
+    "start": "node scripts/preview.mjs"
+  },
+  "engines": { "node": ">=18.17" }
+}

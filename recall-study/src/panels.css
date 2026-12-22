@@ -1,0 +1,162 @@
+/* One readable prompt shared by practice, history and lists. */
+.questionStem{
+  display:block;max-width:100%;text-align:left;white-space:pre-line;overflow-wrap:anywhere;
+  font-size:.98rem;line-height:1.72;font-weight:450;color:var(--text);
+  margin:4px 0 16px;align-self:stretch;padding:0 0 14px;
+  border-bottom:var(--hairline) solid var(--line)
+}
+.questionGroup{align-self:stretch;min-width:0;max-width:100%;text-align:left}
+.exercise .cardBody .questionGroup .sourceCaption{
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;margin:0 0 5px;
+  font-size:.79rem;overflow-wrap:anywhere
+}
+.questionGroup .sourceCaption>span{color:var(--blue);font-weight:560;letter-spacing:.03em}
+.exercise .cardBody .topicGroup .sourceCaption{justify-content:center;text-align:center}
+.exercise .topicGroup .questionStem{text-align:center;border:0;color:var(--muted);padding:0;margin:2px 0 13px;font-size:.92rem}
+:is(summary,.taskQuestions) .questionStem{
+  font-size:.9rem;color:var(--muted);line-height:1.65;
+  margin:8px 0 5px;padding:0;border:none;font-weight:400
+}
+.exercise :is(.gaps,.math,.quiz)>.questionGroup+h3{text-align:left;line-height:1.72}
+.exercise .questionGroup+h3{max-width:100%;overflow-wrap:anywhere}
+.exercise .questionGroup .sourceLine{margin:0 0 10px}
+.exercise .cardBody :is(.gaps,.math):has(.questionGroup){padding-block:8px 16px}
+@media(max-width:390px){
+  .questionStem{font-size:.94rem;line-height:1.65;margin-bottom:13px;padding-bottom:12px}
+}
+
+/* Tinted perimeter light. No continuous animation or canvas on reading surfaces. */
+:root{
+  --arc:39,127,236;--arc-white:197,230,255;--arc-power:.53;
+  --fold-ease:cubic-bezier(.2,.69,.23,1)
+}
+:root[data-theme=night]{
+  --arc:65,154,255;--arc-white:170,221,255;--arc-power:.86
+}
+:root[data-theme=paper]{
+  --arc:60,133,114;--arc-white:199,246,223;--arc-power:.54
+}
+:root[data-theme=night][data-glass=true]{
+  --canvas:#080a0e;--surface:#181c22;--soft:#212730;--panel:#171b21fa;
+  --edge:#acc8e624;--line:#313842;--muted:#a8b3c2;--quiet:#8c99ab;
+  --wash:22,45,74;--glow:24,36,54;
+}
+:root[data-glass=true] :is(.monthSheet,.focusToday,.taskPanel,.menuGroup,.exercise .cardBody,dialog){
+  font-variant-numeric:tabular-nums
+}
+:root[data-glass=true] :is(.focusToday,.taskPanel,.menuGroup,dialog,.exercise .cardBody,.monthSheet){
+  background-image:linear-gradient(135deg,rgba(var(--arc-white),.045),transparent 28%);
+}
+:root[data-glass=true] :is(.focusToday,.cardBody,.monthSheet){position:relative}
+:root[data-glass=true] :is(.taskQuestions,article>details>.detail){
+  border-radius:16px;
+  background:linear-gradient(132deg,rgba(var(--arc),.055),transparent 36%),var(--soft);
+  box-shadow:inset 0 0 0 var(--hairline) var(--edge)
+}
+:root[data-glass=true] .taskQuestions .secondary,
+:root[data-glass=true] article>details>.detail .secondary{
+  color:var(--blue);background:var(--panel);border:none;
+  border-radius:22px;box-shadow:var(--float-light)
+}
+:root[data-glass=true] dialog:not(.photoModal){
+  border-radius:var(--sheet-radius);background-color:var(--surface);box-shadow:var(--sheet-light),0 18px 65px #0002
+}
+:root[data-glass=true] dialog .iconBtn[data-act=close]{
+  border-radius:50%;border:0;background:var(--soft);width:34px;height:34px;
+  box-shadow:inset 0 0 0 var(--hairline) var(--edge);color:var(--text)
+}
+:root[data-glass=true] .task>summary>svg,
+:root[data-glass=true] .recapItem .recapMeta>svg{
+  transition:transform 202ms var(--fold-ease),color 125ms
+}
+:root[data-glass=true] .task[open] summary>svg,
+:root[data-glass=true] .recapItem[open] .recapMeta>svg{color:var(--blue)}
+:root[data-glass=true] .task[data-folding=close] summary>svg,
+:root[data-glass=true] .recapItem[data-folding=close] .recapMeta>svg{transform:none;color:var(--quiet)}
+/* Keep the same margin geometry with and without a crop. The two painted
+   edges are bounded strips, even when a task contains hundreds of lines. */
+:root[data-glass=true] :is(details.task,article>details){display:flow-root}
+details[data-folding]{position:relative;border-radius:0 0 16px 16px;overflow:hidden;overflow:clip;overflow-anchor:none}
+details[data-folding]>.foldGlow{
+  position:absolute;inset:auto 0 0;overflow:hidden;pointer-events:none;
+  border-radius:16px;opacity:0;z-index:1
+}
+.foldGlow::before,.foldGlow::after{
+  content:'';position:absolute;left:0;right:0;pointer-events:none
+}
+.foldGlow::before{
+  top:0;height:94px;border-radius:16px 16px 0 0;
+  background:radial-gradient(ellipse 70% 110% at 4% 0,rgba(var(--arc),.13),transparent 80%),
+    radial-gradient(ellipse 64% 68% at 94% -15%,rgba(var(--arc-white),.36),transparent);
+  box-shadow:inset 0 1.5px 0 rgba(var(--arc),.57),inset 0 3px 9px -5px rgba(var(--arc),.91);
+  -webkit-mask-image:linear-gradient(#000 8%,transparent 100%);mask-image:linear-gradient(#000 8%,transparent 100%)
+}
+.foldGlow::after{
+  bottom:0;height:46px;border-radius:0 0 16px 16px;
+  background:radial-gradient(ellipse 76% 100% at 42% 0,transparent 55%,rgba(var(--arc),.12) 83%,rgba(var(--arc-white),.56) 96%,rgba(var(--arc),.40)),
+    linear-gradient(transparent 5%,var(--soft) 96%);
+  box-shadow:inset 0 -1.5px 0 rgba(var(--arc),.75),inset 0 -4px 10px -4px rgba(var(--arc),.55)
+}
+.frameLight{
+  display:block;position:absolute;inset:0;pointer-events:none;z-index:1;opacity:0;
+  transform-origin:left center;border-radius:inherit;
+  background:radial-gradient(ellipse at 100% 0%,rgba(var(--arc),.12),transparent 31%),
+    radial-gradient(ellipse at 0% 100%,rgba(var(--arc),.1),transparent 23%);
+  box-shadow:inset 0 0 0 1px rgba(var(--arc),.56),inset 0 1px 2px rgba(var(--arc-white),.9),
+    inset -4px 0 16px -8px rgb(var(--arc)),inset 5px 0 18px -9px rgb(var(--arc))
+}
+/* Two equal and opposite translations reveal the sheet without resampling
+   its text. The rounded leading edge and its light are rasterized once. */
+.sheetWindow,.sheetCrop,.sheetFace{display:contents}
+@media(prefers-reduced-motion:no-preference){
+  :root[data-glass=true] #dialog,:root[data-glass=true] #dialog::backdrop{transition:none}
+  :root[data-glass=true] #dialog{
+    --flight:310ms;--curve:cubic-bezier(.27,.43,.24,1);--bow:min(26vw,125px);
+    background:none;padding:0;overflow-x:hidden;overflow-y:auto;
+    --motion:glideIn;--halo:glintIn
+  }
+  :root[data-glass=true] #dialog[open]{animation:rimIn var(--flight) ease-out}
+  :root[data-glass=true] #dialog[open]::backdrop{animation:shadeIn 195ms ease-out}
+  :root[data-glass=true] #dialog[data-fold-away]:not([open]){
+    --flight:215ms;--curve:cubic-bezier(.5,.05,.72,.62);
+    --motion:glideOut;--halo:glintOut;
+    display:block;position:fixed;inset:0;margin:auto;height:fit-content;pointer-events:none;
+    z-index:70;animation:rimOut var(--flight) ease-in both
+  }
+  /* Clipping without a scroll container prevents autofocus from panning the arc. */
+  :root[data-glass=true] #dialog .sheetWindow{display:block;overflow:hidden;overflow:clip}
+  :root[data-glass=true] #dialog :is(.sheetCrop,.sheetFace){
+    display:block;animation:var(--motion) var(--flight) var(--curve) both
+  }
+  :root[data-glass=true] #dialog .sheetCrop{
+    --offset:-88%;position:relative;overflow:hidden;overflow:clip;
+    width:calc(100% + var(--bow));border-radius:0 var(--bow) var(--bow) 0 / 0 50% 50% 0
+  }
+  :root[data-glass=true] #dialog .sheetFace{
+    --offset:88%;padding:var(--sheet-pad);padding-right:calc(var(--sheet-pad) + var(--bow));
+    background:linear-gradient(135deg,rgba(var(--arc-white),.055),transparent 28%),var(--surface)
+  }
+  :root[data-glass=true] #dialog .sheetCrop::after{
+    content:'';position:absolute;inset:0;pointer-events:none;opacity:0;z-index:2;
+    border-radius:inherit;animation:var(--halo) var(--flight) linear both;
+    box-shadow:inset -1px 0 1px rgba(var(--arc-white),.94),
+      inset -13px 0 16px -7px rgba(var(--arc-white),var(--arc-power)),
+      inset -24px 0 40px -8px rgba(var(--arc),var(--arc-power)),
+      inset 0 -5px 12px -6px rgba(var(--arc),.86),
+      inset 0 5px 12px -6px rgba(var(--arc),.86)
+  }
+  :root[data-glass=true] body:has(#dialog[data-fold-away]:not([open]))::after{
+    content:"";position:fixed;inset:0;background:#0005;pointer-events:none;z-index:69;
+    animation:shadeIn 205ms ease-in reverse both
+  }
+  :root[data-theme=night][data-glass=true] body:has(#dialog[data-fold-away])::after{background:#0009}
+}
+@keyframes glideIn{from{transform:translate3d(var(--offset),0,0)}to{transform:none}}
+@keyframes glideOut{from{transform:none}to{transform:translate3d(var(--offset),0,0)}}
+@keyframes glintIn{0%{opacity:.74}32%{opacity:1}100%{opacity:0}}
+@keyframes glintOut{0%{opacity:0}76%{opacity:1}100%{opacity:.58}}
+@keyframes rimIn{from{opacity:.05}42%,to{opacity:1}}
+@keyframes rimOut{from,40%{opacity:1}to{opacity:0}}
+@media(prefers-reduced-motion:reduce){
+  .frameLight,.foldGlow{display:none}
+}

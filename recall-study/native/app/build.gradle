@@ -1,0 +1,31 @@
+apply plugin: 'com.android.application'
+
+def shared = rootProject.file('../content')
+def generated = layout.buildDirectory.dir('generated/zhifanAssets')
+def prepareBank = tasks.register('prepareBank', Sync) {
+    from(shared) { include 'course.json', 'photos/slide_*.jpg' }
+    from(shared) { include '知返通用制题提示词.txt'; rename { 'prompt.txt' } }
+    from(shared) { include '题库模板.json'; rename { 'template.json' } }
+    from(rootProject.file("THIRD_PARTY_NOTICES.txt"))
+    into generated
+}
+android {
+    namespace 'cn.zhifan.nativeapp'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'cn.zhifan.nativeapp'
+        minSdk 26
+        targetSdk 34
+        versionCode 32
+        versionName '2.1.4'
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.debug' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    sourceSets.main.assets.srcDir generated
+}
+tasks.named('preBuild').configure { dependsOn prepareBank }

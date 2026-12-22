@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two upright books seen from above. The lower page continues through the loop. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="456" android:viewportHeight="456">
+    <!-- The central 304 units correspond to the nominal 72 dp launcher mask. -->
+    <group android:translateX="104" android:translateY="100">
+        <!-- Match 图标/知返.svg. The outer cover and upper arrow wing have opposite 1:3 slopes. -->
+        <path android:name="covers"
+            android:strokeColor="#FFFFFF" android:strokeWidth="7"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M57.667 55 L16.02 179.94 A16 16 0 0 0 31.199 201 H170 M195.856 45 H114.694 A19 19 0 0 0 96.669 57.992 L64 156"/>
+        <path android:name="upper-page"
+            android:fillColor="#FFFFFF"
+            android:pathData="M114 58.5 H194.432 A1.5 1.5 0 0 1 195.558 60.991 L189.03 68.409 A15 15 0 0 1 177.769 73.5 H119.406 L99.81 132.288 A15 15 0 0 1 91.419 141.361 L82.317 145.208 A1.5 1.5 0 0 1 80.31 143.352 L106.885 63.628 A7.5 7.5 0 0 1 114 58.5 Z"/>
+        <path android:name="lower-page"
+            android:fillColor="#FFFFFF"
+            android:pathData="M36.667 185.5 A7.5 7.5 0 0 1 29.552 175.628 L68.128 59.898 A1.5 1.5 0 0 1 70.848 59.617 L75.821 68.156 A15 15 0 0 1 77.089 80.449 L47.072 170.5 H116 V185.5 Z"/>
+        <path android:name="loop"
+            android:strokeColor="#FFFFFF" android:strokeWidth="15"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M106 178 H116 C170 178 197 159 197 132 A40 40 0 1 0 117 132 C117 160 145 178 187 178 H230"/>
+        <path android:name="arrow"
+            android:strokeColor="#FFFFFF" android:strokeWidth="14"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M222 134.5 L236.5 178 L214.5 197.5"/>
+    </group>
+</vector>

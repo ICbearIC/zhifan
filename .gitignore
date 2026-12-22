@@ -1,0 +1,37 @@
+# Signing keys & local secrets (NEVER commit)
+.zhifan-signing/
+recall-study/native/.local-signing/
+**/local.properties
+*.jks
+*.keystore
+*.p12
+
+# Large release artifacts, archives, demos, web exports, test reports
+/*.apk
+/*.zip
+*.apk
+/历史版本/
+/演示/
+/网页版/
+/测试报告/
+
+# User-excluded local docs & course-specific question bank data
+/AGENTS.md
+/账号与多端同步方案.md
+/题库/
+/recall-study/储能名词解释-课件原文.md
+/recall-study/储能考前核对与复习顺序.md
+/recall-study/content/course.json
+/recall-study/content/photos/
+
+# Build outputs, caches, dependencies, IDE & OS metadata
+/recall-study/dist/
+/recall-study/.openai/
+/recall-study/node_modules/
+/recall-study/native/.gradle/
+/recall-study/native/build/
+/recall-study/native/app/build/
+/recall-study/native/.idea/
+*.iml
+.DS_Store
+Thumbs.db

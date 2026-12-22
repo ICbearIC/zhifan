@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- 唯一前缀 d- -->
+    <clipPath id="d-clip">
+      <rect x="0" y="0" width="512" height="512" rx="116" ry="116"/>
+    </clipPath>
+
+    <linearGradient id="d-bg" x1="0.1" y1="0.0" x2="0.9" y2="1.0">
+      <stop offset="0%" stop-color="#0B152E"/>
+      <stop offset="50%" stop-color="#153B90"/>
+      <stop offset="100%" stop-color="#1C5AE4"/>
+    </linearGradient>
+    <radialGradient id="d-center-glow" cx="0.50" cy="0.50" r="0.48">
+      <stop offset="0%" stop-color="#69E0FF" stop-opacity="0.34"/>
+      <stop offset="58%" stop-color="#2668EB" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#0B152E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="d-sheen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.15"/>
+      <stop offset="28%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="47%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="53%" stop-color="#E4F4FF" stop-opacity="0.09"/>
+      <stop offset="60%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#76E2FF" stop-opacity="0.11"/>
+    </linearGradient>
+    <linearGradient id="d-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F0F8FF" stop-opacity="0.60"/>
+      <stop offset="26%" stop-color="#84C6FF" stop-opacity="0.18"/>
+      <stop offset="52%" stop-color="#040C20" stop-opacity="0.40"/>
+      <stop offset="78%" stop-color="#5DD6FF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.44"/>
+    </linearGradient>
+    <linearGradient id="d-caustic" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#6AE4FF" stop-opacity="0"/>
+      <stop offset="30%" stop-color="#7EEAFF" stop-opacity="0.54"/>
+      <stop offset="50%" stop-color="#EFFCFF" stop-opacity="0.90"/>
+      <stop offset="70%" stop-color="#7EEAFF" stop-opacity="0.54"/>
+      <stop offset="100%" stop-color="#6AE4FF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- 上左主弧：纯净亮白玻璃 -->
+    <linearGradient id="d-arc-white" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="60%" stop-color="#EEF5FF"/>
+      <stop offset="100%" stop-color="#CEE4FF"/>
+    </linearGradient>
+    <!-- 下右副弧：冰青透光玻璃 -->
+    <linearGradient id="d-arc-cyan" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A6F2FF"/>
+      <stop offset="52%" stop-color="#48B8FF"/>
+      <stop offset="100%" stop-color="#2876F5"/>
+    </linearGradient>
+
+    <filter id="d-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#040E2A" flood-opacity="0.42"/>
+    </filter>
+    <filter id="d-star-glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#d-clip)">
+    <rect x="0" y="0" width="512" height="512" fill="url(#d-bg)"/>
+    <rect x="0" y="0" width="512" height="512" fill="url(#d-center-glow)"/>
+    <rect x="0" y="0" width="512" height="512" fill="url(#d-sheen)"/>
+
+    <!-- 对称双回旋弧片（适度舒展外扩至 R=134，增强桌面存在感） -->
+    <g filter="url(#d-shadow)">
+      <!-- 上/左白瓷玻璃回旋弧 -->
+      <path d="M 124.9 283.9
+               A 134 134 0 0 1 364.2 176.2
+               A 26 26 0 0 1 322.2 208.1
+               A 82 82 0 0 0 175.8 273.1
+               A 26 26 0 0 1 124.9 283.9 Z"
+            fill="url(#d-arc-white)" stroke="#FFFFFF" stroke-opacity="0.86" stroke-width="1.8"/>
+
+      <!-- 下/右冰青透光玻璃回旋弧 -->
+      <g transform="rotate(180 256 256)">
+        <path d="M 124.9 283.9
+                 A 134 134 0 0 1 364.2 176.2
+                 A 26 26 0 0 1 322.2 208.1
+                 A 82 82 0 0 0 175.8 273.1
+                 A 26 26 0 0 1 124.9 283.9 Z"
+              fill="url(#d-arc-cyan)" stroke="#DDF8FF" stroke-opacity="0.62" stroke-width="2"/>
+      </g>
+    </g>
+
+    <!-- 中心围合的极简四芒光核 -->
+    <g transform="translate(256 256)" filter="url(#d-star-glow)">
+      <path d="M 0 -31 Q 5.2 -5.2 31 0 Q 5.2 5.2 0 31 Q -5.2 5.2 -31 0 Q -5.2 -5.2 0 -31 Z" fill="#FFFFFF"/>
+    </g>
+
+    <!-- 外框细锐倒角 + 底部焦散微光 -->
+    <rect x="4" y="4" width="504" height="504" rx="112" ry="112" fill="none" stroke="url(#d-rim)" stroke-width="3.2"/>
+    <path d="M 138 503 H 374" stroke="url(#d-caustic)" stroke-width="3.5" stroke-linecap="round"/>
+  </g>
+</svg>
