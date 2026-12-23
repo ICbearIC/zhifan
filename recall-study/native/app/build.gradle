@@ -2,8 +2,13 @@ apply plugin: 'com.android.application'
 
 def shared = rootProject.file('../content')
 def generated = layout.buildDirectory.dir('generated/zhifanAssets')
+def hasCustomCourse = new File(shared, 'course.json').exists()
 def prepareBank = tasks.register('prepareBank', Sync) {
-    from(shared) { include 'course.json', 'photos/slide_*.jpg' }
+    if (hasCustomCourse) {
+        from(shared) { include 'course.json', 'photos/slide_*.jpg' }
+    } else {
+        from(shared) { include 'example.json'; rename { 'course.json' } }
+    }
     from(shared) { include '知返通用制题提示词.txt'; rename { 'prompt.txt' } }
     from(shared) { include '题库模板.json'; rename { 'template.json' } }
     from(rootProject.file("THIRD_PARTY_NOTICES.txt"))

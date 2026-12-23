@@ -27,7 +27,10 @@ function Invoke-StudyBuildTool {
     if ($LASTEXITCODE -ne 0) {throw "$Tool failed ($LASTEXITCODE)"}
 }
 if (!(Test-Path -LiteralPath $platform)) {throw "Missing $platform"}
-if (!$Course) { $Course=Join-Path $root 'content/course.json' }
+if (!$Course) {
+    $defaultCourse = Join-Path $root 'content/course.json'
+    $Course = if (Test-Path -LiteralPath $defaultCourse) { $defaultCourse } else { Join-Path $root 'content/example.json' }
+}
 $Course=(Resolve-Path -LiteralPath $Course).Path
 $bank=Get-Content -Raw -Encoding UTF8 -LiteralPath $Course | ConvertFrom-Json
 if(!$bank.id -or !$bank.title -or !$bank.topics -or !($bank.cards -or $bank.quiz)) { throw 'Invalid course' }
