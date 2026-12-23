@@ -13,7 +13,7 @@ import android.graphics.PathMeasure;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -95,7 +95,7 @@ final class LaunchSplash extends View {
     private RadialGradient auroraShaderA;
     private RadialGradient auroraShaderB;
     private LinearGradient prismSweepShader;
-    private GradientDrawable backdrop;
+    private Drawable backdrop;
     private final Matrix matA = new Matrix();
     private final Matrix matB = new Matrix();
     private final Matrix sweepMatrix = new Matrix();

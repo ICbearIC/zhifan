@@ -5,9 +5,14 @@ import android.content.*;
 import android.content.res.Configuration;
 import android.graphics.*;
 import android.graphics.drawable.*;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.*;
 import android.view.animation.*;
+import android.view.inputmethod.EditorInfo;
 import android.widget.*;
+import java.util.function.Consumer;
 import static android.view.ViewGroup.LayoutParams.*;
 
 final class Ui {
@@ -19,6 +24,7 @@ final class Ui {
     int ink,muted,blue,soft,surface,bg,line,green,red,amber,tint;
     boolean dark,glass;
     int mode,theme,button,wash;
+    final GlassLight light;
     final PathInterpolator smooth=new PathInterpolator(.2f,.8f,.2f,1);
     static int preference(SharedPreferences prefs){
         int saved=prefs.getInt("theme",SYSTEM);
@@ -31,6 +37,7 @@ final class Ui {
     Ui(Context c,int mode){
         this.c=c;
         density=c.getResources().getDisplayMetrics().density;
+        light=new GlassLight(this);
         apply(mode,c.getSharedPreferences("app",0).getBoolean("glass",true),night(c.getResources().getConfiguration()));
     }
     void apply(int mode,boolean glass,boolean systemDark){
@@ -48,6 +55,7 @@ final class Ui {
         wash=glass?(dark?0xff151922:0xffdfe7f2):bg;
         line=dark?0xff363840:0xffe3e5eb;
         green=dark?0xff7ee6ae:0xff12663b; red=dark?0xffffa6a2:0xffb12429; amber=dark?0xffffcf72:0xff824605;
+        if(light!=null)light.refresh();
     }
     void floatView(View v,float dp){
         if(!glass)return;
@@ -91,7 +99,9 @@ final class Ui {
         return v;
     }
     void decorateCard(LinearLayout v){
-        v.setBackground(round(surface,24));v.setClipToOutline(true);
+        GradientDrawable bg=round(surface,24);
+        v.setBackground(bg);v.setClipToOutline(true);
+        if(bg instanceof Surface)((Surface)bg).bind(v);
         floatView(v, dark?3f:5f);
         pad(v,18,18,18,18);
     }
@@ -126,8 +136,73 @@ final class Ui {
         return t;
     }
     TextView pill(String label,Runnable run){
-        TextView t=text(label,14,blue,true);t.setGravity(Gravity.CENTER);pad(t,14,8,14,8);
-        floatView(t,3);t.setMinHeight(dp(38));t.setBackground(round(surface,22));press(t,run);return t;
+        TextView t=text(label,14,blue,true);t.setGravity(Gravity.CENTER);pad(t,14,7,14,7);
+        t.setMinHeight(dp(38));
+        if(glass){
+            Liquid.install(this,t,surface,Liquid.CLEAR,run);
+            floatView(t,dark?2.2f:3f);
+        }else{
+            t.setBackground(round(surface,22));press(t,run);
+        }
+        return t;
+    }
+    TextView chip(String label,int accent,Runnable run){
+        TextView t=text(label,13,accent==0?muted:accent,true);
+        t.setGravity(Gravity.CENTER);
+        pad(t,11,5,11,5);
+        t.setMinHeight(dp(30));
+        Liquid.installAccent(this,t,accent,15,run);
+        return t;
+    }
+    static final class SearchBox {
+        final LinearLayout root;
+        final EditText input;
+        final View clear;
+        SearchBox(LinearLayout root,EditText input,View clear){
+            this.root=root;this.input=input;this.clear=clear;
+        }
+    }
+    SearchBox searchBox(MainActivity a,String initial,String hint,Consumer<String> onText,Runnable onSubmit){
+        String start=initial==null?"":initial;
+        LinearLayout field=row();
+        field.setBackground(well(22));
+        pad(field,15,0,5,0);
+        field.addView(icon("search",muted,18),dp(18),dp(18));
+        EditText input=new EditText(a);
+        input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setSingleLine();
+        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        input.setTextSize(15);
+        input.setTextColor(ink);
+        input.setHintTextColor(muted);
+        input.setHint(hint);
+        input.setText(start);
+        input.setSelection(start.length());
+        input.setMinHeight(dp(46));
+        input.setBackground(null);
+        pad(input,10,7,4,7);
+        weight(field,input);
+        FrameLayout clear=new FrameLayout(a);
+        clear.setContentDescription("清空搜索");
+        clear.addView(icon("close",muted,17),new FrameLayout.LayoutParams(dp(17),dp(17),Gravity.CENTER));
+        clear.setVisibility(start.isEmpty()?View.INVISIBLE:View.VISIBLE);
+        Liquid.installGhost(this,clear,20,2,2,()->input.setText(""));
+        field.addView(clear,dp(40),dp(42));
+        input.addTextChangedListener(new TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int st,int c,int n){}
+            @Override public void onTextChanged(CharSequence s,int st,int b,int c){}
+            @Override public void afterTextChanged(Editable e){
+                String value=e.toString();
+                clear.setVisibility(value.isEmpty()?View.INVISIBLE:View.VISIBLE);
+                if(onText!=null)onText.accept(value);
+            }
+        });
+        input.setOnEditorActionListener((v,id,key)->{
+            if(id!=EditorInfo.IME_ACTION_SEARCH)return false;
+            if(onSubmit!=null)onSubmit.run();
+            return true;
+        });
+        return new SearchBox(field,input,clear);
     }
     int mix(int a,int b,float p){
         return Color.rgb((int)(Color.red(a)*(1-p)+Color.red(b)*p),(int)(Color.green(a)*(1-p)+Color.green(b)*p),(int)(Color.blue(a)*(1-p)+Color.blue(b)*p));
@@ -174,6 +249,8 @@ final class Ui {
                 case "bookmark":lines(g,5,21,5,5,7,3,17,3,19,5,19,21,12,16,5,21);break;
                 case "theme":g.drawCircle(12,12,9,p);p.setStyle(Paint.Style.FILL);g.drawArc(3,3,21,21,90,180,true,p);p.setStyle(Paint.Style.STROKE);break;
                 case "settings":lines(g,3,7,6,7);g.drawCircle(9,7,3,p);lines(g,12,7,21,7);lines(g,3,17,12,17);g.drawCircle(15,17,3,p);lines(g,18,17,21,17);break;
+                case "search":g.drawCircle(10.5f,10.5f,6.6f,p);lines(g,15.5f,15.5f,20.5f,20.5f);break;
+                case "bell":path.reset();path.moveTo(6,10);path.cubicTo(6,6,8.7f,3.5f,12,3.5f);path.cubicTo(15.3f,3.5f,18,6,18,10);path.lineTo(18,14.5f);path.lineTo(20,17);path.lineTo(4,17);path.lineTo(6,14.5f);path.close();g.drawPath(path,p);g.drawArc(9.6f,17.2f,14.4f,21f,10,160,false,p);break;
                 case "plan":lines(g,4,7.2f,5.8f,9,8.8f,5.5f);lines(g,11.5f,7.2f,20,7.2f);g.drawCircle(6,12.2f,1.3f,p);lines(g,11.5f,12.2f,20,12.2f);g.drawCircle(6,17.2f,1.3f,p);lines(g,11.5f,17.2f,17.5f,17.2f);break;
                 case "dot":p.setStyle(Paint.Style.FILL);g.drawCircle(12,12,4.8f,p);p.setStyle(Paint.Style.STROKE);break;
                 case "ring":g.drawCircle(12,12,6.2f,p);break;

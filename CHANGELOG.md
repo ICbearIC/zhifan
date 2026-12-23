@@ -1,6 +1,6 @@
 # 知返 · 版本改动历史（CHANGELOG）
 
-本文件基于工作区内实际留存的 **21 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.1.5`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
+本文件基于工作区内实际留存的 **22 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.1.6`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
 
 > **归档说明**
 > 1. **`1.2.0` → `1.6.3` 无中间归档**：`1.2.0`（`versionCode 5`）至 `1.6.3`（`versionCode 14`）之间未留存中间版本包，`1.6.3` 条目汇总了相对 `1.2.0` 的累积变更。
@@ -13,6 +13,7 @@
 
 | 版本 | versionCode | 时间（本地文件） | 形态与包名 | 核心主题 | 归档产物 |
 | :--- | :---: | :--- | :--- | :--- | :--- |
+| [2.1.6](#216) | 34 | 2026-12-23 17:21 | 原生 Android (`cn.zhifan.nativeapp`) | 离线定时消息通知、全应用统一液态按压与动态呼吸光效、3D 玻璃柱/去雾语义玻璃与双层翡翠完成徽章 | [APK](知返-原生版-2.1.6.apk)（无 ZIP） |
 | [2.1.5](#215) | 33 | 2026-12-22 18:05 | 原生 Android (`cn.zhifan.nativeapp`) | 冷启动液态玻璃流光开屏动画、统一色板与分层进主页过渡 | [APK](知返-原生版-2.1.5.apk)（无 ZIP） |
 | [2.1.4](#214) | 32 | 2026-12-22 10:47 | 原生 Android (`cn.zhifan.nativeapp`) | 新版书页与回环箭头图标、玻璃按钮局部形变与反光、自评栏衔接 | [APK](知返-原生版-2.1.4.apk)（无 ZIP） |
 | [2.1.3](#213) | 31 | 2026-12-21 21:44 | 原生 Android (`cn.zhifan.nativeapp`) | 切题防误触、题卡动效、练习计时与完成状态、AI 制题取消修复 | [APK](知返-原生版-2.1.3.apk)（无 ZIP） |
@@ -38,6 +39,23 @@
 ---
 
 ## 原生 Android 版（`cn.zhifan.nativeapp`）
+
+## [2.1.6]
+
+- [知返-原生版-2.1.6.apk](知返-原生版-2.1.6.apk)（`versionCode 34`，2026-12-23 17:21，9,820,301 字节）。通过 APK v2、v3 签名验证，与 2.1.5 使用同一证书（`7764fdb43a33b5778df3fa9520263c54223daea9eed557d9bb08b27719ef70ca`），可直接覆盖升级。
+- **SHA-256** `FB743D8092FF211B90DB991C9ACDE6ACE76D5DA8FAC9DE5F2D1212C832AD36E6`
+- **离线定时消息通知系统**（`Notifier.java`、`ReminderReceiver.java`、`ReminderBootReceiver.java`、`TimeSheet.java`、`AndroidManifest.xml`、`res/drawable/ic_notify.xml`）：
+  - 新增 `POST_NOTIFICATIONS` 与 `RECEIVE_BOOT_COMPLETED` 权限，提供每日复习提醒、睡前 5 分钟巩固、考前与断签保护、AI 制题完成通知。
+  - 支持重启、改时间/时区及覆盖升级后自动恢复定时任务，点击通知直达对应巩固队列或练习页。
+- **全应用按压交互统一与动态呼吸光效**（`GlassLight.java`、`ButtonLens.java`、`Liquid.java`、`GlassPress.java`、`Pages.java`、`FilesHub.java`、`GlassSheet.java`、`MainActivity.java`、`Ui.java`）：
+  - 统一全应用按钮、胶囊、`SegmentedGlass` 分段滑块与设置选项至同源 `ButtonLens + Liquid + GlassPress.swell` 按压形变体系，移除旧版 `Ui.bounce`。
+  - 无边框菜单项、题目行、章节行、设置项与选择弹层普及同心内缩悬浮液态外框，修复窄圆角柱按压时的网格折痕；静止态跳过绘制并将网格与画笔改为首次按压懒分配，消除折叠展开与切页构造尖峰。
+  - 新增单一 `Choreographer` 驱动的全局呼吸与指尖/滚动追踪高光（`GlassLight`），静态按钮呼吸层独立于 `AmbientSheen` 叠加层以维持确定性校验。
+- **视觉材质精修**（`Recap.java`、`Surface.java`、`Practice.java`、`CompletionMark.java`）：
+  - 「学习记录」页 `近七天` 与 `各章练习进度` 升级为 3D 圆柱液态玻璃管（`GlassTube`）与发光液柱（`GlassBar`），空槽与液柱均支持动态边光追踪。
+  - 选择题正误选项框与全应用语义玻璃（`Surface`、`ButtonLens` 深色 `accented`）去除塑料感厚边与乳白磨砂雾层，改为清透薄片玻璃与通透水晶字母圆环，无关选项在作答后适度退暗。
+  - 重构「本轮完成」双层翡翠水晶徽章（`CompletionMark`），外层透明水晶切壁包裹半透明翡翠芯与曲面穹顶高光，总时长收紧至 `560–720 ms` 单次脆弹落位，按压改为 `-5.5%` 沉稳微压。
+- **验证**：`aapt2 dump badging` 确认 `cn.zhifan.nativeapp` / `versionCode 34` / `versionName 2.1.6`；`apksigner` 确认 v2/v3 通过且与 2.1.5 同证书；`cn.zhifan.nativeapp.tests` 通过全部回归验证，调试包 `cn.zhifan.nativeapp.debug` 已同步构建并覆盖安装至 MuMu「测试用」。
 
 ## [2.1.5]
 

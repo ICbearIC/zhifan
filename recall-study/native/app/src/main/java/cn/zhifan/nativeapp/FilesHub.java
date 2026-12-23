@@ -188,13 +188,25 @@ final class FilesHub {
             parse(value::toString);
         }));row.addView(u.space(10));u.weight(row,u.button("导入文件",false,()->pick(IMPORT)));s.addView(row);
         l.addView(s);l.addView(u.gap(17));l.addView(u.button("导出当前题库（含图）",false,()->pick(EXPORT)));l.addView(u.gap(8));
-        l.addView(u.button("下载标准 JSON 模板",false,()->pick(TEMPLATE)));return a.scroll(l);
+        l.addView(u.button("下载标准 JSON 模板",false,()->pick(TEMPLATE)));return a.pageScroll(l);
     }
     void courseRow(LinearLayout list,String id,String title,boolean builtin){
-        Ui u=a.u;if(list.getChildCount()>0)u.rule(list,0);LinearLayout r=u.row();u.pad(r,0,12,0,12);
+        Ui u=a.u;if(list.getChildCount()>0)u.rule(list,0);LinearLayout r=u.row();u.pad(r,8,12,8,12);
         boolean active=id.equals(a.courseId());LinearLayout t=u.col();
-        t.addView(u.text(title,17,u.ink,true));t.addView(u.gap(5));t.addView(u.text((builtin?"内置题库":"本机题库")+(active?"  ·  正在使用":""),13,u.muted,false));
-        u.weight(r,t);r.addView(u.icon(active?"check":"right",active?u.blue:u.muted,18));if(!active)u.press(r,()->load(id));list.addView(r);
+        t.addView(u.text(title,17,u.ink,true));t.addView(u.gap(5));t.addView(u.text(builtin?"内置题库":"本机题库",13,u.muted,false));
+        u.weight(r,t);
+        if(active){
+            TextView badge=u.text("使用中",12,u.blue,true);
+            badge.setBackground(u.well(12,u.blue));
+            u.pad(badge,9,4,9,4);
+            r.addView(badge);
+            r.addView(u.space(8));
+        }
+        r.addView(u.icon(active?"check":"right",active?u.blue:u.muted,18));
+        if(!active)Liquid.installGhost(u,r,16,0,2,()->load(id));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin=-u.dp(8);lp.rightMargin=-u.dp(8);
+        list.addView(r,lp);
     }
     View backups(){
         Ui u=a.u;LinearLayout l=a.page("练习偏好与备份"),card=u.card();
@@ -208,35 +220,255 @@ final class FilesHub {
         card.addView(u.text(a.bank.optString("title")+"  ·  已练 "+a.records().length()+" 题",15,u.blue,false));card.addView(u.gap(11));
         card.addView(u.text("记录保存在本机，包含进度、计划、收藏和回顾日历。旧版用户可先在原应用导出记录，再在这里导入。同一门课只需迁移一次。",15,u.muted,false));card.addView(u.gap(18));
         LinearLayout row=u.row();u.weight(row,u.clearButton("导出记录",()->pick(PROGRESS)));row.addView(u.space(10));u.weight(row,u.button("导入记录",false,()->pick(RECORDS)));
-        card.addView(row);l.addView(card);l.addView(u.gap(18));l.addView(u.text("知返·原生   2.1.5   ·   离线使用",14,u.muted,false));return a.scroll(l);
+        card.addView(row);l.addView(card);l.addView(u.gap(18));l.addView(u.text("知返·原生   2.1.6   ·   离线使用",14,u.muted,false));return a.pageScroll(l);
     }
     private View feedbackOptions(){
-        Ui u=a.u;
-        LinearLayout rail=u.row();
-        rail.setBackground(u.well(27));u.pad(rail,4,4,4,4);
-        AnswerFeedback.Style[] styles=AnswerFeedback.Style.values();
-        Runnable refresh=()->{
-            AnswerFeedback.Style selected=a.feedback.choice();
-            for(int i=0;i<rail.getChildCount();i++){
-                TextView button=(TextView)rail.getChildAt(i);
-                boolean active=styles[i]==selected;
-                button.setSelected(active);
-                button.setTextColor(active?u.blue:u.muted);
-                button.setBackground(active?u.round(u.surface,24):null);
-                u.floatView(button,active?3:0);
+        return new SegmentedGlass(a.u,AnswerFeedback.Style.values());
+    }
+    /** Translucent segmented control with a spring-driven Liquid Glass thumb matching ButtonLens press physics. */
+    private final class SegmentedGlass extends FrameLayout {
+        private final Ui u;
+        private final AnswerFeedback.Style[] styles;
+        private final View thumb;
+        private final Liquid thumbLiquid;
+        private final TextView[] labels;
+        private final Spring posSpring=new Spring();
+        private final Spring pressure=new Spring();
+        private final int slop;
+        private final android.view.Choreographer.FrameCallback frame=this::step;
+        private ButtonLens.Light lighting;
+        private boolean scheduled,held,dragging;
+        private int pointer=-1;
+        private float downX,fingerX,fingerY,pullX,pullY,releasePhase=1f,releaseLight;
+        private boolean sweepRight;
+        private long lastFrame;
+        private int selectedIndex;
+        private int slotWidth;
+        SegmentedGlass(Ui u,AnswerFeedback.Style[] styles){
+            super(a);
+            this.u=u;
+            this.styles=styles;
+            slop=ViewConfiguration.get(a).getScaledTouchSlop();
+            setBackground(u.well(27));
+            u.pad(this,4,4,4,4);
+            setClipChildren(false);
+            setClipToPadding(false);
+
+            thumb=new View(a);
+            if(u.glass){
+                thumbLiquid=new Liquid(u,u.surface,Liquid.CLEAR);
+                thumb.setBackground(thumbLiquid);
+                GlassLight.attachSheen(u,thumb,u.blue,0f);
+                u.floatView(thumb,u.dark?2.5f:3.5f);
+            }else{
+                thumbLiquid=null;
+                thumb.setBackground(u.round(u.surface,23));
             }
-        };
-        for(AnswerFeedback.Style style:styles){
-            TextView option=u.text(style.title,16,u.muted,true);
-            option.setGravity(Gravity.CENTER);option.setMinHeight(u.dp(48));u.weight(rail,option);
-            u.press(option,()->{
-                a.prefs.edit().putString(AnswerFeedback.KEY,style.name()).apply();
-                refresh.run();
-                a.feedback.play(null);
-            });
+            addView(thumb,new LayoutParams(0,u.dp(48),Gravity.START|Gravity.CENTER_VERTICAL));
+
+            LinearLayout row=u.row();
+            labels=new TextView[styles.length];
+            AnswerFeedback.Style current=a.feedback.choice();
+            for(int i=0;i<styles.length;i++){
+                if(styles[i]==current)selectedIndex=i;
+                final int idx=i;
+                TextView option=u.text(styles[i].title,16,u.muted,true);
+                option.setGravity(Gravity.CENTER);
+                option.setMinHeight(u.dp(48));
+                option.setFocusable(true);
+                option.setOnClickListener(v->{
+                    a.prefs.edit().putString(AnswerFeedback.KEY,styles[idx].name()).apply();
+                    select(idx,true);
+                    a.feedback.play(null);
+                });
+                labels[i]=option;
+                u.weight(row,option);
+            }
+            addView(row,new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,u.dp(48)));
+            row.setTranslationZ(u.dp(5f));
+            select(selectedIndex,false);
         }
-        refresh.run();
-        return rail;
+        private boolean animated(){return u.glass&&android.animation.ValueAnimator.areAnimatorsEnabled();}
+        private void select(int idx,boolean animate){
+            boolean changed=idx!=selectedIndex;
+            if(changed)sweepRight=idx>selectedIndex;
+            selectedIndex=idx;
+            for(int i=0;i<labels.length;i++){
+                boolean active=i==idx;
+                labels[i].setSelected(active);
+                labels[i].setTextColor(active?u.blue:u.muted);
+            }
+            if(slotWidth<=0)return;
+            float target=idx*slotWidth;
+            if(!animate||!animated()||!isAttachedToWindow()){
+                stopSpring();
+                posSpring.snap(target);
+                pressure.snap(0);
+                releasePhase=1f;pullX=pullY=0f;lighting=null;
+                thumb.setTranslationX(target);
+                applyLens(0f,0f);
+                return;
+            }
+            if(changed){
+                releasePhase=0f;
+                releaseLight=.9f;
+                if(lighting==null)lighting=new ButtonLens.Light();
+                ensureTick();
+            }
+        }
+        @Override public boolean dispatchTouchEvent(MotionEvent e){
+            int action=e.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN){
+                pointer=e.getPointerId(0);
+                downX=fingerX=e.getX();
+                fingerY=e.getY();
+                pullX=pullY=0f;
+                dragging=false;
+                held=true;
+                if(animated()){
+                    lighting=new ButtonLens.Light();
+                    releasePhase=1f;
+                    applyLens(.34f,0f);
+                    ensureTick();
+                }
+            }else if(pointer>=0){
+                int idx=e.findPointerIndex(pointer);
+                boolean lost=idx<0||action==MotionEvent.ACTION_CANCEL
+                        ||(action==MotionEvent.ACTION_POINTER_UP&&idx==e.getActionIndex());
+                if(!lost&&action==MotionEvent.ACTION_MOVE){
+                    fingerX=e.getX(idx);
+                    fingerY=e.getY(idx);
+                    if(!dragging&&Math.abs(fingerX-downX)>slop)dragging=true;
+                    if(animated()){
+                        pullX=4f*u.density*(float)Math.tanh((fingerX-downX)/(24f*u.density));
+                        pullY=1.6f*u.density*(float)Math.tanh((fingerY-u.dp(28))/(16f*u.density));
+                        applyLens(Math.max(.34f,Liquid.clamp((float)pressure.x)),0f);
+                        ensureTick();
+                    }
+                }
+                if(lost||action==MotionEvent.ACTION_UP){
+                    boolean wasDragging=dragging;
+                    held=false;
+                    dragging=false;
+                    pointer=-1;
+                    if(!lost&&wasDragging&&slotWidth>0){
+                        float local=fingerX-getPaddingLeft();
+                        int dest=Math.max(0,Math.min(styles.length-1,(int)(local/slotWidth)));
+                        if(dest!=selectedIndex){
+                            sweepRight=dest>selectedIndex;
+                            labels[dest].performClick();
+                        }
+                    }
+                    if(animated()){
+                        releasePhase=0f;
+                        releaseLight=Math.max(.4f,Liquid.clamp((float)pressure.x));
+                        pressure.v+=4.2*(1-Liquid.clamp((float)pressure.x));
+                        ensureTick();
+                    }else{
+                        pullX=pullY=0f;
+                        applyLens(0f,0f);
+                    }
+                    if(wasDragging){
+                        MotionEvent cancel=MotionEvent.obtain(e);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                        return true;
+                    }
+                }
+            }
+            return super.dispatchTouchEvent(e);
+        }
+        private void ensureTick(){
+            if(!scheduled&&isAttachedToWindow()){
+                scheduled=true;
+                lastFrame=0;
+                android.view.Choreographer.getInstance().postFrameCallback(frame);
+            }
+        }
+        private void applyLens(float glow,float sweep){
+            if(thumbLiquid==null)return;
+            float hx=fingerX-getPaddingLeft()-thumb.getTranslationX();
+            float hy=fingerY-getPaddingTop();
+            thumbLiquid.setHotspot(hx,hy);
+            thumbLiquid.motion(pullX,pullY,sweep,sweepRight,Liquid.clamp((float)pressure.x),lighting);
+            thumbLiquid.setLevel(Math.round(Liquid.clamp(glow)*10000));
+        }
+        private void step(long now){
+            scheduled=false;
+            if(!isAttachedToWindow()||!animated()){
+                stopSpring();
+                float target=selectedIndex*slotWidth;
+                posSpring.snap(target);
+                pressure.snap(0);
+                releasePhase=1f;pullX=pullY=0f;lighting=null;
+                thumb.setTranslationX(target);
+                applyLens(0f,0f);
+                return;
+            }
+            double dt=lastFrame==0?1.0/60:Math.min(1.0/30,Math.max(0,(now-lastFrame)*1e-9));
+            lastFrame=now;
+            double target=dragging&&slotWidth>0
+                    ?Math.max(0,Math.min((styles.length-1)*slotWidth,fingerX-getPaddingLeft()-slotWidth*.5f))
+                    :selectedIndex*slotWidth;
+            boolean moving=posSpring.step(target,dragging?34:24,dragging?.84:.70,dt);
+            boolean pressing=pressure.step(held?1:0,held?28:23,held?.72:.58,dt);
+            boolean lit=held&&lighting!=null&&lighting.advance((float)dt);
+            thumb.setTranslationX((float)posSpring.x);
+            float force=Liquid.clamp((float)pressure.x);
+            float glow;
+            float sweep=0f;
+            if(held){
+                glow=.34f+.66f*force;
+            }else{
+                if(releasePhase<1f)releasePhase=Math.min(1f,releasePhase+(float)dt/.28f);
+                sweep=releasePhase;
+                float flash=1f-Liquid.smooth(sweep);
+                glow=Math.max(force,releaseLight*flash);
+                float tail=(float)(Math.cos(sweep*12.0)*Math.exp(-sweep*4.2));
+                pullX*=tail;pullY*=tail;
+                if(sweep>=1f){pullX=pullY=0f;lighting=null;}
+            }
+            applyLens(glow,sweep);
+            if(held||moving||pressing||lit||releasePhase<1f){
+                scheduled=true;
+                android.view.Choreographer.getInstance().postFrameCallback(frame);
+            }else{
+                posSpring.snap(target);
+                pressure.snap(0);
+                thumb.setTranslationX((float)target);
+                pullX=pullY=0f;lighting=null;
+                applyLens(0f,0f);
+                lastFrame=0;
+            }
+        }
+        private void stopSpring(){
+            if(scheduled){
+                android.view.Choreographer.getInstance().removeFrameCallback(frame);
+                scheduled=false;
+            }
+            lastFrame=0;
+        }
+        @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+            super.onLayout(changed,l,t,r,b);
+            int inner=Math.max(0,r-l-getPaddingLeft()-getPaddingRight());
+            int w=styles.length==0?0:inner/styles.length;
+            if(w!=slotWidth&&w>0){
+                slotWidth=w;
+                LayoutParams lp=(LayoutParams)thumb.getLayoutParams();
+                lp.width=w;
+                thumb.setLayoutParams(lp);
+                stopSpring();
+                float target=selectedIndex*w;
+                posSpring.snap(target);
+                thumb.setTranslationX(target);
+            }
+        }
+        @Override protected void onDetachedFromWindow(){
+            stopSpring();
+            GlassLight.detachSheen(thumb);
+            super.onDetachedFromWindow();
+        }
     }
     void pick(int code){
         boolean create=code>=EXPORT;

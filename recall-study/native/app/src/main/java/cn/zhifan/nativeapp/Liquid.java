@@ -6,12 +6,10 @@ import android.view.View;
 
 /** The command capsule and the smaller, separate lens within a rating bar. */
 final class Liquid extends Drawable {
-    static final int TINT=0,LENS=3,CLEAR=4,CLEAR_NEUTRAL=5,WAKE=6;
+    static final int TINT=0,LENS=3,CLEAR=4,CLEAR_NEUTRAL=5,WAKE=6,ACCENT=7,GHOST=8;
     private final ButtonLens button;
-    private final Paint body=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint glow=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint edge=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Matrix light=new Matrix();
+    private final Paint body, glow, edge;
+    private final Matrix light;
     private final float density;
     private final boolean paper;
     private float lightX=Float.NaN,lightY;
@@ -20,10 +18,24 @@ final class Liquid extends Drawable {
     private int opacity=255;
 
     Liquid(Ui u,int color,int kind){
+        this(u,color,kind,0,0f,0f,0f);
+    }
+    Liquid(Ui u,int color,int kind,int accent,float radiusDp){
+        this(u,color,kind,accent,radiusDp,0f,0f);
+    }
+    Liquid(Ui u,int color,int kind,int accent,float radiusDp,float insetXDp,float insetYDp){
         density=u.density;
         paper=!u.dark;
-        button=kind==LENS?null:new ButtonLens(u,kind);
-        if(button!=null)return;
+        button=kind==LENS?null:new ButtonLens(u,kind,accent,radiusDp,insetXDp,insetYDp);
+        if(button!=null){
+            body=glow=edge=null;
+            light=null;
+            return;
+        }
+        body=new Paint(Paint.ANTI_ALIAS_FLAG);
+        glow=new Paint(Paint.ANTI_ALIAS_FLAG);
+        edge=new Paint(Paint.ANTI_ALIAS_FLAG);
+        light=new Matrix();
         body.setColor(color);
         edge.setStyle(Paint.Style.STROKE);
         // On paper use a blue edge instead of trying to brighten white.
@@ -49,18 +61,81 @@ final class Liquid extends Drawable {
             }
             v.setBackground(new Liquid(u,color,kind));
             u.floatView(v,kind==CLEAR?(u.dark?3f:4f):(u.dark?2.5f:3.5f));
+            GlassLight.attachSheen(u,v,kind==CLEAR?u.blue:0,0f);
             GlassPress.swell(v,click);
             return;
         }
         if(!u.glass){v.setBackground(u.round(color,30));u.press(v,click);return;}
         v.setBackground(new Liquid(u,color,kind));u.floatView(v,kind==TINT?4:2.8f);
+        if(kind!=WAKE&&kind!=LENS)GlassLight.attachSheen(u,v,kind==TINT?color:0,0f);
         GlassPress.swell(v,click);
     }
-    @Override public void getOutline(Outline out){out.setRoundRect(getBounds(),getBounds().height()*.5f);out.setAlpha(.44f);}
+    static void installAccent(Ui u,View v,int accent,float radiusDp,Runnable click){
+        if(!u.glass){
+            v.setBackground(u.well(radiusDp,accent));
+            if(click!=null)u.press(v,click);
+            return;
+        }
+        int kind=accent==0?CLEAR_NEUTRAL:ACCENT;
+        v.setBackground(new Liquid(u,u.surface,kind,accent,radiusDp));
+        u.floatView(v,accent==0?(u.dark?1.8f:2.6f):(u.dark?2.2f:3.2f));
+        GlassLight.attachSheen(u,v,accent,radiusDp);
+        if(click!=null)GlassPress.swell(v,click);
+    }
+    static void installGhost(Ui u,View v,float radiusDp,Runnable click){
+        installGhost(u,v,radiusDp,0f,0f,click);
+    }
+    static void installGhost(Ui u,View v,float radiusDp,float insetXDp,float insetYDp,Runnable click){
+        if(!u.glass){
+            if(click!=null)u.press(v,click);
+            return;
+        }
+        v.setBackground(new Liquid(u,u.surface,GHOST,0,radiusDp,insetXDp,insetYDp));
+        if(click!=null)GlassPress.swell(v,click);
+    }
+    static void setGhost(Ui u,View v,float radiusDp,float insetXDp,float insetYDp){
+        if(!u.glass){
+            v.setBackground(null);
+            return;
+        }
+        if(v.getBackground() instanceof Liquid){
+            ((Liquid)v.getBackground()).updateGhost(u,radiusDp,insetXDp,insetYDp);
+            GlassLight.detachSheen(v);
+        }
+    }
+    static void setAccent(Ui u,View v,int accent,float radiusDp){
+        setAccent(u,v,accent,radiusDp,0f,0f);
+    }
+    static void setAccent(Ui u,View v,int accent,float radiusDp,float insetXDp,float insetYDp){
+        if(!u.glass){
+            v.setBackground(u.well(radiusDp,accent));
+            return;
+        }
+        if(v.getBackground() instanceof Liquid){
+            ((Liquid)v.getBackground()).updateAccent(u,accent,radiusDp,insetXDp,insetYDp);
+            GlassLight.updateSheen(u,v,accent,radiusDp);
+        }
+    }
+    void updateAccent(Ui u,int accent,float radiusDp,float insetXDp,float insetYDp){
+        if(button==null)return;
+        button.setAccent(u,accent,radiusDp,insetXDp,insetYDp);
+        invalidateSelf();
+    }
+    void updateGhost(Ui u,float radiusDp,float insetXDp,float insetYDp){
+        if(button==null)return;
+        button.setGhost(u,radiusDp,insetXDp,insetYDp);
+        invalidateSelf();
+    }
+    @Override public void getOutline(Outline out){
+        Rect b=getBounds();
+        float r=button!=null?button.outlineRadius(b):b.height()*.5f;
+        out.setRoundRect(b,r);
+        out.setAlpha(button!=null&&button.isGhost()?0f:.44f);
+    }
     @Override public void setAlpha(int a){if(opacity!=a){opacity=a;invalidateSelf();}}
     @Override public int getAlpha(){return opacity;}
     @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
-    @Override public void setColorFilter(ColorFilter f){body.setColorFilter(f);invalidateSelf();}
+    @Override public void setColorFilter(ColorFilter f){if(body!=null)body.setColorFilter(f);invalidateSelf();}
     @Override public void setHotspot(float x,float y){lightX=x;lightY=y;if(getLevel()>0)invalidateSelf();}
     void motion(float dx,float dy,float sweep,boolean right,float pressure,ButtonLens.Light lighting){
         if(button!=null)button.light=lighting;

@@ -283,7 +283,12 @@ final class AiMaker {
         Ui u = a.u;
         LinearLayout l = a.page("AI 直接制题");
 
-        LinearLayout status = u.card();
+        LinearLayout status = u.col();
+        status.setBackground(u.well(24, configured() ? u.green : u.amber));
+        status.setClipToOutline(true);
+        u.floatView(status, u.dark ? 3f : 4.5f);
+        u.pad(status, 18, 16, 18, 16);
+        if (status.getBackground() instanceof Surface) ((Surface) status.getBackground()).bind(status);
         LinearLayout sRow = u.row();
         LinearLayout sCol = u.col();
         if (configured()) {
@@ -314,9 +319,7 @@ final class AiMaker {
         if (a.bank != null) {
             String curTitle = a.bank.optString("title").trim();
             if (!curTitle.isEmpty()) {
-                TextView fill = u.text("填入当前课程", 13, u.blue, true);
-                u.pad(fill, 8, 4, 2, 4);
-                u.press(fill, () -> {
+                TextView fill = u.chip("填入当前课程", u.blue, () -> {
                     draftCourse = curTitle;
                     if (courseField != null) courseField.setText(curTitle);
                 });
@@ -379,7 +382,7 @@ final class AiMaker {
 
         l.addView(u.gap(12));
         l.addView(u.text("图片和 PDF 会自动按每 5 页分批处理、第 1 批锁定课程与章节后 2 路并发合并去重；结果需经“检查题库”预览核对后才会导入。API Key 仅保存在本机。", 13, u.muted, false));
-        return a.scroll(l);
+        return a.pageScroll(l);
     }
 
     private void refreshAttachPanel() {
@@ -402,9 +405,7 @@ final class AiMaker {
             int batches = (count + BATCH_SIZE - 1) / BATCH_SIZE;
             LinearLayout head = u.row();
             u.weight(head, u.text("已选 " + count + " 张图 · 自动分 " + batches + " 批", 14, u.ink, true));
-            TextView clear = u.text("清空", 13, u.red, true);
-            u.pad(clear, 8, 4, 2, 4);
-            u.press(clear, () -> {
+            TextView clear = u.chip("清空", u.red, () -> {
                 selectedImages.clear();
                 selectedImageNames.clear();
                 refreshAttachPanel();
@@ -433,9 +434,7 @@ final class AiMaker {
             nameView.setSingleLine();
             nameView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
             u.weight(head, nameView);
-            TextView clear = u.text("清空", 13, u.red, true);
-            u.pad(clear, 8, 4, 2, 4);
-            u.press(clear, () -> {
+            TextView clear = u.chip("清空", u.red, () -> {
                 selectedPdf = null;
                 selectedPdfName = "";
                 selectedPdfPages = 0;
@@ -446,7 +445,6 @@ final class AiMaker {
             box.addView(head);
             box.addView(u.gap(8));
             pageRangeField = input(draftPageRange, "页码范围（留空全部，例如 1-20）", false, 1);
-            pageRangeField.setBackground(u.round(u.surface, 14));
             box.addView(pageRangeField, MATCH_PARENT, WRAP);
         }
         attachPanel.addView(box, MATCH_PARENT, WRAP);
@@ -620,16 +618,16 @@ final class AiMaker {
         LinearLayout kHead = u.row();
         u.weight(kHead, u.text("API Key", 14, u.ink, true));
         boolean[] shown = {false};
-        TextView toggle = u.text("显示", 13, u.blue, true);
-        u.pad(toggle, 8, 4, 2, 4);
-        u.press(toggle, () -> {
+        TextView[] toggleRef = new TextView[1];
+        TextView toggle = u.chip("显示", u.blue, () -> {
             shown[0] = !shown[0];
             keyInput.setInputType(InputType.TYPE_CLASS_TEXT | (shown[0]
                     ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                     : InputType.TYPE_TEXT_VARIATION_PASSWORD));
             keyInput.setSelection(keyInput.getText().length());
-            toggle.setText(shown[0] ? "隐藏" : "显示");
+            toggleRef[0].setText(shown[0] ? "隐藏" : "显示");
         });
+        toggleRef[0] = toggle;
         kHead.addView(toggle);
         form.addView(kHead);
         form.addView(u.gap(6));
@@ -684,7 +682,7 @@ final class AiMaker {
                     .setPositiveButton("知道了", null)
                     .show());
         }));
-        return a.scroll(l);
+        return a.pageScroll(l);
     }
 
     private void startGenerate(boolean continuation) {
@@ -762,26 +760,53 @@ final class AiMaker {
     }
 
     private void runTextOnly(boolean continuation) {
+        final Context appCtx = a.getApplicationContext();
         final String base = baseUrl(), key = apiKey(), mod = model();
         final String course = draftCourse, extra = draftExtra, material = draftMaterial;
         final String prevProg = lastProgress;
         LinearLayout panel = generationPanel(new GenerationMark(a.u, false), "正在生成题库");
         a.files.work(generationDialog(panel), () -> {
-            String sysPrompt = a.files.asset("prompt.txt");
-            StringBuilder user = new StringBuilder();
-            if (!course.isEmpty()) user.append("课程名称：").append(course).append("\n");
-            if (!extra.isEmpty()) user.append("出题要求：").append(extra).append("\n");
-            if (continuation && !prevProg.isEmpty()) {
-                user.append("继续。上一批进度为：").append(prevProg).append("。请只输出下一批新题，不要重复已出的题。\n");
+            try {
+                String sysPrompt = a.files.asset("prompt.txt");
+                StringBuilder user = new StringBuilder();
+                if (!course.isEmpty()) user.append("课程名称：").append(course).append("\n");
+                if (!extra.isEmpty()) user.append("出题要求：").append(extra).append("\n");
+                if (continuation && !prevProg.isEmpty()) {
+                    user.append("继续。上一批进度为：").append(prevProg).append("。请只输出下一批新题，不要重复已出的题。\n");
+                }
+                String body = material.trim();
+                if (body.length() > MAX_INPUT_CHARS) body = body.substring(0, MAX_INPUT_CHARS);
+                user.append("\n以下是学习资料：\n").append(body);
+                String reply = callApi(base, key, mod, sysPrompt, user.toString(), new ArrayList<String>(), 4096);
+                if (reply == null || reply.trim().isEmpty()) {
+                    throw new IllegalArgumentException("AI 返回内容为空，请重试或换用其他模型。");
+                }
+                if (!a.inForeground()) {
+                    String noticeTitle = "AI 制题完成";
+                    String noticeBody = "题库已生成，点此回到知返预览并导入。";
+                    try {
+                        String maybeTitle = BankIO.aiTitle(reply);
+                        JSONObject existing = maybeTitle == null ? null : a.files.existing(BankIO.aiId(maybeTitle));
+                        JSONObject parsed = BankIO.parse(reply, existing);
+                        int added = a.files.count(parsed) - a.files.count(existing);
+                        String displayTitle = parsed.optString("title", maybeTitle == null ? "" : maybeTitle);
+                        if (!displayTitle.isEmpty()) noticeTitle = "AI 制题完成 · " + displayTitle;
+                        noticeBody = added > 0
+                                ? "已生成 " + added + " 道新题，点此回到知返预览并导入。"
+                                : "本次未检测到新增题目，点此回到知返查看。";
+                    } catch (Exception ignored) {}
+                    Notifier.postAiResult(appCtx, noticeTitle, noticeBody);
+                }
+                return reply;
+            } catch (Exception | OutOfMemoryError ex) {
+                if (!a.inForeground()) {
+                    String detail = ex instanceof OutOfMemoryError ? "图片过多，请压缩后重试。" : ex.getMessage();
+                    if (detail == null || detail.isEmpty()) detail = "生成失败，请回到知返查看详情。";
+                    if (detail.length() > 100) detail = detail.substring(0, 100);
+                    Notifier.postAiResult(appCtx, "AI 制题未完成", detail);
+                }
+                throw ex;
             }
-            String body = material.trim();
-            if (body.length() > MAX_INPUT_CHARS) body = body.substring(0, MAX_INPUT_CHARS);
-            user.append("\n以下是学习资料：\n").append(body);
-            String reply = callApi(base, key, mod, sysPrompt, user.toString(), new ArrayList<String>(), 4096);
-            if (reply == null || reply.trim().isEmpty()) {
-                throw new IllegalArgumentException("AI 返回内容为空，请重试或换用其他模型。");
-            }
-            return reply;
         }, reply -> {
             boolean complete = false;
             try {
@@ -845,6 +870,7 @@ final class AiMaker {
     }
 
     private void runVisualBatches(int startIdx, int endIdx) {
+        final Context appCtx = a.getApplicationContext();
         final String base = baseUrl(), key = apiKey(), mod = model();
         final String course = draftCourse, extra = draftExtra, material = draftMaterial.trim();
         final Uri pdfUri = selectedPdf;
@@ -1002,8 +1028,24 @@ final class AiMaker {
 
             a.runOnUiThread(() -> {
                 if (dialog.isShowing()) dialog.dismiss();
-                if (a.isFinishing() || a.isDestroyed()) return;
                 boolean wasCancelled = control.stopped;
+                if (!wasCancelled && !a.inForeground()) {
+                    if (okCount == 0 || finalMerged == null) {
+                        String brief = errSummary.length() > 100 ? errSummary.substring(0, 100) : errSummary;
+                        Notifier.postAiResult(appCtx, "AI 制题未完成", brief);
+                    } else {
+                        int addedCount = a.files.count(finalMerged) - a.files.count(finalExisting);
+                        String displayTitle = finalMerged.optString("title", course);
+                        String noticeTitle = missed.isEmpty() ? "AI 制题完成" : "AI 制题部分完成";
+                        if (!displayTitle.isEmpty()) noticeTitle += " · " + displayTitle;
+                        String noticeBody = missed.isEmpty()
+                                ? (addedCount > 0 ? "已完成 " + okCount + " / " + totalBatches + " 批，共新增 " + addedCount + " 题，点此预览并导入。"
+                                    : "已完成 " + okCount + " / " + totalBatches + " 批，未检测到新增题目。")
+                                : "已完成 " + okCount + " / " + totalBatches + " 批，已保留 " + Math.max(0, addedCount) + " 道新题，点此查看。";
+                        Notifier.postAiResult(appCtx, noticeTitle, noticeBody);
+                    }
+                }
+                if (a.isFinishing() || a.isDestroyed()) return;
                 if (okCount == 0 || finalMerged == null) {
                     if (wasCancelled) {
                         a.toast("已停止生成，暂无已完成的批次");

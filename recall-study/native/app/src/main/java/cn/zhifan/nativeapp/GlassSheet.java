@@ -89,6 +89,7 @@ final class GlassSheet {
     private final class Option extends LinearLayout {
         final TextView label;
         final View tick;
+        private int index;
         Option() {
             super(a);
             setGravity(Gravity.CENTER_VERTICAL);
@@ -99,24 +100,44 @@ final class GlassSheet {
             addView(u.space(10));
             tick=u.icon(selected<0 && flags==null?"right":"check",selected<0 && flags==null?u.muted:u.blue,19);
             addView(tick,u.dp(19),u.dp(19));
+            if(u.glass)Liquid.installGhost(u,this,18,0,0,()->chooseOption(index,this));
         }
         void bind(int i) {
+            index=i;
             boolean on=flags==null ? i==selected : flags[i];
             setSelected(on);
             label.setText(choices[i]);
             label.setTextColor(on?u.blue:u.ink);
             tick.setVisibility(on||selected<0&&flags==null?VISIBLE:INVISIBLE);
-            setBackground(on?u.well(18,u.blue):null);
+            if(u.glass){
+                if(on)Liquid.setAccent(u,this,u.blue,18);
+                else Liquid.setGhost(u,this,18,0,0);
+            }else{
+                setBackground(on?u.well(18,u.blue):null);
+            }
             // Setting a background can reset the padding on recycled rows.
             u.pad(this,14,10,14,10);
+        }
+    }
+
+    private void chooseOption(int i,Option row){
+        if(flags==null)commit(select,i);
+        else{
+            flags[i]=!flags[i];
+            toggle.onClick(dialog,i,flags[i]);
+            row.bind(i);
         }
     }
 
     private View list(){
         ListView view=new ListView(a);
         view.setDivider(new ColorDrawable(Color.TRANSPARENT));
-        view.setDividerHeight(u.dp(2));
-        view.setSelector(u.round(Ui.alpha(u.blue,25),18));
+        view.setDividerHeight(u.dp(u.glass?4:2));
+        view.setSelector(u.glass?new ColorDrawable(Color.TRANSPARENT):u.round(Ui.alpha(u.blue,25),18));
+        if(u.glass){
+            view.setClipChildren(false);
+            view.setClipToPadding(false);
+        }
         view.setVerticalScrollBarEnabled(false);
         view.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         view.setAdapter(new BaseAdapter(){
@@ -129,14 +150,7 @@ final class GlassSheet {
                 return row;
             }
         });
-        view.setOnItemClickListener((parent,row,i,id)->{
-            if(flags==null)commit(select,i);
-            else{
-                flags[i]=!flags[i];
-                toggle.onClick(dialog,i,flags[i]);
-                ((Option)row).bind(i);
-            }
-        });
+        view.setOnItemClickListener((parent,row,i,id)->chooseOption(i,(Option)row));
         if(selected>0)view.setSelection(selected);
         return view;
     }
@@ -189,12 +203,18 @@ final class GlassSheet {
         GradientDrawable backing=new GradientDrawable();
         backing.setCornerRadius(u.dp(26));
         backing.setColor(u.wash);
-        card.setBackground(new LayerDrawable(new Drawable[]{backing,u.round(u.surface,26)}));
+        Drawable cardBg=u.round(u.surface,26);
+        card.setBackground(new LayerDrawable(new Drawable[]{backing,cardBg}));
+        if(cardBg instanceof Surface)((Surface)cardBg).bind(card);
         card.setClickable(true);
         card.setClipChildren(false);
         card.setClipToPadding(false);
         u.floatView(card,10);
         FrameLayout root=new FrameLayout(u.c){
+            @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev){
+                if(u.light!=null)u.light.onTouch(ev.getRawX(),ev.getRawY(),ev.getActionMasked());
+                return super.dispatchTouchEvent(ev);
+            }
             @Override protected void onMeasure(int ws,int hs){
                 int available=MeasureSpec.getSize(ws)-getPaddingLeft()-getPaddingRight();
                 card.getLayoutParams().width=Math.max(1,Math.min(available,u.dp(420)));

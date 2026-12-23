@@ -1,18 +1,11 @@
 package cn.zhifan.nativeapp;
 
-import android.graphics.Canvas;
-import android.graphics.Paint;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.Editable;
-import android.text.InputType;
 import android.text.TextUtils;
-import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -105,71 +98,29 @@ final class Library {
         content.addView(filters);
         list = u.col();
         content.addView(list);
-        screen = a.scroll(content);
+        View host = a.pageScroll(content);
+        screen = MainActivity.scrollerOf(host);
         content.requestFocus();
         filter();
-        return screen;
+        return host;
     }
 
     private LinearLayout searchField() {
-        LinearLayout field = u.row();
-        field.setBackground(u.round(u.surface, 17));
-        u.pad(field, 15, 0, 5, 0);
-        View magnifier = new View(a) {
-            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            @Override protected void onDraw(Canvas c) {
-                c.scale(getWidth() / 20f, getHeight() / 20f);
-                p.setStyle(Paint.Style.STROKE);
-                p.setColor(u.muted);
-                p.setStrokeWidth(1.7f);
-                p.setStrokeCap(Paint.Cap.ROUND);
-                c.drawCircle(8, 8, 6.2f, p);
-                c.drawLine(12.6f, 12.6f, 18.5f, 18.5f, p);
-            }
-        };
-        field.addView(magnifier, u.dp(19), u.dp(19));
-        input = new EditText(a);
-        input.setInputType(InputType.TYPE_CLASS_TEXT);
-        input.setSingleLine();
-        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        input.setTextSize(16);
-        input.setTextColor(u.ink);
-        input.setHintTextColor(u.muted);
-        input.setText(query);
-        input.setSelection(query.length());
-        input.setHint("搜索题干、考点或答案");
-        input.setMinHeight(u.dp(48));
-        input.setBackground(null);
-        u.pad(input, 11, 7, 4, 7);
-        u.weight(field, input);
-        FrameLayout clear = new FrameLayout(a);
-        clear.setContentDescription("清空搜索");
-        clear.addView(u.icon("close", u.muted, 18), new FrameLayout.LayoutParams(u.dp(18), u.dp(18), Gravity.CENTER));
-        clear.setVisibility(query.isEmpty() ? View.INVISIBLE : View.VISIBLE);
-        u.press(clear, () -> input.setText(""));
-        field.addView(clear, u.dp(42), u.dp(44));
-        input.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence x, int s, int c, int n) {}
-            @Override public void onTextChanged(CharSequence x, int s, int c, int n) {}
-            @Override public void afterTextChanged(Editable e) {
-                query = e.toString();
-                page = 0;
-                clear.setVisibility(query.isEmpty() ? View.INVISIBLE : View.VISIBLE);
-                handler.removeCallbacks(search);
-                handler.postDelayed(search, query.isEmpty() ? 0 : 165);
-            }
-        });
-        input.setOnEditorActionListener((v, id, key) -> {
-            if (id != EditorInfo.IME_ACTION_SEARCH) return false;
+        Ui.SearchBox box = u.searchBox(a, query, "搜索题干、考点或答案", value -> {
+            query = value;
+            page = 0;
+            handler.removeCallbacks(search);
+            handler.postDelayed(search, query.isEmpty() ? 0 : 165);
+        }, () -> {
             dismissInput();
             filter();
-            return true;
         });
+        input = box.input;
         input.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) {}
             @Override public void onViewDetachedFromWindow(View v) { handler.removeCallbacks(search); }
         });
-        return field;
+        return box.root;
     }
 
     private void dismissInput() {
@@ -179,16 +130,14 @@ final class Library {
 
     private TextView selector(LinearLayout row, boolean byChapter) {
         LinearLayout pill = u.row();
-        u.pad(pill, 14, 0, 12, 0);
         pill.setMinimumHeight(u.dp(42));
-        pill.setBackground(u.round(u.surface, 17));
         TextView value = u.text("", 14, u.ink, false);
         value.setSingleLine();
         value.setEllipsize(TextUtils.TruncateAt.END);
         u.weight(pill, value);
         View arrow = u.icon("chevronDown", u.muted, 14);
         pill.addView(arrow);
-        u.press(pill, () -> {
+        Liquid.installAccent(u, pill, 0, 18, () -> {
             dismissInput();
             List<String> choices = byChapter ? topics : labels;
             new GlassSheet(a).setTitle(byChapter ? "章节" : "题型")
@@ -198,18 +147,30 @@ final class Library {
                         page = 0;
                         dialog.dismiss();
                         filter();
+                        if (i != 0 && u.glass && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                            FrameLight.illuminate(pill, u, true, EdgeBeam.BLUE);
+                        }
                     }).setNegativeButton("取消", null).show();
         });
+        u.pad(pill, 14, 0, 12, 0);
         u.weight(row, pill);
         return value;
+    }
+
+    private void styleSelector(TextView label, boolean active) {
+        label.setTextColor(active ? u.blue : u.ink);
+        label.setTypeface(label.getTypeface(), active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        View parent = (View) label.getParent();
+        Liquid.setAccent(u, parent, active ? u.blue : 0, 18);
+        u.pad(parent, 14, 0, 12, 0);
     }
 
     private void filter() {
         handler.removeCallbacks(search);
         chapterLabel.setText(topics.get(chapter));
-        chapterLabel.setTextColor(chapter == 0 ? u.ink : u.blue);
+        styleSelector(chapterLabel, chapter != 0);
         typeLabel.setText(labels.get(type));
-        typeLabel.setTextColor(type == 0 ? u.ink : u.blue);
+        styleSelector(typeLabel, type != 0);
         String text = query.trim().toLowerCase(Locale.ROOT);
         results.clear();
         for (Entry e : all) {

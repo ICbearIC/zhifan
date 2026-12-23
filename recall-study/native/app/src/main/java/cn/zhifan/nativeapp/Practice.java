@@ -851,8 +851,9 @@ final class Practice {
         v.setGravity(Gravity.CENTER);
         v.setMinHeight(u.dp(42));
         v.setMinWidth(u.dp(48));
+        u.pad(v, 10, 4, 10, 4);
         if (action == null) v.setAlpha(.45f);
-        else u.press(v, action);
+        else Liquid.installGhost(u, v, 16, 2, 2, action);
         return v;
     }
 
@@ -860,7 +861,12 @@ final class Practice {
         box.removeAllViews();
         box.addView(u.icon(icon, color, 23), new FrameLayout.LayoutParams(u.dp(23), u.dp(23), Gravity.CENTER));
         box.setContentDescription(label);
-        u.press(box, action);
+        if (u.glass) {
+            Liquid.install(u, box, u.surface, Liquid.CLEAR_NEUTRAL, action);
+        } else {
+            box.setBackground(u.round(u.surface, 24));
+            u.press(box, action);
+        }
     }
 
     /** A reserved strip at the foot of the page keeps a single stationary
@@ -1005,7 +1011,6 @@ final class Practice {
             name.setEllipsize(TextUtils.TruncateAt.END);
             top.addView(name, weight());
             top.addView(u.space(44));
-            exit.setBackground(u.round(u.surface,24));u.floatView(exit,3);
             header.addView(top, MATCH, WRAP);
             if (t == null) return;
             progressRow(header, t);
@@ -1184,10 +1189,10 @@ final class Practice {
             }
 
             body.addView(u.gap(16));
-            TextView cover = link("遮住答案", () -> flip(t, false));
-            cover.setTextSize(14);
+            TextView cover = u.text("遮住答案", 14, u.blue, false);
+            cover.setGravity(Gravity.CENTER);
             cover.setMinHeight(u.dp(40));
-            cover.setBackground(u.well(18));
+            Liquid.installAccent(u, cover, 0, 18, () -> flip(t, false));
             u.pad(cover, 16, 5, 16, 5);
             body.addView(cover, WRAP, WRAP);
             answerView = paragraph(body, q.optString("a"), 17, u.ink, false, 22);
@@ -1203,16 +1208,16 @@ final class Practice {
                 body.addView(originals, MATCH, WRAP);
                 for (String id : photos) {
                     if (originals.getChildCount() > 0) originals.addView(u.space(6));
-                    TextView photo = link("原图 P" + id, () -> {
+                    TextView photo = u.text("原图 P" + id, 13, u.blue, false);
+                    photo.setGravity(Gravity.CENTER);
+                    photo.setMinHeight(u.dp(34));
+                    Liquid.installAccent(u, photo, 0, 18, () -> {
                         JSONObject gallery = new JSONObject();
                         JSONArray order = new JSONArray().put(id);
                         for (String other : photos) if (!id.equals(other)) order.put(other);
                         MainActivity.set(gallery, "pages", order);
                         a.photos(gallery, false);
                     });
-                    photo.setTextSize(13);
-                    photo.setMinHeight(u.dp(34));
-                    photo.setBackground(u.well(18));
                     u.pad(photo, 14, 5, 14, 5);
                     originals.addView(photo, WRAP, WRAP);
                 }
@@ -1353,9 +1358,12 @@ final class Practice {
 
         private void photos(LinearLayout card, JSONObject q, boolean question) {
             if (!a.hasPhotos(q, question)) return;
-            TextView photo = link(question ? "查看题图" : "查看参考原图", () -> a.photos(q, question));
+            TextView photo = u.text(question ? "查看题图" : "查看参考原图", 15, u.blue, false);
             photo.setGravity(Gravity.CENTER);
-            photo.setBackground(u.well(22));u.pad(photo,15,6,15,6);card.addView(u.gap(10));
+            photo.setMinHeight(u.dp(42));
+            Liquid.installAccent(u, photo, 0, 22, () -> a.photos(q, question));
+            u.pad(photo, 15, 6, 15, 6);
+            card.addView(u.gap(10));
             card.addView(photo, WRAP, WRAP);
         }
 
@@ -1406,12 +1414,38 @@ final class Practice {
                 int ink = correct ? u.green : wrong ? u.red : u.ink;
                 LinearLayout row = u.row();
                 row.setMinimumHeight(u.dp(51));
+                if (!review && t.grade < 0) {
+                    Liquid.installAccent(u, row, 0, 15, () -> grade(t, orig == answer ? 2 : 0, orig));
+                } else if (correct || wrong) {
+                    android.graphics.drawable.GradientDrawable rowBg = u.well(15, ink);
+                    row.setBackground(rowBg);
+                    if (rowBg instanceof Surface) ((Surface) rowBg).bind(row);
+                    u.floatView(row, u.dark ? 2.2f : 3.0f);
+                } else {
+                    row.setBackground(u.well(15));
+                    if (open) row.setAlpha(.68f);
+                }
                 u.pad(row, 12, 10, 12, 10);
-                row.setBackground(correct || wrong ? u.well(15, ink) : u.well(15));
                 String letter = String.valueOf((char)('A' + i));
-                TextView badge = u.text(letter, 14, correct || wrong ? ink : u.muted, true);
+                int badgeText = (correct || wrong) && u.dark ? u.mix(ink, Color.WHITE, .36f)
+                        : (correct || wrong ? ink : u.muted);
+                TextView badge = u.text(letter, 14, badgeText, true);
                 badge.setGravity(Gravity.CENTER);
-                badge.setBackground(u.round(u.surface, 14));
+                if (u.glass) {
+                    android.graphics.drawable.GradientDrawable chipBg = new android.graphics.drawable.GradientDrawable();
+                    chipBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                    if (correct || wrong) {
+                        chipBg.setColor(Ui.alpha(ink, u.dark ? 26 : 18));
+                        chipBg.setStroke(Math.max(1, u.dp(1f)),
+                                Ui.alpha(u.mix(ink, Color.WHITE, u.dark ? .48f : .20f), u.dark ? 166 : 134));
+                    } else {
+                        chipBg.setColor(u.dark ? 0x1ee6f0ff : 0xa8ffffff);
+                        chipBg.setStroke(Math.max(1, u.dp(.85f)), u.dark ? 0x44d8e8ff : 0x5288a4c4);
+                    }
+                    badge.setBackground(chipBg);
+                } else {
+                    badge.setBackground(u.round(u.surface, 14));
+                }
                 row.addView(badge, u.dp(27), u.dp(27));
                 TextView option = u.text(options.optString(orig), 17, ink, false);
                 u.pad(option, 10, 0, 6, 0);
@@ -1423,7 +1457,6 @@ final class Practice {
                     row.addView(mark);
                     if (correct) { correctRow = row; correctMark = mark; }
                 }
-                if (!review && t.grade < 0) u.press(row, () -> grade(t, orig == answer ? 2 : 0, orig));
                 optionGroup.addView(u.gap(i == 0 ? 20 : 10));
                 optionGroup.addView(row, MATCH, WRAP);
             }
@@ -1527,8 +1560,8 @@ final class Practice {
                 TextView titleView = u.text("我的助记", 13, u.blue, true);
                 u.weight(head, titleView);
                 TextView edit = u.text("编辑", 13, u.blue, true);
-                u.pad(edit, 10, 4, 2, 4);
-                u.press(edit, () -> openNoteEditor(q));
+                u.pad(edit, 10, 4, 10, 4);
+                Liquid.installGhost(u, edit, 12, 0, 0, () -> openNoteEditor(q));
                 head.addView(edit, WRAP, WRAP);
                 box.addView(head, MATCH, WRAP);
                 paragraph(box, saved, 15, u.ink, false, 6);
@@ -1538,9 +1571,8 @@ final class Practice {
                 TextView btn = u.text(highlight ? "易忘题 · 写一句助记防再错" : "+ 写一句助记 / 易错点",
                         13, highlight ? u.amber : u.blue, true);
                 btn.setGravity(Gravity.CENTER);
-                btn.setBackground(u.well(18, highlight ? u.amber : 0));
+                Liquid.installAccent(u, btn, highlight ? u.amber : 0, 18, () -> openNoteEditor(q));
                 u.pad(btn, 14, 7, 14, 7);
-                u.press(btn, () -> openNoteEditor(q));
                 parent.addView(u.gap(16));
                 parent.addView(btn, WRAP, WRAP);
             }
@@ -1608,7 +1640,7 @@ final class Practice {
                 }
                 fold.addView(list, MATCH, WRAP);
             };
-            u.press(head, () -> {
+            Liquid.installGhost(u, head, 15, 2, 2, () -> {
                 populate.run();
                 fold.toggle();
                 if (u.glass && ValueAnimator.areAnimatorsEnabled())

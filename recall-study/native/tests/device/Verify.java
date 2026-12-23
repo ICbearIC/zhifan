@@ -211,7 +211,7 @@ public final class Verify extends Instrumentation {
     void runTests()throws Exception{
         Context c=getTargetContext();
         check(c.getPackageName().endsWith(".tests"),"isolation");
-        BankIOChecks.check(c);PlannerChecks.check(c);BackupChecks.check(c);AiCancelChecks.check();
+        BankIOChecks.check(c);PlannerChecks.check(c);BackupChecks.check(c);AiCancelChecks.check();NoticeChecks.check(c);
         c.getSharedPreferences("app",0).edit().clear().putBoolean("confetti",false).commit();
         c.getSharedPreferences("course-energy-storage",0).edit().clear().commit();
         c.getSharedPreferences("course-verify-photos",0).edit().clear().commit();
@@ -230,9 +230,13 @@ public final class Verify extends Instrumentation {
         check(BankIO.parse(export.toString(),null).getJSONArray("cards").length()==226,"export/import");
         snapshot("home");tap("名词解释");snapshot("fold");tap("名词解释");
         tap("我");snapshot("me");
-        for(String label:new String[]{"学习计划","考前安排","练习回顾","学习记录","明日预告","我的题库","考点卡库","我的收藏","外观","练习偏好与备份"}){
+        for(String label:new String[]{"学习计划","考前安排","练习回顾","学习记录","明日预告","我的题库","考点卡库","我的收藏","外观","消息通知","练习偏好与备份"}){
             if(find(root(),label)==null&&label.equals("考前安排"))continue;
             tap(label);
+            if(label.equals("消息通知")){
+                check(find(root(),"开启消息通知")!=null,"notice master switch");
+                check(find(root(),"每日复习提醒")!=null,"notice daily row");
+            }
             if(label.equals("练习偏好与备份")){
                 check(find(root(),"关闭").isSelected(),"off selected");
                 tap("礼花");check(a.feedback.choice()==AnswerFeedback.Style.CONFETTI,"enable from disabled");

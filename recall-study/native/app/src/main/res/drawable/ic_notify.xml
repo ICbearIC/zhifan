@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="264"
+    android:viewportHeight="264">
+    <group android:translateX="4" android:translateY="9">
+        <path
+            android:name="covers"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="11"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M57.667 55 L16.02 179.94 A16 16 0 0 0 31.199 201 H170 M195.856 45 H114.694 A19 19 0 0 0 96.669 57.992 L64 156"/>
+        <path
+            android:name="upper-page"
+            android:fillColor="#FFFFFF"
+            android:pathData="M114 58.5 H194.432 A1.5 1.5 0 0 1 195.558 60.991 L189.03 68.409 A15 15 0 0 1 177.769 73.5 H119.406 L99.81 132.288 A15 15 0 0 1 91.419 141.361 L82.317 145.208 A1.5 1.5 0 0 1 80.31 143.352 L106.885 63.628 A7.5 7.5 0 0 1 114 58.5 Z"/>
+        <path
+            android:name="lower-page"
+            android:fillColor="#FFFFFF"
+            android:pathData="M36.667 185.5 A7.5 7.5 0 0 1 29.552 175.628 L68.128 59.898 A1.5 1.5 0 0 1 70.848 59.617 L75.821 68.156 A15 15 0 0 1 77.089 80.449 L47.072 170.5 H116 V185.5 Z"/>
+        <path
+            android:name="loop"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="17"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M106 178 H116 C170 178 197 159 197 132 A40 40 0 1 0 117 132 C117 160 145 178 187 178 H230"/>
+        <path
+            android:name="arrow"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="16"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M222 134.5 L236.5 178 L214.5 197.5"/>
+    </group>
+</vector>

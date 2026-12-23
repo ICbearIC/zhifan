@@ -62,10 +62,8 @@ final class DateSheet {
         if (todayAllowed) {
             TextView todayPill = u.text("今天", 12, u.blue, true);
             todayPill.setGravity(Gravity.CENTER);
-            u.pad(todayPill, 10, 5, 10, 5);
             todayPill.setMinimumHeight(u.dp(32));
-            todayPill.setBackground(u.well(14));
-            u.press(todayPill, () -> {
+            Liquid.install(u,todayPill,u.surface,Liquid.CLEAR,() -> {
                 chosen[0] = today;
                 displayMonth[0] = YearMonth.from(today);
                 pickerYear[0] = today.getYear();
@@ -73,16 +71,16 @@ final class DateSheet {
                 selectedLabel.setText(formatSelected(chosen[0]));
                 rebuildRef[0].run();
             });
+            u.pad(todayPill, 10, 5, 10, 5);
             header.addView(todayPill);
             header.addView(u.space(8));
         }
 
         FrameLayout closeBtn = new FrameLayout(a);
         closeBtn.setContentDescription("关闭");
-        closeBtn.setBackground(u.well(17));
         closeBtn.addView(u.icon("close", u.muted, 15),
                 new FrameLayout.LayoutParams(u.dp(15), u.dp(15), Gravity.CENTER));
-        u.press(closeBtn, dlg::dismiss);
+        Liquid.install(u, closeBtn, u.surface, Liquid.CLEAR_NEUTRAL, dlg::dismiss);
         header.addView(closeBtn, u.dp(34), u.dp(34));
 
         card.addView(header);
@@ -134,10 +132,8 @@ final class DateSheet {
             centerWrap.setGravity(Gravity.CENTER);
             LinearLayout pill = u.row();
             pill.setGravity(Gravity.CENTER);
-            u.pad(pill, 14, 7, 11, 7);
             pill.setMinimumHeight(u.dp(36));
             pill.setContentDescription("切换年月");
-            pill.setBackground(u.well(19));
             String pillText = pickingMonth[0]
                     ? pickerYear[0] + " 年"
                     : displayMonth[0].getYear() + " 年 " + displayMonth[0].getMonthValue() + " 月";
@@ -146,7 +142,7 @@ final class DateSheet {
             View chevron = u.icon("chevronDown", u.blue, 14);
             if (pickingMonth[0]) chevron.setRotation(180f);
             pill.addView(chevron);
-            u.press(pill, () -> {
+            Liquid.install(u, pill, u.surface, Liquid.CLEAR_NEUTRAL, () -> {
                 if (pickingMonth[0]) {
                     pickingMonth[0] = false;
                 } else {
@@ -155,6 +151,7 @@ final class DateSheet {
                 }
                 rebuildRef[0].run();
             });
+            u.pad(pill, 14, 7, 11, 7);
             centerWrap.addView(pill);
             u.weight(navBar, centerWrap);
 
@@ -202,17 +199,17 @@ final class DateSheet {
                         TextView cell = u.text(m + " 月", 15, current ? u.blue : u.ink, current);
                         cell.setGravity(Gravity.CENTER);
                         cell.setMinimumHeight(u.dp(42));
-                        u.pad(cell, 8, 8, 8, 8);
-                        cell.setBackground(current ? u.well(16, u.blue) : u.well(16));
                         if (!enabled) {
+                            cell.setBackground(u.well(16));
                             cell.setAlpha(.32f);
                         } else {
-                            u.press(cell, () -> {
+                            Liquid.installAccent(u, cell, current ? u.blue : 0, 16, () -> {
                                 displayMonth[0] = ym;
                                 pickingMonth[0] = false;
                                 rebuildRef[0].run();
                             });
                         }
+                        u.pad(cell, 8, 8, 8, 8);
                         u.weight(row, cell);
                     }
                     body.addView(row);
@@ -228,11 +225,14 @@ final class DateSheet {
                                  String desc, Runnable onClick) {
         FrameLayout hit = new FrameLayout(a);
         hit.setContentDescription(desc);
-        hit.setBackground(u.well(19));
         hit.addView(u.icon(next ? "right" : "left", enabled ? u.blue : u.muted, 18),
                 new FrameLayout.LayoutParams(u.dp(18), u.dp(18), Gravity.CENTER));
-        if (!enabled) hit.setAlpha(.36f);
-        else u.press(hit, onClick);
+        if (!enabled) {
+            hit.setBackground(u.well(18));
+            hit.setAlpha(.36f);
+        } else {
+            Liquid.install(u, hit, u.surface, Liquid.CLEAR_NEUTRAL, onClick);
+        }
         return hit;
     }
 

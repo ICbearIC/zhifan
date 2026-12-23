@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  当前版本：<strong>v2.1.5</strong>（<code>versionCode 33</code>） · 最低 Android 8.0（API 26） ·
+  当前版本：<strong>v2.1.6</strong>（<code>versionCode 34</code>） · 最低 Android 8.0（API 26） ·
   <a href="CHANGELOG.md">版本记录</a> ·
   <a href="recall-study/native/README.md">原生版开发说明</a> ·
   <a href="recall-study/README.md">网页版工程说明</a>
@@ -50,10 +50,11 @@
   <img src="图标/知返-新旧对比.png" width="420" alt="知返新旧图标对比" />
 </p>
 
-> 完整 21 个版本归档记录（`1.2.0 → 2.1.5`）见 [CHANGELOG.md](CHANGELOG.md)。为保持仓库轻量且不泄露个人课程数据，大型 `.apk` 安装包、工程归档 `.zip`、本地演示录屏、测试报告与私人题库/原图已通过 `.gitignore` 排除，不在 Git 仓库中托管。
+> 完整 22 个版本归档记录（`1.2.0 → 2.1.6`）见 [CHANGELOG.md](CHANGELOG.md)。为保持仓库轻量且不泄露个人课程数据，大型 `.apk` 安装包、工程归档 `.zip`、本地演示录屏、测试报告与私人题库/原图已通过 `.gitignore` 排除，不在 Git 仓库中托管。
 
 | 版本 | versionCode | 核心变更摘要 |
 | :--- | :---: | :--- |
+| **2.1.6** | 34 | 新增离线定时消息通知系统；统一全应用液态按压交互与动态呼吸追踪光效，无边框列表行普及悬浮液态外框并修复窄圆角折痕；升级 3D 玻璃管液柱、去雾清透语义玻璃与双层翡翠「本轮完成」徽章 |
 | **2.1.5** | 33 | 新增冷启动液态玻璃流光开屏动画；统一全应用背景渐变真源与浅色 `colorAccent`（`#0062CC`）；图标由左上角一笔贯通至回环箭头，双 Pass 渲染消除接头缝隙与圆帽溢光，`saveLayerAlpha` 统一淡出并错峰上浮进入主页 |
 | **2.1.4** | 32 | 更新书页与回环箭头桌面图标（含 Android 13+ 单色主题图层）；玻璃按钮触点局部形变与随机方向反光；自评栏接续按钮形变与光线 |
 | **2.1.3** | 31 | 海浪切题轻点仅结束转场防误触；切后台/历史题自动暂停计时；末题回看解析与模糊重练日历逻辑；停止 AI 制题时取消排队批次并保留已生成题目 |
@@ -68,7 +69,7 @@
 ```text
 .
 ├── README.md                  # 项目总览与快速开始
-├── CHANGELOG.md               # 1.2.0 → 2.1.5 完整版本改动历史
+├── CHANGELOG.md               # 1.2.0 → 2.1.6 完整版本改动历史
 ├── 图标/                      # 正式应用图标 SVG/PNG 及新旧对比图
 └── recall-study/
     ├── native/                # 原生 Android 工程（当前主线，包名 cn.zhifan.nativeapp）

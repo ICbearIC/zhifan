@@ -1,9 +1,11 @@
 package cn.zhifan.nativeapp;
 
+import android.Manifest;
 import android.animation.ValueAnimator;
 import android.app.*;
 import android.os.*;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.*;
 import android.graphics.drawable.*;
@@ -14,6 +16,7 @@ import org.json.*;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import static android.view.ViewGroup.LayoutParams.*;
 
@@ -24,22 +27,27 @@ public final class MainActivity extends Activity {
     SharedPreferences prefs,progress;
     final AnswerFeedback feedback=new AnswerFeedback(this);
     final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private static final int PAGE_TITLE_TAG = 0x7f09f211;
+    private static final int REQ_POST_NOTIFICATIONS=201;
     private static boolean coldLaunchShown;
     private FrameLayout stage;
     private RevealHost root;
     private LaunchSplash splash;
     private Motion.Content body;
     private Motion.Dock dock;
-    private View[] tabs;
+    View[] tabs;
     private int tab;
     private final Deque<Supplier<View>> stack=new ArrayDeque<>();
     private final Deque<Integer> offsets=new ArrayDeque<>();
     private Practice practice,parked;
-    private boolean resumed;
+    private volatile boolean resumed;
     private boolean daily;
     private Pages pages;
     FilesHub files;
     private String date;
+    private Consumer<Boolean> noticePermissionCallback;
+    private String pendingNoticeAction;
+    private boolean refreshOnResume;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable midnight=new Runnable(){public void run(){checkDay();}};
     static void set(JSONObject o,String k,Object v){
@@ -54,7 +62,9 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         prefs=getSharedPreferences("app",MODE_PRIVATE);
         u=new Ui(this,Ui.preference(prefs));
-        boolean playSplash=b==null&&!coldLaunchShown&&ValueAnimator.areAnimatorsEnabled();
+        Notifier.ensureChannels(this);
+        pendingNoticeAction=Notifier.extractAction(getIntent());
+        boolean playSplash=b==null&&!coldLaunchShown&&pendingNoticeAction==null&&ValueAnimator.areAnimatorsEnabled();
         coldLaunchShown=true;
         if(playSplash&&Build.VERSION.SDK_INT>=31)SplashHandoff.install(this);
         stage=new FrameLayout(this);
@@ -87,11 +97,64 @@ public final class MainActivity extends Activity {
             activity.getSplashScreen().setOnExitAnimationListener(view->view.remove());
         }
     }
-    static GradientDrawable backdropDrawable(Ui u){
-        GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+    static Drawable backdropDrawable(Ui u){
+        GradientDrawable base=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{u.tint,u.glass?u.mix(u.tint,u.wash,.25f):u.bg,u.glass&&!u.dark?0xffedf1f8:u.bg,u.wash});
-        bg.setGradientType(GradientDrawable.LINEAR_GRADIENT);
-        return bg;
+        base.setGradientType(GradientDrawable.LINEAR_GRADIENT);
+        if(!u.glass)return base;
+        return new BackdropDrawable(u,base);
+    }
+    /** Subtle dual ambient glow behind translucent glass cards; breathes & drifts with zero allocations. */
+    private static final class BackdropDrawable extends Drawable {
+        private final Ui ui;
+        private final GradientDrawable base;
+        private final boolean dark;
+        private final Paint glowTop=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowLow=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix mTop=new Matrix();
+        private final Matrix mLow=new Matrix();
+        private final float[] sample=new float[4];
+        private RadialGradient gTop,gLow;
+        private int opacity=255;
+        BackdropDrawable(Ui u,GradientDrawable base){
+            this.ui=u;
+            this.base=base;
+            this.dark=u.dark;
+            gTop=new RadialGradient(0f,0f,1f,
+                    dark?0xff4c8cf5:0xff9ec8ff,dark?0x004c8cf5:0x009ec8ff,Shader.TileMode.CLAMP);
+            gLow=new RadialGradient(0f,0f,1f,
+                    dark?0xff3e7bd0:0xffb4d2fa,dark?0x003e7bd0:0x00b4d2fa,Shader.TileMode.CLAMP);
+            glowTop.setShader(gTop);
+            glowLow.setShader(gLow);
+        }
+        @Override protected void onBoundsChange(Rect b){
+            super.onBoundsChange(b);
+            base.setBounds(b);
+        }
+        @Override public void draw(Canvas c){
+            base.setAlpha(opacity);
+            base.draw(c);
+            Rect b=getBounds();
+            if(b.isEmpty()||opacity==0)return;
+            float w=b.width(),h=b.height();
+            ui.light.sample(null,sample);
+            float dx=sample[0],dy=sample[1],energy=sample[2];
+            float r1=Math.max(w,h)*.58f;
+            float r2=Math.max(w,h)*.52f;
+            mTop.setScale(r1,r1);
+            mTop.postTranslate(b.left+w*(.86f+dx*.07f),b.top+h*(.18f+dy*.06f));
+            gTop.setLocalMatrix(mTop);
+            mLow.setScale(r2,r2);
+            mLow.postTranslate(b.left+w*(.14f-dx*.07f),b.top+h*(.76f-dy*.06f));
+            gLow.setLocalMatrix(mLow);
+            glowTop.setAlpha(Math.round((dark?18f+14f*energy:20f+14f*energy)*opacity/255f));
+            glowLow.setAlpha(Math.round((dark?15f+12f*energy:16f+13f*energy)*opacity/255f));
+            c.drawRect(b,glowTop);
+            c.drawRect(b,glowLow);
+        }
+        @Override public void setAlpha(int alpha){opacity=Math.max(0,Math.min(255,alpha));invalidateSelf();}
+        @Override public void setColorFilter(ColorFilter cf){}
+        @Override public int getOpacity(){return opacity<255?PixelFormat.TRANSLUCENT:PixelFormat.OPAQUE;}
     }
     void colors(){
         // Match platform dialogs and controls to the explicit palette too.
@@ -133,16 +196,57 @@ public final class MainActivity extends Activity {
         tabs=null;
         View page=stack.isEmpty()?tabRoot():stack.peek().get();
         display(page,0);
-        View scroller=stack.isEmpty()?tabs[tab]:page;
-        if(y!=0)scroller.post(()->scroller.scrollTo(0,y));
+        ScrollView scroller=scrollerOf(stack.isEmpty()?tabs[tab]:page);
+        if(y!=0&&scroller!=null)scroller.post(()->scroller.scrollTo(0,y));
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String action=Notifier.extractAction(intent);
+        if(action==null)return;
+        if(state==null)pendingNoticeAction=action;
+        else handleNoticeAction(action);
+    }
+    void requestNoticePermission(Consumer<Boolean> cb){
+        if(Build.VERSION.SDK_INT<33||Notifier.hasPermission(this)){
+            cb.accept(true);
+            return;
+        }
+        noticePermissionCallback=cb;
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQ_POST_NOTIFICATIONS);
+    }
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode!=REQ_POST_NOTIFICATIONS)return;
+        Consumer<Boolean> cb=noticePermissionCallback;
+        noticePermissionCallback=null;
+        boolean granted=grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED;
+        if(cb!=null)cb.accept(granted);
+    }
+    void openNoticeSettings(){
+        refreshOnResume=true;
+        Notifier.openSystemSettings(this);
+    }
+    boolean inForeground(){return resumed;}
+    @Override public boolean dispatchTouchEvent(MotionEvent ev){
+        if(u!=null&&u.light!=null)u.light.onTouch(ev.getRawX(),ev.getRawY(),ev.getActionMasked());
+        return super.dispatchTouchEvent(ev);
     }
     @Override protected void onDestroy(){finishSplash();handler.removeCallbacksAndMessages(null);worker.shutdown();super.onDestroy();}
     @Override public void onResume(){
         super.onResume();resumed=true;checkDay();
+        if(u!=null&&u.light!=null)u.light.setResumed(true);
+        if(refreshOnResume){
+            refreshOnResume=false;
+            Notifier.syncSchedules(this);
+            tabs=null;
+            if(state!=null&&!stack.isEmpty())display(stack.peek().get(),0);
+        }
         if(practice!=null)practice.setActive(true);
     }
     @Override public void onPause(){
         resumed=false;
+        if(u!=null&&u.light!=null)u.light.setResumed(false);
         if(practice!=null)practice.setActive(false);
         feedback.stop();handler.removeCallbacks(midnight);super.onPause();
     }
@@ -188,7 +292,43 @@ public final class MainActivity extends Activity {
             Iterator<String> noteKeys=obj(state,"notes").keys();while(noteKeys.hasNext())if(!lookup.containsKey(noteKeys.next()))noteKeys.remove();
         }
         prepare();home(0);checkDay();
+        Notifier.syncSchedules(this);
+        if(pendingNoticeAction!=null){
+            String action=pendingNoticeAction;
+            pendingNoticeAction=null;
+            handleNoticeAction(action);
+        }
         if(splash!=null)splash.onContentReady();
+    }
+    private void handleNoticeAction(String action){
+        if(state==null||action==null)return;
+        if(Notifier.ACTION_DAILY.equals(action)){
+            checkDay();
+            if(practice!=null)return;
+            home(0);
+            if(state.has("dailyDraft")){resume(true);return;}
+            JSONArray items=arr(plan(),"items");
+            JSONObject answers=todayAnswers();
+            List<String> left=new ArrayList<>();
+            for(int i=0;i<items.length();i++){
+                JSONObject item=items.optJSONObject(i);
+                if(item==null)continue;
+                String id=item.optString("id");
+                if(lookup.containsKey(id)&&!answers.has(id))left.add(id);
+            }
+            if(left.isEmpty())toast("今日计划已完成");
+            else begin(left,"今日练习",true,null);
+        }else if(Notifier.ACTION_BEDTIME.equals(action)){
+            checkDay();
+            Notifier.cancelBedtimeReminder(this);
+            if(practice!=null)return;
+            home(0);
+            List<String> ids=Planner.bedtime(bank,state,System.currentTimeMillis());
+            if(ids.isEmpty())toast("当前暂无待巩固的题目");
+            else start(ids,"睡前巩固");
+        }else if(Notifier.ACTION_AI.equals(action)){
+            if(stack.isEmpty())open(files.ai::makerPage);
+        }
     }
     private void prepare(){
         date=today();
@@ -206,11 +346,11 @@ public final class MainActivity extends Activity {
         set(state,"today",Planner.build(bank,state,System.currentTimeMillis(),arr(plan(),"items")));
         state.remove("dailyDraft");
         if(arr(plan(),"items").length()>0)state.optJSONObject("completedDays").remove(date);
-        checkComplete();save();home(0);
+        checkComplete();save();Notifier.syncSchedules(this);home(0);
     }
     void save(){progress.edit().putString("state",state.toString()).apply();}
     void restore(JSONObject replacement){
-        state=replacement;prepare();home(0);toast("已导入这门课的学习记录");
+        state=replacement;prepare();Notifier.syncSchedules(this);home(0);toast("已导入这门课的学习记录");
     }
     boolean saved(String id){return strings(arr(state,"saved")).contains(id);}
     void syncFavoriteGlow(boolean saved,boolean burst){
@@ -314,6 +454,7 @@ public final class MainActivity extends Activity {
         if(completed.has(date))return;
         JSONObject evidence=new JSONObject();set(evidence,"total",items.length());
         set(completed,date,evidence);
+        Notifier.cancelStudyReminders(this);
     }
     void saveDraft(JSONObject draft){
         String key=daily?"dailyDraft":"draft";
@@ -451,9 +592,15 @@ public final class MainActivity extends Activity {
         if(body!=null)body.finishTab();
         root.present(content,direction);
     }
+    static ScrollView scrollerOf(View v){
+        if(v instanceof ScrollView)return (ScrollView)v;
+        if(v instanceof PageHost)return ((PageHost)v).scroller;
+        return null;
+    }
     int getOffset(){
         View v=stack.isEmpty()&&tabs!=null?tabs[tab]:root.getChildAt(0);
-        return v==null?0:v.getScrollY();
+        ScrollView sv=scrollerOf(v);
+        return sv!=null?sv.getScrollY():(v==null?0:v.getScrollY());
     }
     void hideKeyboard(){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(root.getWindowToken(),0);}
     void open(Supplier<View> factory){
@@ -464,8 +611,8 @@ public final class MainActivity extends Activity {
         int y=offsets.isEmpty()?0:offsets.pop();
         View v=stack.isEmpty()?tabRoot():stack.peek().get();
         display(v,-1);
-        View target=stack.isEmpty()?tabs[tab]:v;
-        if(y!=0)target.post(()->target.scrollTo(0,y));
+        ScrollView target=scrollerOf(stack.isEmpty()?tabs[tab]:v);
+        if(y!=0&&target!=null)target.post(()->target.scrollTo(0,y));
     }
     @Override public void onBackPressed(){
         if(splash!=null){splash.requestSkip();return;}
@@ -475,21 +622,249 @@ public final class MainActivity extends Activity {
         super.onBackPressed();
     }
     LinearLayout page(String title){
-        LinearLayout l=u.col();u.pad(l,18,15,18,34);
-        LinearLayout h=u.row();
-        FrameLayout back=new FrameLayout(this);back.setBackground(u.round(u.surface,24));back.setContentDescription("返回");
-        back.addView(u.icon("back",u.ink,21),new FrameLayout.LayoutParams(u.dp(21),u.dp(21),Gravity.CENTER));
-        u.press(back,this::onBackPressed);
-        h.addView(back,new LinearLayout.LayoutParams(u.dp(44),u.dp(44)));h.addView(u.space(13));
-        u.weight(h,u.text(title,24,u.ink,true));l.addView(h);l.addView(u.gap(20));return l;
+        LinearLayout l=u.col();
+        u.pad(l,18,76,18,34);
+        l.setTag(PAGE_TITLE_TAG,title);
+        return l;
+    }
+    View pageScroll(LinearLayout l){
+        Object tag=l.getTag(PAGE_TITLE_TAG);
+        if(!(tag instanceof String))return scroll(l);
+        return new PageHost(this,l,(String)tag);
+    }
+    /** Floating Liquid Glass subpage chrome: circular back lens + frosted title capsule over scrolling content. */
+    final class PageHost extends FrameLayout {
+        final ScrollView scroller;
+        private final TopScrim scrim;
+        private final HeaderPillDrawable pillBg;
+        private final HeaderPillDrawable backBg;
+        private final View backFrost;
+        private final TextView titlePill;
+        private final float fadeDistance;
+        private float scrollFraction;
+        private final ViewTreeObserver.OnScrollChangedListener scrollListener=this::syncScroll;
+
+        PageHost(MainActivity activity,LinearLayout content,String title){
+            super(activity);
+            Ui ui=activity.u;
+            fadeDistance=Math.max(1f,ui.dp(28));
+            scroller=activity.scroll(content);
+            addView(scroller,new LayoutParams(MATCH_PARENT,MATCH_PARENT));
+
+            scrim=new TopScrim(ui);
+            scrim.setAlpha(0f);
+            addView(scrim,new LayoutParams(MATCH_PARENT,ui.dp(82),Gravity.TOP));
+
+            LinearLayout bar=ui.row();
+            bar.setClipChildren(false);
+            bar.setClipToPadding(false);
+
+            FrameLayout backHost=new FrameLayout(activity);
+            backHost.setClipChildren(false);
+            backHost.setClipToPadding(false);
+            if(ui.glass){
+                backFrost=new View(activity);
+                backBg=new HeaderPillDrawable(ui);
+                backFrost.setBackground(backBg);
+                backFrost.setAlpha(0f);
+                backHost.addView(backFrost,new LayoutParams(ui.dp(40),ui.dp(40),Gravity.CENTER));
+            }else{
+                backFrost=null;
+                backBg=null;
+            }
+            FrameLayout back=new FrameLayout(activity);
+            back.setContentDescription("返回");
+            back.addView(ui.icon("back",ui.ink,20),new LayoutParams(ui.dp(20),ui.dp(20),Gravity.CENTER));
+            if(ui.glass){
+                Liquid.install(ui,back,ui.surface,Liquid.CLEAR_NEUTRAL,activity::onBackPressed);
+            }else{
+                back.setBackground(ui.round(ui.surface,22));
+                ui.press(back,activity::onBackPressed);
+            }
+            backHost.addView(back,new LayoutParams(ui.dp(44),ui.dp(44)));
+            bar.addView(backHost,new LinearLayout.LayoutParams(ui.dp(44),ui.dp(44)));
+            bar.addView(ui.space(10));
+
+            FrameLayout titleWrap=new FrameLayout(activity);
+            titleWrap.setClipChildren(false);
+            titlePill=ui.text(title,19,ui.ink,true);
+            titlePill.setSingleLine();
+            titlePill.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            titlePill.setGravity(Gravity.CENTER_VERTICAL);
+            titlePill.setPivotX(0f);
+            ui.pad(titlePill,18,0,18,0);
+            if(ui.glass){
+                pillBg=new HeaderPillDrawable(ui);
+                titlePill.setBackground(pillBg);
+                pillBg.bind(titlePill);
+                ui.floatView(titlePill,ui.dark?3f:4.5f);
+            }else{
+                pillBg=null;
+                titlePill.setBackground(ui.round(ui.surface,22));
+            }
+            titleWrap.addView(titlePill,new LayoutParams(WRAP_CONTENT,ui.dp(44),Gravity.START|Gravity.CENTER_VERTICAL));
+            bar.addView(titleWrap,new LinearLayout.LayoutParams(0,ui.dp(44),1f));
+
+            LayoutParams barLp=new LayoutParams(MATCH_PARENT,ui.dp(44),Gravity.TOP);
+            barLp.leftMargin=ui.dp(18);
+            barLp.rightMargin=ui.dp(18);
+            barLp.topMargin=ui.dp(12);
+            addView(bar,barLp);
+            setClipChildren(false);
+            if(ui.glass&&ValueAnimator.areAnimatorsEnabled()){
+                FrameLight.illuminate(titlePill,ui,true,EdgeBeam.BLUE);
+            }
+        }
+        private void syncScroll(){
+            int sy=scroller.getScrollY();
+            if(u!=null&&u.light!=null)u.light.onScroll(sy,0);
+            float next=Math.max(0f,Math.min(1f,sy/fadeDistance));
+            if(Math.abs(next-scrollFraction)<.004f)return;
+            scrollFraction=next;
+            scrim.setAlpha(next);
+            if(pillBg!=null)pillBg.setFraction(next);
+            if(backBg!=null)backBg.setFraction(next);
+            if(backFrost!=null)backFrost.setAlpha(next*.92f);
+            float scale=1f-.035f*next;
+            titlePill.setPivotY(titlePill.getHeight()*.5f);
+            titlePill.setScaleX(scale);
+            titlePill.setScaleY(scale);
+        }
+        @Override protected void onAttachedToWindow(){
+            super.onAttachedToWindow();
+            scroller.getViewTreeObserver().addOnScrollChangedListener(scrollListener);
+            syncScroll();
+        }
+        @Override protected void onDetachedFromWindow(){
+            ViewTreeObserver vto=scroller.getViewTreeObserver();
+            if(vto.isAlive())vto.removeOnScrollChangedListener(scrollListener);
+            super.onDetachedFromWindow();
+        }
+    }
+    private static final class TopScrim extends View {
+        private final Ui ui;
+        private final Paint paint=new Paint();
+        TopScrim(Ui ui){super(ui.c);this.ui=ui;setClickable(false);setFocusable(false);}
+        @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
+            super.onSizeChanged(w,h,oldw,oldh);
+            if(h<=0)return;
+            paint.setShader(new LinearGradient(0,0,0,h,
+                    new int[]{Ui.alpha(ui.tint,ui.glass?(ui.dark?232:236):252),
+                              Ui.alpha(ui.tint,ui.glass?(ui.dark?156:168):210),
+                              Ui.alpha(ui.tint,0)},
+                    new float[]{0f,.58f,1f},Shader.TileMode.CLAMP));
+        }
+        @Override protected void onDraw(Canvas c){
+            c.drawRect(0,0,getWidth(),getHeight(),paint);
+        }
+    }
+    private static final class HeaderPillDrawable extends Drawable {
+        private final Ui ui;
+        private final Paint face=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint caustic=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rim=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint liveRim=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix causticMat=new Matrix();
+        private final Matrix rimMat=new Matrix();
+        private final float[] sample=new float[4];
+        private final Runnable tick=this::invalidateSelf;
+        private LinearGradient causticGrad;
+        private RadialGradient liveRimGrad;
+        private View host;
+        private View.OnAttachStateChangeListener attachListener;
+        private float fraction;
+        HeaderPillDrawable(Ui ui){
+            this.ui=ui;
+            rim.setStyle(Paint.Style.STROKE);
+            rim.setStrokeWidth(Math.max(1f,ui.density*.95f));
+            liveRim.setStyle(Paint.Style.STROKE);
+            liveRim.setStrokeWidth(Math.max(1f,ui.density*1.15f));
+            int hi=ui.dark?0xb8eef6ff:0xeaffffff;
+            liveRimGrad=new RadialGradient(0f,0f,1f,hi,hi&0x00ffffff,Shader.TileMode.CLAMP);
+            liveRim.setShader(liveRimGrad);
+        }
+        void bind(View v){
+            if(v==null||host==v)return;
+            if(host!=null&&attachListener!=null){
+                host.removeOnAttachStateChangeListener(attachListener);
+                ui.light.unregister(host);
+            }
+            host=v;
+            if(attachListener==null){
+                attachListener=new View.OnAttachStateChangeListener(){
+                    @Override public void onViewAttachedToWindow(View view){
+                        if(ui.glass)ui.light.register(view,tick);
+                    }
+                    @Override public void onViewDetachedFromWindow(View view){
+                        ui.light.unregister(view);
+                    }
+                };
+            }
+            v.addOnAttachStateChangeListener(attachListener);
+            if(v.isAttachedToWindow()&&ui.glass)ui.light.register(v,tick);
+        }
+        void setFraction(float f){
+            fraction=f;
+            invalidateSelf();
+        }
+        @Override protected void onBoundsChange(Rect b){
+            super.onBoundsChange(b);
+            if(b.isEmpty())return;
+            face.setShader(new LinearGradient(b.left,b.top,b.left,b.bottom,
+                    ui.dark?new int[]{0xff282d38,0xff1c202a}:new int[]{0xffffffff,0xffeef3fb},
+                    null,Shader.TileMode.CLAMP));
+            causticGrad=new LinearGradient(b.left,b.top,b.right,b.bottom,
+                    ui.dark?new int[]{0x26d8ebff,0x00ffffff,0x1a72b4ff}:new int[]{0x9effffff,0x00ffffff,0x34a8ccff},
+                    new float[]{0f,.55f,1f},Shader.TileMode.CLAMP);
+            caustic.setShader(causticGrad);
+            rim.setShader(new LinearGradient(b.left,b.top,b.right,b.bottom,
+                    ui.dark?new int[]{0x9ee8f2ff,0x3890a8c8,0x78cce4ff}:new int[]{0xf8ffffff,0x4890aac8,0xc8e4f0ff},
+                    new float[]{0f,.50f,1f},Shader.TileMode.CLAMP));
+        }
+        @Override public void draw(Canvas c){
+            Rect b=getBounds();
+            if(b.isEmpty())return;
+            float w=b.width(),h=b.height(),r=h*.5f;
+            ui.light.sample(host,sample);
+            float dx=sample[0],dy=sample[1],energy=sample[2];
+            int baseAlpha=ui.dark?Math.round(196+48*fraction):Math.round(204+44*fraction);
+            face.setAlpha(baseAlpha);
+            c.drawRoundRect(b.left,b.top,b.right,b.bottom,r,r,face);
+            if(causticGrad!=null){
+                causticMat.setTranslate(dx*w*.18f,dy*h*.22f);
+                causticGrad.setLocalMatrix(causticMat);
+            }
+            caustic.setAlpha(Math.min(255,Math.round(165+65*fraction+25*energy)));
+            c.drawRoundRect(b.left,b.top,b.right,b.bottom,r,r,caustic);
+            float d=rim.getStrokeWidth()*.5f;
+            rim.setAlpha(Math.round(175+75*fraction));
+            c.drawRoundRect(b.left+d,b.top+d,b.right-d,b.bottom-d,Math.max(0f,r-d),Math.max(0f,r-d),rim);
+            if(ui.glass&&ValueAnimator.areAnimatorsEnabled()){
+                float ld=liveRim.getStrokeWidth()*.5f;
+                rimMat.setScale(Math.max(w*.45f,h*.9f),Math.max(h*.62f,20f*ui.density));
+                rimMat.postTranslate(b.left+w*.5f+dx*w*.48f,b.top+h*.5f+dy*h*.48f);
+                liveRimGrad.setLocalMatrix(rimMat);
+                liveRim.setAlpha(Math.min(255,Math.round(255*(.38f+.62f*energy)*(ui.dark?.85f:.95f))));
+                c.drawRoundRect(b.left+ld,b.top+ld,b.right-ld,b.bottom-ld,Math.max(0f,r-ld),Math.max(0f,r-ld),liveRim);
+            }
+        }
+        @Override public void getOutline(Outline out){
+            Rect b=getBounds();
+            out.setRoundRect(b,b.height()*.5f);
+            out.setAlpha(.55f);
+        }
+        @Override public void setAlpha(int alpha){}
+        @Override public void setColorFilter(ColorFilter cf){}
+        @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
     ScrollView scroll(LinearLayout l){
         ScrollView v=new ScrollView(this);v.setVerticalScrollBarEnabled(false);v.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         v.setClipToPadding(false);
+        v.setOnScrollChangeListener((view,sx,sy,osx,osy)->{if(u!=null&&u.light!=null)u.light.onScroll(sy,sy-osy);});
         v.addView(l,new ScrollView.LayoutParams(MATCH_PARENT,WRAP_CONTENT));return v;
     }
     View questionRow(JSONObject q,String detail){
-        LinearLayout r=u.row();u.pad(r,0,13,0,13);
+        LinearLayout r=u.row();u.pad(r,8,13,8,13);
         LinearLayout left=u.col();
         left.addView(u.text(detail,13,u.blue,false));left.addView(u.gap(6));
         String stem=q.optString("stem");
@@ -497,7 +872,10 @@ public final class MainActivity extends Activity {
         TextView question=u.text(q.optString("q").replaceAll("\\{\\{[^}]+\\}\\}","____"),16,u.ink,false);
         question.setMaxLines(5);question.setEllipsize(android.text.TextUtils.TruncateAt.END);left.addView(question);
         u.weight(r,left);r.addView(u.space(8));r.addView(u.icon("right",u.muted,15));
-        u.press(r,()->start(Collections.singletonList(q.optString("id")),Planner.label(Planner.kind(q))));
+        Liquid.installGhost(u,r,16,0,2,()->start(Collections.singletonList(q.optString("id")),Planner.label(Planner.kind(q))));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT);
+        lp.leftMargin=-u.dp(8);lp.rightMargin=-u.dp(8);
+        r.setLayoutParams(lp);
         return r;
     }
 }

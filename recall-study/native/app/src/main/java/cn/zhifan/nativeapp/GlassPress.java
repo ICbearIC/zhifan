@@ -47,6 +47,7 @@ final class GlassPress implements View.OnTouchListener, View.OnAttachStateChange
         v.setStateListAnimator(null);
         v.setOnTouchListener(effect);
         v.setOnClickListener(button -> {
+            if (click == null) return;
             if (effect.actions == null || !ValueAnimator.areAnimatorsEnabled()) click.run();
             else effect.actions.commit(effect, click);
         });

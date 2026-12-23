@@ -124,18 +124,21 @@ final class Recap {
         FrameLayout hit=new FrameLayout(a);
         boolean enabled=next ? month.isBefore(YearMonth.now()) : month.getYear()>1000;
         hit.setContentDescription(next ? "下个月" : "上个月");
-        hit.setBackground(u.well(19));
         hit.addView(u.icon(next ? "right" : "left",enabled ? u.blue : u.muted,18),
                 new FrameLayout.LayoutParams(u.dp(18),u.dp(18),Gravity.CENTER));
-        if (!enabled) hit.setAlpha(.36f);
-        else u.press(hit,()->{
-            month=month.plusMonths(next?1:-1);
-            drawMonth(area,previewBox,log,false);
-            if (ValueAnimator.areAnimatorsEnabled()) {
-                area.setTranslationX(u.dp(next?14:-14));
-                area.animate().translationX(0).setDuration(175).setInterpolator(u.smooth).start();
-            }
-        });
+        if (!enabled) {
+            hit.setBackground(u.well(18));
+            hit.setAlpha(.36f);
+        } else {
+            Liquid.install(u,hit,u.surface,Liquid.CLEAR_NEUTRAL,()->{
+                month=month.plusMonths(next?1:-1);
+                drawMonth(area,previewBox,log,false);
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    area.setTranslationX(u.dp(next?14:-14));
+                    area.animate().translationX(0).setDuration(175).setInterpolator(u.smooth).start();
+                }
+            });
+        }
         return hit;
     }
     private void summaryCapsule(LinearLayout row,String iconName,int accent,int count,String title) {
@@ -558,14 +561,13 @@ final class Recap {
         centerWrap.setGravity(Gravity.CENTER);
         LinearLayout monthPill=u.row();
         monthPill.setGravity(Gravity.CENTER);
-        u.pad(monthPill,14,7,11,7);
         monthPill.setMinimumHeight(u.dp(36));
         monthPill.setContentDescription("手动选择日期");
-        monthPill.setBackground(u.well(19));
         monthPill.addView(u.text(month.getYear()+" 年 "+month.getMonthValue()+" 月",16,u.ink,true));
         monthPill.addView(u.space(4));
         monthPill.addView(u.icon("chevronDown",u.blue,14));
-        u.press(monthPill,()->openDatePicker(area,previewBox,log));
+        Liquid.install(u,monthPill,u.surface,Liquid.CLEAR_NEUTRAL,()->openDatePicker(area,previewBox,log));
+        u.pad(monthPill,14,7,11,7);
         centerWrap.addView(monthPill);
         u.weight(bar,centerWrap);
 
@@ -709,7 +711,7 @@ final class Recap {
         p.addView(u.button("全部练习记录",false,()->a.open(()->day("all"))));
         p.addView(u.gap(12));
         p.addView(centered("轻点选中日期，再点打开详情；点顶部年月可手动跳选。",12,u.muted,false));
-        return a.scroll(p);
+        return a.pageScroll(p);
     }
 
     private List<String> selected(List<Entry> rows,Set<Integer> groups) {
@@ -737,13 +739,14 @@ final class Recap {
             if (chips.getChildCount()>0) chips.addView(u.space(5));
             TextView chip=centered(filters[i]+" "+counts[i],13,u.muted,true);
             chip.setMinHeight(u.dp(39));
-            chip.setBackground(u.well(18));
-            u.press(chip,()->{
+            Liquid.installAccent(u,chip,0,18,()->{
                 if (!selected.add(group)) selected.remove(group);
                 boolean on=selected.contains(group);
                 chip.setSelected(on);
-                chip.setBackground(on?u.well(18,u.blue):u.well(18));
+                Liquid.setAccent(u,chip,on?u.blue:0,18);
                 chip.setTextColor(on?(u.dark?0xffdceeff:u.blue):u.muted);
+                if (on && u.glass && ValueAnimator.areAnimatorsEnabled())
+                    FrameLight.illuminate(chip,u,true,EdgeBeam.BLUE);
                 refresh.run();
             });
             u.weight(chips,chip);
@@ -769,34 +772,32 @@ final class Recap {
             if (!all) replay(intro,rows);
             list(p,rows,true);
         }
-        return a.scroll(p);
+        return a.pageScroll(p);
     }
 
     // Only materialize visible batches. Searching and paging never change the day's replay set.
     private void list(LinearLayout parent,List<Entry> rows,boolean search) {
         LinearLayout results=u.col();
         if (search) {
-            EditText field=new EditText(a);
-            field.setSingleLine(); field.setTextSize(15); field.setTextColor(u.ink); field.setHintTextColor(u.muted);
-            field.setBackground(u.round(u.surface,18)); u.pad(field,16,12,16,12);
-            field.setHint("搜索题目、答案或考点");
-            parent.setFocusableInTouchMode(true); parent.requestFocus();
-            field.addTextChangedListener(new TextWatcher() {
-                public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
-                public void onTextChanged(CharSequence s,int start,int before,int count) {}
-                public void afterTextChanged(Editable s) {
-                    String query=s.toString().trim().toLowerCase(Locale.ROOT);
-                    List<Entry> filtered=new ArrayList<>();
-                    for (Entry entry:rows) {
-                        JSONObject q=entry.q;
-                        String value=entry.detail+" "+q.optString("stem")+" "+q.optString("q")+" "+q.optString("a")
-                                +" "+q.optString("concept")+" "+q.optString("options")+" "+q.optString("why");
-                        if (value.toLowerCase(Locale.ROOT).contains(query)) filtered.add(entry);
-                    }
-                    results.removeAllViews(); batch(results,filtered,0);
+            Ui.SearchBox box=u.searchBox(a,"","搜索题目、答案或考点",value->{
+                String query=value.trim().toLowerCase(Locale.ROOT);
+                List<Entry> filtered=new ArrayList<>();
+                for (Entry entry:rows) {
+                    JSONObject q=entry.q;
+                    String text=entry.detail+" "+q.optString("stem")+" "+q.optString("q")+" "+q.optString("a")
+                            +" "+q.optString("concept")+" "+q.optString("options")+" "+q.optString("why");
+                    if (text.toLowerCase(Locale.ROOT).contains(query)) filtered.add(entry);
                 }
+                results.removeAllViews(); batch(results,filtered,0);
+            },null);
+            parent.setFocusableInTouchMode(true); parent.requestFocus();
+            box.input.setOnEditorActionListener((v,id,ev)->{
+                if (id!=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+                a.hideKeyboard();
+                box.input.clearFocus();
+                return true;
             });
-            parent.addView(field); parent.addView(u.gap(12));
+            parent.addView(box.root); parent.addView(u.gap(12));
         }
         parent.addView(results);
         batch(results,rows,0);
@@ -829,7 +830,7 @@ final class Recap {
                 p.addView(u.button("只练高风险 · "+riskRows.size()+" 题",false,()->a.start(selected(riskRows,null),title+" · 高风险")));
             }
             p.addView(u.gap(14)); list(p,rows,true);
-            return a.scroll(p);
+            return a.pageScroll(p);
         });
     }
 
@@ -844,13 +845,16 @@ final class Recap {
         for(int i=6;i>=0;i--) {
             LocalDate date=today.minusDays(i);
             int count=log.getOrDefault(date.toString(),Collections.emptyList()).size();
+            boolean isToday=i==0;
             LinearLayout col=u.col(); col.setGravity(Gravity.CENTER_HORIZONTAL);
-            col.addView(centered(""+count,13,u.ink,true)); col.addView(u.gap(6));
-            View bar=new View(a); bar.setBackground(u.round(count>0?u.blue:u.line,5));
-            col.addView(bar,u.dp(14),u.dp(4+70*count/max));
+            col.addView(centered(""+count,13,count>0||isToday?u.ink:u.muted,count>0||isToday));
             col.addView(u.gap(7));
-            col.addView(centered(i==0?"今天":date.getMonthValue()+"/"+date.getDayOfMonth(),11,u.muted,false));
-            u.press(col,()->a.open(()->day(date.toString())));
+            float ratio=count>0?(float)count/max:0f;
+            col.addView(new GlassTube(u,ratio,isToday,(6-i)*28L),u.dp(18),u.dp(78));
+            col.addView(u.gap(7));
+            col.addView(centered(isToday?"今天":date.getMonthValue()+"/"+date.getDayOfMonth(),11,isToday?u.blue:u.muted,isToday));
+            u.pad(col,2,6,2,6);
+            Liquid.installGhost(u,col,14,()->a.open(()->day(date.toString())));
             u.weight(chart,col);
         }
         recent.addView(chart);
@@ -903,27 +907,36 @@ final class Recap {
         LinearLayout memory=card(p,"记忆情况"), row=u.row();
         for(int i=0;i<levels.length;i++) {
             int level=i;
+            int metricColor=i==1?u.red:i==3?u.green:u.blue;
             LinearLayout item=u.col();
-            item.addView(centered(""+groups.get(i).size(),22,i==1?u.red:i==3?u.green:u.blue,true));
-            item.addView(u.gap(4)); item.addView(centered(levels[i],12,u.muted,false));
-            if(!groups.get(i).isEmpty()) u.press(item,()->inspect(groups.get(level),levels[level]));
-            u.weight(row,item);
+            item.setGravity(Gravity.CENTER);
+            item.addView(centered(""+groups.get(i).size(),21,metricColor,true));
+            item.addView(u.gap(4)); item.addView(centered(levels[i],11,u.muted,false));
+            boolean empty=groups.get(i).isEmpty();
+            Liquid.installAccent(u,item,0,16,empty?()->{}:()->inspect(groups.get(level),levels[level]));
+            if(empty)item.setAlpha(.78f);
+            u.pad(item,4,12,4,12);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
+            int m=u.dp(3); lp.setMargins(m,0,m,0);
+            row.addView(item,lp);
         }
         memory.addView(row);
         if (totalPracticed>0) {
             int pct=(int)Math.round(totalR/totalPracticed*100.0);
             int accent=pct>=85?u.green:pct>=70?u.amber:u.red;
             LinearLayout banner=u.row();
-            banner.setBackground(u.well(14,accent));
-            u.pad(banner,14,10,14,10);
+            banner.setMinimumHeight(u.dp(46));
             u.weight(banner,u.text(retentionLabel+"  "+pct+"%",14,accent,true));
             banner.addView(u.text(allRisk.isEmpty()?"状态良好":allRisk.size()+" 题有遗忘风险",13,u.muted,false));
+            Runnable openRisk=()->{};
             if (!allRisk.isEmpty()) {
                 banner.addView(u.space(5));
                 banner.addView(u.icon("right",u.muted,14));
                 String riskTitle=examMode?"考前高风险巩固":"高风险巩固";
-                u.press(banner,()->a.start(selected(allRisk,null),riskTitle));
+                openRisk=()->a.start(selected(allRisk,null),riskTitle);
             }
+            Liquid.installAccent(u,banner,accent,22,openRisk);
+            u.pad(banner,16,12,14,12);
             memory.addView(u.gap(14));
             memory.addView(banner);
         }
@@ -938,26 +951,525 @@ final class Recap {
             String title=topics.optString(i);
             List<Entry> entries=byChapter.get(i);
             List<Entry> riskRows=chapterRisk.get(i);
-            LinearLayout line=u.row(); u.pad(line,0,13,0,13);
+            int chColor=u.blue;
+            LinearLayout chBlock=u.col();
+            u.pad(chBlock,10,12,10,12);
+            LinearLayout line=u.row();
             u.weight(line,u.text(title,15,u.ink,false));
             if (practiced[i]>0) {
                 int chPct=(int)Math.round(sumR[i]/practiced[i]*100.0);
-                int chColor=chPct>=85?u.green:chPct>=70?u.amber:u.red;
+                chColor=chPct>=85?u.green:chPct>=70?u.amber:u.red;
                 TextView pill=u.text(chPct+"%",12,chColor,true);
-                pill.setBackground(u.well(12,chColor));
-                u.pad(pill,8,3,8,3);
+                pill.setGravity(Gravity.CENTER);
+                pill.setMinWidth(u.dp(48));
+                pill.setFontFeatureSettings("tnum");
+                android.graphics.drawable.GradientDrawable pillBg=u.well(14,chColor);
+                pill.setBackground(pillBg);
+                if(pillBg instanceof Surface)((Surface)pillBg).bind(pill);
+                u.floatView(pill,u.dark?1.5f:2.2f);
+                u.pad(pill,10,4,10,4);
                 line.addView(pill);
                 line.addView(u.space(8));
             }
-            line.addView(u.text(practiced[i]+" / "+entries.size(),14,u.muted,false));
+            TextView progress=u.text(practiced[i]+" / "+entries.size(),14,u.muted,false);
+            progress.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+            progress.setMinWidth(u.dp(54));
+            progress.setFontFeatureSettings("tnum");
+            line.addView(progress);
             if (!entries.isEmpty()) {
                 line.addView(u.space(6)); line.addView(u.icon("right",u.muted,15));
-                u.press(line,()->inspect(entries,title,riskRows));
+                Liquid.installGhost(u,chBlock,16,0,2,()->inspect(entries,title,riskRows));
+            }
+            chBlock.addView(line);
+            if (!entries.isEmpty()) {
+                chBlock.addView(u.gap(8));
+                float chRatio=practiced[i]>0?(float)practiced[i]/entries.size():0f;
+                chBlock.addView(new GlassBar(u,chRatio,chColor,Math.min(i,7)*30L),
+                        new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,u.dp(6.5f)));
             }
             if (i>0) u.rule(chapters,0);
-            chapters.addView(line);
+            LinearLayout.LayoutParams chLp=new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT);
+            chLp.leftMargin=-u.dp(10); chLp.rightMargin=-u.dp(10);
+            chapters.addView(chBlock,chLp);
         }
-        return a.scroll(p);
+        return a.pageScroll(p);
+    }
+
+    /** 3D cylindrical Liquid Glass tube for the 7-day activity chart. Renders a hollow
+     * refractive crystal vessel (Fresnel edge thickening, longitudinal specular ribbons,
+     * dome catchlights) wrapping an inset glowing sapphire liquid column with top meniscus
+     * and dynamic GlassLight rim tracking. Zero per-frame allocations. */
+    private static final class GlassTube extends View {
+        private final Ui ui;
+        private final float targetRatio;
+        private final boolean isToday;
+        private final long delayMs;
+        private final Path clipPath=new Path();
+        private final RectF tubeRect=new RectF();
+        private final RectF liqRect=new RectF();
+        private final RectF streakRect=new RectF();
+        private final RectF arcRect=new RectF();
+        private final Matrix mat=new Matrix();
+        private final float[] lightSample=new float[4];
+        private final Runnable lightTick=this::invalidate;
+
+        private final Paint wallHorizPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint wallVertPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint leftRibPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rightRibPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint frontRibPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint domeTopPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint domeBotPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint liqVertPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint liqHorizPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint liqRibPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint liqMeniscusGlowPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint liqMeniscusArcPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint liqCausticPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint liqRimPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint outerRimPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint liveRimPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint flatPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private LinearGradient liqVertGrad, liqRibGrad;
+        private RadialGradient domeTopGrad, domeBotGrad, meniscusGrad, causticGrad, liveRimGrad;
+        private ValueAnimator fillAnim;
+        private float fillProgress;
+        private boolean animatedIn;
+
+        GlassTube(Ui ui,float ratio,boolean isToday,long delayMs) {
+            super(ui.c);
+            this.ui=ui;
+            this.targetRatio=Liquid.clamp(ratio);
+            this.isToday=isToday;
+            this.delayMs=delayMs;
+            this.fillProgress=this.targetRatio>0f?0f:1f;
+
+            liqMeniscusArcPaint.setStyle(Paint.Style.STROKE);
+            liqMeniscusArcPaint.setStrokeCap(Paint.Cap.ROUND);
+            liqMeniscusArcPaint.setStrokeWidth(Math.max(1f,ui.density*1.05f));
+            liqMeniscusArcPaint.setColor(ui.dark?0xe2eefaff:0xf2ffffff);
+
+            liqRimPaint.setStyle(Paint.Style.STROKE);
+            liqRimPaint.setStrokeWidth(Math.max(1f,ui.density*.95f));
+
+            outerRimPaint.setStyle(Paint.Style.STROKE);
+            outerRimPaint.setStrokeWidth(Math.max(1f,ui.density*1.05f));
+
+            liveRimPaint.setStyle(Paint.Style.STROKE);
+            liveRimPaint.setStrokeWidth(Math.max(1f,ui.density*1.3f));
+
+            domeTopGrad=new RadialGradient(0f,0f,1f,
+                    ui.dark?0x6ceef7ff:0xecffffff,0x00ffffff,Shader.TileMode.CLAMP);
+            domeTopPaint.setShader(domeTopGrad);
+
+            domeBotGrad=new RadialGradient(0f,0f,1f,
+                    ui.dark?0x427ec4ff:0x5ca4d6ff,0x0080c4ff,Shader.TileMode.CLAMP);
+            domeBotPaint.setShader(domeBotGrad);
+
+            meniscusGrad=new RadialGradient(0f,0f,1f,
+                    new int[]{0xb8ecfcff,0x5872caff,0x0058b0ff},
+                    new float[]{0f,.46f,1f},Shader.TileMode.CLAMP);
+            liqMeniscusGlowPaint.setShader(meniscusGrad);
+
+            causticGrad=new RadialGradient(0f,0f,1f,
+                    new int[]{ui.dark?0x848ce4ff:0x6e80dcff,ui.dark?0x2e3494ff:0x222682f0,0x002682f0},
+                    new float[]{0f,.52f,1f},Shader.TileMode.CLAMP);
+            liqCausticPaint.setShader(causticGrad);
+
+            int liveHi=this.targetRatio>0f||isToday
+                    ?(ui.dark?0xdcf0faff:0xf8ffffff)
+                    :(ui.dark?0xb4e2f2ff:0xecffffff);
+            liveRimGrad=new RadialGradient(0f,0f,1f,
+                    new int[]{liveHi,Ui.alpha(liveHi,ui.dark?72:88),liveHi&0x00ffffff},
+                    new float[]{0f,.48f,1f},Shader.TileMode.CLAMP);
+            liveRimPaint.setShader(liveRimGrad);
+        }
+
+        @Override protected void onSizeChanged(int w,int h,int oldw,int oldh) {
+            super.onSizeChanged(w,h,oldw,oldh);
+            if (w<=0 || h<=0) return;
+            float r=Math.min(w,h)*.5f;
+            tubeRect.set(0f,0f,w,h);
+            clipPath.rewind();
+            clipPath.addRoundRect(tubeRect,r,r,Path.Direction.CW);
+            boolean dark=ui.dark;
+
+            // Cylindrical Fresnel wall thickness (brighter/denser tangential edges, clear recessed center)
+            wallHorizPaint.setShader(new LinearGradient(0f,0f,w,0f,
+                    dark?new int[]{0x48bce0ff,0x206888b0,0x0e060a12,0x0a050810,0x1e5c7eaa,0x3ca2c8f4}
+                        :new int[]{0x6cb4cee8,0x2cdceaf8,0x12eef5fc,0x16d2e2f2,0x30c2d6ec,0x609ebad8},
+                    new float[]{0f,.16f,.38f,.66f,.86f,1f},Shader.TileMode.CLAMP));
+
+            // Vertical cavity depth + dome lens luminance
+            wallVertPaint.setShader(new LinearGradient(0f,0f,0f,h,
+                    dark?new int[]{0x38d8eeff,0x0a101826,0x060b121e,0x2a6eb2ff}
+                        :new int[]{0x9cffffff,0x147490b0,0x08ffffff,0x58ffffff},
+                    new float[]{0f,.15f,.80f,1f},Shader.TileMode.CLAMP));
+
+            // Longitudinal left-wall specular ribbon & right-wall cool return filament
+            leftRibPaint.setShader(new LinearGradient(0f,r*.45f,0f,h-r*.45f,
+                    dark?new int[]{0x00ffffff,0x58eaf6ff,0x30cae4ff,0x20a4ccff,0x00ffffff}
+                        :new int[]{0x00ffffff,0xe4ffffff,0xb0ffffff,0x86ffffff,0x00ffffff},
+                    new float[]{0f,.16f,.52f,.84f,1f},Shader.TileMode.CLAMP));
+
+            rightRibPaint.setShader(new LinearGradient(0f,r*.6f,0f,h-r*.6f,
+                    dark?new int[]{0x00ffffff,0x2886c4ff,0x1a86c4ff,0x00ffffff}
+                        :new int[]{0x00ffffff,0x78ffffff,0x4cdceeff,0x00ffffff},
+                    new float[]{0f,.22f,.78f,1f},Shader.TileMode.CLAMP));
+
+            // Subtle continuous front-glass glaze drawn over liquid so fluid reads as enclosed inside glass
+            frontRibPaint.setShader(new LinearGradient(0f,r*.35f,0f,h-r*.35f,
+                    dark?new int[]{0x00ffffff,0x40ffffff,0x22e4f4ff,0x2ce4f4ff,0x00ffffff}
+                        :new int[]{0x00ffffff,0x7cffffff,0x44ffffff,0x54ffffff,0x00ffffff},
+                    new float[]{0f,.14f,.50f,.86f,1f},Shader.TileMode.CLAMP));
+
+            // Translucent layered sapphire liquid vertical gradient (unit height, scaled in onDraw)
+            liqVertGrad=new LinearGradient(0f,0f,0f,1f,
+                    isToday?(dark?new int[]{0xde9ee4ff,0xcc48aaff,0xc01876f5,0xd83c9cff}
+                                 :new int[]{0xd87ad0ff,0xcc2a92ff,0xc40066e6,0xd8288cff})
+                           :(dark?new int[]{0xd27ccaff,0xc23492fa,0xb81464dc,0xce2e86f4}
+                                 :new int[]{0xce70c0ff,0xc22886f5,0xba0e62da,0xce2882f2}),
+                    new float[]{0f,.32f,.72f,1f},Shader.TileMode.CLAMP);
+            liqVertPaint.setShader(liqVertGrad);
+
+            // Cylindrical horizontal shading across the liquid column
+            liqHorizPaint.setShader(new LinearGradient(0f,0f,w,0f,
+                    new int[]{0x4204245e,0x2a94e6ff,0x10ffffff,0x14083478,0x40042054},
+                    new float[]{0f,.24f,.48f,.78f,1f},Shader.TileMode.CLAMP));
+
+            // Internal glossy highlight strip on the liquid column (unit height, scaled in onDraw)
+            liqRibGrad=new LinearGradient(0f,0f,0f,1f,
+                    new int[]{0xaeffffff,0x6aeaf8ff,0x44cceeff,0x6eeaf8ff},
+                    new float[]{0f,.24f,.68f,1f},Shader.TileMode.CLAMP);
+            liqRibPaint.setShader(liqRibGrad);
+
+            liqRimPaint.setShader(new LinearGradient(0f,0f,0f,h,
+                    new int[]{0xc8f0fcff,0x4a7ecaff,0x82a0e4ff},
+                    new float[]{0f,.52f,1f},Shader.TileMode.CLAMP));
+
+            outerRimPaint.setShader(new LinearGradient(0f,0f,w,h,
+                    dark?new int[]{0xc4edf6ff,0x3c6882a8,0x2a4a6282,0x8c9ec8f2}
+                        :new int[]{0xf8ffffff,0x689cb6d4,0x4c82a0c0,0xdcffffff},
+                    new float[]{0f,.34f,.68f,1f},Shader.TileMode.CLAMP));
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (ui.glass) ui.light.register(this,lightTick);
+            if (targetRatio>0f && !animatedIn) {
+                animatedIn=true;
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    fillAnim=ValueAnimator.ofFloat(0f,1f);
+                    fillAnim.setStartDelay(delayMs);
+                    fillAnim.setDuration(380L);
+                    fillAnim.setInterpolator(ui.smooth);
+                    fillAnim.addUpdateListener(a->{
+                        fillProgress=(float)a.getAnimatedValue();
+                        invalidate();
+                    });
+                    fillAnim.start();
+                } else {
+                    fillProgress=1f;
+                    invalidate();
+                }
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            ui.light.unregister(this);
+            if (fillAnim!=null) {
+                fillAnim.cancel();
+                fillAnim=null;
+                fillProgress=1f;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w=getWidth(), h=getHeight();
+            if (w<=0f || h<=0f) return;
+            float r=Math.min(w,h)*.5f;
+
+            if (!ui.glass) {
+                flatPaint.setColor(ui.bg);
+                c.drawRoundRect(0f,0f,w,h,r,r,flatPaint);
+                if (targetRatio>0f) {
+                    float minH=Math.max(w*.75f,ui.dp(10));
+                    float fullH=minH+(h-minH)*targetRatio;
+                    float drawH=minH*.4f+(fullH-minH*.4f)*fillProgress;
+                    float lr=Math.min(r,drawH*.5f);
+                    flatPaint.setColor(isToday?ui.blue:ui.mix(ui.blue,ui.surface,.14f));
+                    c.drawRoundRect(0f,h-drawH,w,h,lr,lr,flatPaint);
+                }
+                return;
+            }
+
+            int sc=c.save();
+            c.clipPath(clipPath);
+
+            // Layer 1: Hollow crystal cylinder interior (Fresnel walls + cavity depth)
+            c.drawRect(0f,0f,w,h,wallHorizPaint);
+            c.drawRect(0f,0f,w,h,wallVertPaint);
+
+            // Hollow tube specular ribbons & dome catchlights
+            streakRect.set(w*.18f,r*.45f,w*.33f,h-r*.45f);
+            float ribR=(streakRect.right-streakRect.left)*.5f;
+            c.drawRoundRect(streakRect,ribR,ribR,leftRibPaint);
+
+            streakRect.set(w*.76f,r*.60f,w*.86f,h-r*.60f);
+            float rightRibR=(streakRect.right-streakRect.left)*.5f;
+            c.drawRoundRect(streakRect,rightRibR,rightRibR,rightRibPaint);
+
+            mat.setScale(w*.50f,r*.60f);
+            mat.postTranslate(w*.34f,r*.42f);
+            domeTopGrad.setLocalMatrix(mat);
+            c.drawRoundRect(0f,0f,w,r*1.5f,r,r,domeTopPaint);
+
+            mat.setScale(w*.54f,r*.62f);
+            mat.postTranslate(w*.60f,h-r*.38f);
+            domeBotGrad.setLocalMatrix(mat);
+            c.drawRoundRect(0f,h-r*1.5f,w,h,r,r,domeBotPaint);
+
+            // Layer 2: Inset glowing translucent liquid column
+            if (targetRatio>0f && fillProgress>.005f) {
+                float wall=Math.max(1.2f,ui.density*1.4f);
+                float innerW=Math.max(2f,w-2f*wall);
+                float innerH=Math.max(innerW,h-2f*wall);
+                float minH=innerW;
+                float fullH=minH+(innerH-minH)*targetRatio;
+                float drawH=minH*.55f+(fullH-minH*.55f)*fillProgress;
+                float liqTop=h-wall-drawH;
+                float liqBot=h-wall;
+                float lr=Math.min(innerW*.5f,drawH*.5f);
+                liqRect.set(wall,liqTop,w-wall,liqBot);
+
+                // Translucent sapphire body
+                mat.setScale(1f,Math.max(1f,drawH));
+                mat.postTranslate(0f,liqTop);
+                liqVertGrad.setLocalMatrix(mat);
+                c.drawRoundRect(liqRect,lr,lr,liqVertPaint);
+
+                // 3D horizontal cylindrical shading over liquid
+                c.drawRoundRect(liqRect,lr,lr,liqHorizPaint);
+
+                // Luminous bottom internal caustic pool
+                mat.setScale(innerW*.72f,Math.min(drawH*.56f,innerW*1.25f));
+                mat.postTranslate(w*.50f,liqBot-lr*.42f);
+                causticGrad.setLocalMatrix(mat);
+                c.drawRoundRect(liqRect,lr,lr,liqCausticPaint);
+
+                // Wet internal left-third vertical specular ribbon
+                if (drawH>lr*1.1f) {
+                    float ribTop=liqTop+lr*.48f;
+                    float ribBot=liqBot-lr*.48f;
+                    streakRect.set(wall+innerW*.16f,ribTop,wall+innerW*.35f,ribBot);
+                    float lrr=(streakRect.right-streakRect.left)*.5f;
+                    mat.setScale(1f,Math.max(1f,ribBot-ribTop));
+                    mat.postTranslate(0f,ribTop);
+                    liqRibGrad.setLocalMatrix(mat);
+                    c.drawRoundRect(streakRect,lrr,lrr,liqRibPaint);
+                }
+
+                // Luminous top liquid meniscus glow + crisp crescent arc
+                mat.setScale(innerW*.58f,Math.max(lr*.78f,ui.density*4f));
+                mat.postTranslate(w*.50f,liqTop+lr*.38f);
+                meniscusGrad.setLocalMatrix(mat);
+                c.drawRoundRect(liqRect,lr,lr,liqMeniscusGlowPaint);
+
+                float insetArc=liqMeniscusArcPaint.getStrokeWidth()*.65f;
+                arcRect.set(wall+insetArc,liqTop+insetArc,w-wall-insetArc,liqTop+2f*lr-insetArc);
+                c.drawArc(arcRect,202f,136f,false,liqMeniscusArcPaint);
+
+                // Crisp liquid inner rim
+                float ld=liqRimPaint.getStrokeWidth()*.5f;
+                c.drawRoundRect(wall+ld,liqTop+ld,w-wall-ld,liqBot-ld,
+                        Math.max(0f,lr-ld),Math.max(0f,lr-ld),liqRimPaint);
+
+                // Continuous front glass glaze over the liquid column so it sits inside the vessel
+                streakRect.set(w*.20f,r*.38f,w*.31f,h-r*.38f);
+                float fgR=(streakRect.right-streakRect.left)*.5f;
+                c.drawRoundRect(streakRect,fgR,fgR,frontRibPaint);
+            }
+            c.restoreToCount(sc);
+
+            // Layer 3: Outer crystal bevel rim + live GlassLight specular reflection
+            float od=outerRimPaint.getStrokeWidth()*.5f;
+            c.drawRoundRect(od,od,w-od,h-od,Math.max(0f,r-od),Math.max(0f,r-od),outerRimPaint);
+
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                ui.light.sample(this,lightSample);
+                float dx=lightSample[0], dy=lightSample[1], energy=lightSample[2];
+                float lrd=liveRimPaint.getStrokeWidth()*.5f;
+                mat.setScale(Math.max(w*1.15f,20f*ui.density),Math.max(h*.44f,28f*ui.density));
+                mat.postTranslate(w*.5f+dx*w*.72f,h*.5f+dy*h*.50f);
+                liveRimGrad.setLocalMatrix(mat);
+                float baseVis=targetRatio>0f||isToday?(ui.dark?.88f:.96f):(ui.dark?.68f:.82f);
+                liveRimPaint.setAlpha(Math.min(255,Math.round(255f*(.42f+.58f*energy)*baseVis)));
+                c.drawRoundRect(lrd,lrd,w-lrd,h-lrd,Math.max(0f,r-lrd),Math.max(0f,r-lrd),liveRimPaint);
+            }
+        }
+    }
+
+    /** Recessed horizontal Liquid Glass progress tube for per-chapter mastery bars. */
+    private static final class GlassBar extends View {
+        private final Ui ui;
+        private final float targetRatio;
+        private final int accent;
+        private final long delayMs;
+        private final Path clipPath=new Path();
+        private final RectF barRect=new RectF();
+        private final RectF fillRect=new RectF();
+        private final Matrix mat=new Matrix();
+
+        private final Paint trackPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackRimPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillBasePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillCylPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint gleamPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tipPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint flatPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private LinearGradient fillBaseGrad;
+        private RadialGradient tipGrad;
+        private ValueAnimator fillAnim;
+        private float fillProgress;
+        private boolean animatedIn;
+
+        GlassBar(Ui ui,float ratio,int accent,long delayMs) {
+            super(ui.c);
+            this.ui=ui;
+            this.targetRatio=Liquid.clamp(ratio);
+            this.accent=accent;
+            this.delayMs=delayMs;
+            this.fillProgress=this.targetRatio>0f?0f:1f;
+
+            trackRimPaint.setStyle(Paint.Style.STROKE);
+            trackRimPaint.setStrokeWidth(Math.max(1f,ui.density*.75f));
+
+            tipGrad=new RadialGradient(0f,0f,1f,
+                    new int[]{0xd8ffffff,Ui.alpha(ui.mix(accent,Color.WHITE,.55f),110),0x00ffffff},
+                    new float[]{0f,.45f,1f},Shader.TileMode.CLAMP);
+            tipPaint.setShader(tipGrad);
+        }
+
+        @Override protected void onSizeChanged(int w,int h,int oldw,int oldh) {
+            super.onSizeChanged(w,h,oldw,oldh);
+            if (w<=0 || h<=0) return;
+            float r=h*.5f;
+            barRect.set(0f,0f,w,h);
+            clipPath.rewind();
+            clipPath.addRoundRect(barRect,r,r,Path.Direction.CW);
+            boolean dark=ui.dark;
+
+            trackPaint.setShader(new LinearGradient(0f,0f,0f,h,
+                    dark?new int[]{0x38a6c8ec,0x140a101a,0x10080d16,0x2e82a8d4}
+                        :new int[]{0x58a8c0dc,0x1edeeaf6,0x16edf4fc,0x489eb8d6},
+                    new float[]{0f,.32f,.70f,1f},Shader.TileMode.CLAMP));
+
+            trackRimPaint.setShader(new LinearGradient(0f,0f,0f,h,
+                    dark?new int[]{0x76d4e8ff,0x24566c88,0x5898bce0}
+                        :new int[]{0xd8ffffff,0x4488a4c2,0xa8e0eefc},
+                    new float[]{0f,.50f,1f},Shader.TileMode.CLAMP));
+
+            int hi=ui.mix(accent,Color.WHITE,dark?.34f:.38f);
+            int deep=ui.mix(accent,dark?0xff061020:0xff0c1c36,dark?.22f:.12f);
+            fillBaseGrad=new LinearGradient(0f,0f,1f,0f,
+                    new int[]{Ui.alpha(deep,dark?210:204),Ui.alpha(accent,dark?224:218),Ui.alpha(hi,dark?238:232)},
+                    new float[]{0f,.58f,1f},Shader.TileMode.CLAMP);
+            fillBasePaint.setShader(fillBaseGrad);
+
+            fillCylPaint.setShader(new LinearGradient(0f,0f,0f,h,
+                    new int[]{0x72ffffff,0x18ffffff,0x00000000,0x36000000},
+                    new float[]{0f,.34f,.66f,1f},Shader.TileMode.CLAMP));
+
+            gleamPaint.setColor(dark?0x94f0f8ff:0xb8ffffff);
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (targetRatio>0f && !animatedIn) {
+                animatedIn=true;
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    fillAnim=ValueAnimator.ofFloat(0f,1f);
+                    fillAnim.setStartDelay(delayMs);
+                    fillAnim.setDuration(380L);
+                    fillAnim.setInterpolator(ui.smooth);
+                    fillAnim.addUpdateListener(a->{
+                        fillProgress=(float)a.getAnimatedValue();
+                        invalidate();
+                    });
+                    fillAnim.start();
+                } else {
+                    fillProgress=1f;
+                    invalidate();
+                }
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (fillAnim!=null) {
+                fillAnim.cancel();
+                fillAnim=null;
+                fillProgress=1f;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w=getWidth(), h=getHeight();
+            if (w<=0f || h<=0f) return;
+            float r=h*.5f;
+
+            if (!ui.glass) {
+                flatPaint.setColor(ui.bg);
+                c.drawRoundRect(0f,0f,w,h,r,r,flatPaint);
+                if (targetRatio>0f && fillProgress>.005f) {
+                    float fw=Math.max(h,w*targetRatio*fillProgress);
+                    flatPaint.setColor(accent);
+                    c.drawRoundRect(0f,0f,Math.min(w,fw),h,r,r,flatPaint);
+                }
+                return;
+            }
+
+            int sc=c.save();
+            c.clipPath(clipPath);
+            c.drawRect(0f,0f,w,h,trackPaint);
+
+            if (targetRatio>0f && fillProgress>.005f) {
+                float wall=Math.max(.75f,ui.density*.75f);
+                float innerH=Math.max(2f,h-2f*wall);
+                float innerW=Math.max(innerH,w-2f*wall);
+                float fullW=Math.max(innerH,innerW*targetRatio);
+                float drawW=Math.max(innerH,fullW*fillProgress);
+                float fr=innerH*.5f;
+                fillRect.set(wall,wall,wall+drawW,h-wall);
+
+                mat.setScale(Math.max(1f,drawW),1f);
+                mat.postTranslate(wall,0f);
+                fillBaseGrad.setLocalMatrix(mat);
+                c.drawRoundRect(fillRect,fr,fr,fillBasePaint);
+                c.drawRoundRect(fillRect,fr,fr,fillCylPaint);
+
+                // Crisp top glass reflection streak along liquid fill
+                float streakH=Math.max(1f,innerH*.26f);
+                if (drawW>innerH*1.1f) {
+                    c.drawRoundRect(wall+fr*.55f,wall+innerH*.13f,wall+drawW-fr*.55f,
+                            wall+innerH*.13f+streakH,streakH*.5f,streakH*.5f,gleamPaint);
+                }
+
+                // Luminous leading-tip meniscus gleam
+                mat.setScale(innerH*1.1f,innerH*.85f);
+                mat.postTranslate(wall+drawW-fr*.42f,h*.5f);
+                tipGrad.setLocalMatrix(mat);
+                c.drawRoundRect(fillRect,fr,fr,tipPaint);
+            }
+            c.restoreToCount(sc);
+
+            float rd=trackRimPaint.getStrokeWidth()*.5f;
+            c.drawRoundRect(rd,rd,w-rd,h-rd,Math.max(0f,r-rd),Math.max(0f,r-rd),trackRimPaint);
+        }
     }
 
     View forecast() {
@@ -968,8 +1480,18 @@ final class Recap {
         JSONObject phase=Planner.stage(a.bank,a.state.optJSONObject("profile"),date.toString());
         JSONArray items=plan.optJSONArray("items");
         LinearLayout intro=card(p,phase.optString("title"));
-        intro.addView(u.text(dateLabel(date.toString())+"  ·  "+plan.optInt("minutes")+" 分钟  ·  "+items.length()+" 题",15,u.ink,false));
-        intro.addView(u.gap(9));
+        LinearLayout meta=u.row();
+        String[] badges={dateLabel(date.toString()),"约 "+plan.optInt("minutes")+" 分钟",items.length()+" 题"};
+        for (int i=0;i<badges.length;i++) {
+            if (i>0) meta.addView(u.space(7));
+            boolean highlight=i==2;
+            TextView tag=u.text(badges[i],12,highlight?u.blue:u.muted,highlight);
+            tag.setBackground(u.well(12,highlight?u.blue:0));
+            u.pad(tag,10,5,10,5);
+            meta.addView(tag);
+        }
+        intro.addView(meta);
+        intro.addView(u.gap(10));
         intro.addView(u.text("按当前记录预计，继续练习后题目会随之调整。",13,u.muted,false));
         List<Entry> rows=new ArrayList<>();
         for(int i=0;i<items.length();i++) {
@@ -978,6 +1500,6 @@ final class Recap {
         }
         if (rows.isEmpty()) p.addView(centered("明天暂时没有待练题目",15,u.muted,false));
         else list(p,rows,false);
-        return a.scroll(p);
+        return a.pageScroll(p);
     }
 }

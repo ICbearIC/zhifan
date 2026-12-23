@@ -1,43 +1,114 @@
 package cn.zhifan.nativeapp;
 
+import android.animation.ValueAnimator;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
+import android.view.View;
 
 /** Shared lighting for sheets, small controls and the rim of the study paper.
  * The middle stays almost flat so a full page of type remains easy to read. */
 final class Surface extends GradientDrawable {
     private final Paint rim=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint inside=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint face,keyPool,bouncePool;
+    private final Matrix poolMatrix;
+    private final Paint liveRim=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint liveOpp=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint livePool=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Matrix liveMat=new Matrix();
+    private final float[] sample=new float[4];
+    private final Runnable tick=this::invalidateSelf;
+    private RadialGradient liveRimGrad,liveOppGrad,livePoolGrad;
+    private View host;
+    private View.OnAttachStateChangeListener attachListener;
     private final Ui ui;
     private final float corner;
     private final GlassFinish finish;
     private final int accent;
+    private final int base;
 
     Surface(Ui u,int base,float radius) {
         this(u,base,radius,0);
     }
     Surface(Ui u,int base,float radius,int accent) {
-        ui=u;corner=radius;this.accent=accent;
+        ui=u;corner=radius;this.accent=accent;this.base=base;
         setCornerRadius(corner);
+        liveRim.setStyle(Paint.Style.STROKE);
+        liveRim.setStrokeWidth(Math.max(1f,u.density*1.25f));
+        liveOpp.setStyle(Paint.Style.STROKE);
+        liveOpp.setStrokeWidth(Math.max(1f,u.density*0.95f));
         finish=accent==0&&!u.dark?new GlassFinish(u,base,base==u.bg?GlassFinish.WELL:GlassFinish.PAPER):null;
-        if(finish!=null){setColor(Color.TRANSPARENT);return;}
-        setOrientation(Orientation.TL_BR);
+        if(finish!=null){
+            face=keyPool=bouncePool=null;poolMatrix=null;
+            setColor(Color.TRANSPARENT);return;
+        }
         if(accent!=0){
-            int fill=u.mix(base,accent,u.dark?.18f:.11f);
-            int light=u.mix(fill,Color.WHITE,u.dark?.045f:.18f);
-            int shade=u.mix(fill,accent,u.dark?.08f:.06f);
-            setColors(new int[]{Ui.alpha(light,u.dark?248:242),Ui.alpha(fill,u.dark?242:232),Ui.alpha(shade,u.dark?244:238)});
+            face=new Paint(Paint.ANTI_ALIAS_FLAG);
+            keyPool=new Paint(Paint.ANTI_ALIAS_FLAG);
+            bouncePool=new Paint(Paint.ANTI_ALIAS_FLAG);
+            poolMatrix=new Matrix();
+            setColor(Color.TRANSPARENT);
+            rim.setStyle(Paint.Style.STROKE);
+            inside.setStyle(Paint.Style.STROKE);
+            return;
+        }
+        face=keyPool=bouncePool=null;poolMatrix=null;
+        setOrientation(Orientation.TL_BR);
+        if(base==u.bg){
+            // Dark recessed well: deeper translucent cavity with subtle bottom catchlight.
+            int top=0xff10131a, mid=0xff12151e, bot=0xff151923;
+            setColors(new int[]{Ui.alpha(top,218),Ui.alpha(mid,208),Ui.alpha(bot,214)});
         }else{
-            int light=u.mix(base,Color.WHITE,.048f);
-            int shade=u.mix(base,0xff65728a,.025f);
-            setColors(new int[]{Ui.alpha(light,252),Ui.alpha(base,246),Ui.alpha(shade,246)});
+            // Dark glass card: cool translucent slate-blue tint letting backdrop glow breathe.
+            int light=u.mix(base,0xffd6e6ff,.075f);
+            int shade=u.mix(base,0xff5a7396,.05f);
+            setColors(new int[]{Ui.alpha(light,228),Ui.alpha(base,216),Ui.alpha(shade,224)});
         }
         rim.setStyle(Paint.Style.STROKE);
         inside.setStyle(Paint.Style.STROKE);
     }
+    void bind(View v){
+        if(v==null||host==v)return;
+        if(host!=null&&attachListener!=null){
+            host.removeOnAttachStateChangeListener(attachListener);
+            ui.light.unregister(host);
+        }
+        host=v;
+        if(attachListener==null){
+            attachListener=new View.OnAttachStateChangeListener(){
+                @Override public void onViewAttachedToWindow(View view){
+                    if(ui.glass)ui.light.register(view,tick);
+                }
+                @Override public void onViewDetachedFromWindow(View view){
+                    ui.light.unregister(view);
+                }
+            };
+        }
+        v.addOnAttachStateChangeListener(attachListener);
+        if(v.isAttachedToWindow()&&ui.glass)ui.light.register(v,tick);
+    }
+    private void initLiveShaders(){
+        boolean dark=ui.dark;
+        int rimCol=accent==0
+                ?(dark?0x9eeaf4ff:0xd8ffffff)
+                :Ui.alpha(ui.mix(accent,Color.WHITE,dark?.72f:.78f),dark?172:208);
+        int oppCol=accent==0
+                ?(dark?0x488cb8f0:0x588eb8e8)
+                :Ui.alpha(accent,dark?98:82);
+        int poolCol=accent==0
+                ?(dark?0x1cd8e8ff:0x18a6c8f8)
+                :Ui.alpha(ui.mix(accent,Color.WHITE,dark?.32f:.42f),dark?16:12);
+        liveRimGrad=new RadialGradient(0f,0f,1f,rimCol,rimCol&0x00ffffff,Shader.TileMode.CLAMP);
+        liveOppGrad=new RadialGradient(0f,0f,1f,oppCol,oppCol&0x00ffffff,Shader.TileMode.CLAMP);
+        livePoolGrad=new RadialGradient(0f,0f,1f,poolCol,poolCol&0x00ffffff,Shader.TileMode.CLAMP);
+        liveRim.setShader(liveRimGrad);
+        liveOpp.setShader(liveOppGrad);
+        livePool.setShader(livePoolGrad);
+    }
     @Override protected void onBoundsChange(Rect box) {
         super.onBoundsChange(box);
         if(box.isEmpty()||ui==null)return;
+        initLiveShaders();
         if(finish!=null){finish.resize(box);return;}
         int w=box.width(),h=box.height();
         boolean small=h<ui.dp(70);
@@ -45,35 +116,150 @@ final class Surface extends GradientDrawable {
         rim.setStrokeWidth(Math.max(1,ui.density*(small?.92f:.85f)));
         inside.setStrokeWidth(ui.density*(small?2.2f:3.2f));
         if(accent!=0){
-            int bright=Ui.alpha(ui.mix(accent,Color.WHITE,ui.dark?.48f:.35f),ui.dark?176:148);
-            int mid=Ui.alpha(accent,ui.dark?118:104);
-            int soft=Ui.alpha(accent,ui.dark?96:86);
-            rim.setShader(new LinearGradient(0,0,w,h,new int[]{bright,mid,soft,bright},
-                new float[]{0,.36f,.68f,1},Shader.TileMode.CLAMP));
-            inside.setShader(new LinearGradient(0,0,w*.65f,h,new int[]{
-                Ui.alpha(Color.WHITE,26),Ui.alpha(accent,10),Ui.alpha(accent,12),
-                Ui.alpha(accent,14),Ui.alpha(Color.WHITE,20)},
-                new float[]{0,.24f,.60f,.82f,1},Shader.TileMode.CLAMP));
+            // Clear polished semantic glass: hollow crystal center + razor-sharp hairline rim.
+            int[] tint=ui.dark
+                    ?new int[]{
+                        Ui.alpha(ui.mix(accent,Color.WHITE,.18f),34),
+                        Ui.alpha(accent,18),
+                        Ui.alpha(accent,36)}
+                    :new int[]{
+                        Ui.alpha(Color.WHITE,110),
+                        Ui.alpha(accent,22),
+                        Ui.alpha(accent,34)};
+            face.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,tint,
+                new float[]{0f,.50f,1f},Shader.TileMode.CLAMP));
+
+            int keyCol=ui.dark?Ui.alpha(ui.mix(accent,Color.WHITE,.85f),26):0x68ffffff;
+            int bounceCol=ui.dark?Ui.alpha(accent,32):Ui.alpha(accent,24);
+            setPool(keyPool,box.left+.20f*w,box.top+.01f*h,.34f*w,.18f*h,-8,keyCol);
+            setPool(bouncePool,box.right-.20f*w,box.bottom-.03f*h,.30f*w,.24f*h,-6,bounceCol);
+
+            rim.setStrokeWidth(Math.max(1f,ui.density*.95f));
+            inside.setStrokeWidth(Math.max(1f,ui.density*1.0f));
+            if(ui.dark){
+                rim.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,
+                    new int[]{
+                        Ui.alpha(ui.mix(accent,Color.WHITE,.86f),204),
+                        Ui.alpha(accent,124),
+                        Ui.alpha(accent,58),
+                        Ui.alpha(ui.mix(accent,Color.WHITE,.46f),158)},
+                    new float[]{0f,.28f,.64f,1f},Shader.TileMode.CLAMP));
+                inside.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,
+                    new int[]{
+                        Ui.alpha(ui.mix(accent,Color.WHITE,.60f),24),
+                        Ui.alpha(accent,4),
+                        Ui.alpha(accent,18)},
+                    new float[]{0f,.50f,1f},Shader.TileMode.CLAMP));
+            }else{
+                rim.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,
+                    new int[]{
+                        0xfaffffff,
+                        Ui.alpha(accent,118),
+                        Ui.alpha(accent,68),
+                        Ui.alpha(ui.mix(accent,Color.WHITE,.55f),204)},
+                    new float[]{0f,.28f,.64f,1f},Shader.TileMode.CLAMP));
+                inside.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,
+                    new int[]{
+                        0x58ffffff,
+                        Ui.alpha(accent,14),
+                        0x38ffffff},
+                    new float[]{0f,.50f,1f},Shader.TileMode.CLAMP));
+            }
             return;
         }
-        int pale=Ui.alpha(Color.WHITE,Math.round(92*lens));
-        int mid=Ui.alpha(0xffc6dcf8,Math.round(52*lens));
-        int cool=Ui.alpha(0xffb8d4f4,Math.round(44*lens));
-        rim.setShader(new LinearGradient(0,0,w,h,new int[]{pale,mid,cool,pale},
+        if(colorsMatchWell(ui)){
+            // Recessed dark well: dimmer upper edge, gentle lower catchlight.
+            inside.setStrokeWidth(ui.density*1.8f);
+            rim.setShader(new LinearGradient(0,0,w,h,
+                new int[]{Ui.alpha(0xffc8dcff,48),Ui.alpha(0xff8ea6c8,28),Ui.alpha(0xff9bb6dc,38),Ui.alpha(0xffd2e4ff,72)},
+                new float[]{0,.36f,.68f,1},Shader.TileMode.CLAMP));
+            inside.setShader(new LinearGradient(0,0,w*.65f,h,
+                new int[]{Ui.alpha(0xff000000,32),Ui.alpha(0xff101622,12),Ui.alpha(0xff7ca0d0,12),Ui.alpha(0xffc8dcff,20)},
+                new float[]{0,.30f,.72f,1},Shader.TileMode.CLAMP));
+            return;
+        }
+        // Dark glass card: asymmetric ice-white/cool-blue directional rim & 2.4dp bevel.
+        inside.setStrokeWidth(ui.density*2.4f);
+        int topRim=Ui.alpha(0xffeaf4ff,Math.round(134*lens));
+        int midRim=Ui.alpha(0xff9eb6d6,Math.round(52*lens));
+        int lowRim=Ui.alpha(0xff8aa6cb,Math.round(40*lens));
+        int endRim=Ui.alpha(0xffd8eaff,Math.round(118*lens));
+        rim.setShader(new LinearGradient(0,0,w,h,new int[]{topRim,midRim,lowRim,endRim},
             new float[]{0,.36f,.67f,1},Shader.TileMode.CLAMP));
         inside.setShader(new LinearGradient(0,0,w*.62f,h,new int[]{
-            Ui.alpha(Color.WHITE,22),Ui.alpha(0xff9bb4d4,8),Ui.alpha(0xff8cacd0,10),
-            Ui.alpha(0xff87a4c8,12),Ui.alpha(Color.WHITE,18)},
-            new float[]{0,.21f,.64f,.83f,1},Shader.TileMode.CLAMP));
+            Ui.alpha(0xffeef6ff,30),Ui.alpha(0xff8aa8d0,10),Ui.alpha(0xff7090b8,8),
+            Ui.alpha(0xff84a4cc,12),Ui.alpha(0xffd8ecff,22)},
+            new float[]{0,.22f,.62f,.84f,1},Shader.TileMode.CLAMP));
+    }
+    private boolean colorsMatchWell(Ui u){
+        int[] cs=getColors();
+        return cs!=null&&cs.length>0&&(cs[0]&0xffffff)==0x10131a&&u.dark;
+    }
+    private void setPool(Paint p,float x,float y,float rx,float ry,float angle,int color){
+        RadialGradient glow=new RadialGradient(0,0,1,color,color&0x00ffffff,Shader.TileMode.CLAMP);
+        poolMatrix.setScale(Math.max(1f,rx),Math.max(1f,ry));
+        poolMatrix.postRotate(angle);
+        poolMatrix.postTranslate(x,y);
+        glow.setLocalMatrix(poolMatrix);
+        p.setShader(glow);
     }
     @Override public void draw(Canvas c){
         if(finish!=null){
             finish.draw(c,getBounds(),corner,getAlpha());
             super.draw(c); // optional semantic stroke, e.g. today's calendar cell
+            drawLive(c);
+            return;
+        }
+        if(accent!=0){
+            Rect b=getBounds();
+            int a=getAlpha();
+            face.setAlpha(a);
+            c.drawRoundRect(b.left,b.top,b.right,b.bottom,corner,corner,face);
+            keyPool.setAlpha(a);
+            c.drawRoundRect(b.left,b.top,b.right,b.bottom,corner,corner,keyPool);
+            bouncePool.setAlpha(a);
+            c.drawRoundRect(b.left,b.top,b.right,b.bottom,corner,corner,bouncePool);
+            stroke(c,inside);stroke(c,rim);
+            drawLive(c);
             return;
         }
         super.draw(c);
         stroke(c,inside);stroke(c,rim);
+        drawLive(c);
+    }
+    private void drawLive(Canvas c){
+        if(!ui.glass||ui.light==null||liveRimGrad==null||!ValueAnimator.areAnimatorsEnabled())return;
+        Rect b=getBounds();
+        int w=b.width(),h=b.height(),a=getAlpha();
+        if(w<=0||h<=0||a<=0)return;
+        ui.light.sample(host,sample);
+        float dirX=sample[0],dirY=sample[1],energy=sample[2];
+        float gain=(a/255f)*(.35f+.65f*energy);
+        float cx=b.left+w*.5f,cy=b.top+h*.5f;
+
+        if(accent!=0&&h<ui.dp(90)){
+            liveMat.setScale(Math.max(w*.42f,44f*ui.density),Math.max(h*.44f,36f*ui.density));
+            liveMat.postTranslate(cx+dirX*w*.38f,cy+dirY*h*.34f);
+            livePoolGrad.setLocalMatrix(liveMat);
+            livePool.setAlpha(Math.min(255,Math.round(255*gain)));
+            c.drawRoundRect(b.left,b.top,b.right,b.bottom,corner,corner,livePool);
+        }
+
+        float ri=liveRim.getStrokeWidth()*.5f;
+        liveMat.setScale(Math.max(w*.44f,56f*ui.density),Math.max(h*.48f,40f*ui.density));
+        liveMat.postTranslate(cx+dirX*w*.49f,cy+dirY*h*.49f);
+        liveRimGrad.setLocalMatrix(liveMat);
+        liveRim.setAlpha(Math.min(255,Math.round(255*gain*(ui.dark?.85f:.95f))));
+        float rr=Math.max(0f,corner-ri);
+        c.drawRoundRect(b.left+ri,b.top+ri,b.right-ri,b.bottom-ri,rr,rr,liveRim);
+
+        float oi=liveOpp.getStrokeWidth()*.5f;
+        liveMat.setScale(Math.max(w*.36f,42f*ui.density),Math.max(h*.40f,32f*ui.density));
+        liveMat.postTranslate(cx-dirX*w*.49f,cy-dirY*h*.49f);
+        liveOppGrad.setLocalMatrix(liveMat);
+        liveOpp.setAlpha(Math.min(255,Math.round(255*gain*.62f)));
+        float or=Math.max(0f,corner-oi);
+        c.drawRoundRect(b.left+oi,b.top+oi,b.right-oi,b.bottom-oi,or,or,liveOpp);
     }
     private void stroke(Canvas c,Paint p){
         Rect b=getBounds();float inset=p.getStrokeWidth()*.5f;

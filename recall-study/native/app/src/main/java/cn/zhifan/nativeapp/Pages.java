@@ -152,7 +152,7 @@ final class Pages {
                 bedCopy.addView(u.text("今日薄弱与明日最易忘 · "+bedtime.size()+" 题",13,u.muted,false));
                 u.weight(bedRow,bedCopy);
                 bedRow.addView(u.space(10));
-                bedRow.addView(u.pill("去巩固",()->a.start(bedtime,"睡前巩固")));
+                bedRow.addView(u.pill("去巩固",()->{Notifier.cancelBedtimeReminder(a);a.start(bedtime,"睡前巩固");}));
                 bed.addView(bedRow);
                 l.addView(bed);
             }
@@ -209,7 +209,7 @@ final class Pages {
         if(openSections.contains(section)){
             populate.run();fold.open=true;fold.fraction=1;fold.setVisibility(View.VISIBLE);arrow.setRotation(90);label.setTextColor(u.blue);
         }
-        u.press(row,()->{
+        Liquid.installGhost(u,row,18,6,2,()->{
             populate.run();fold.toggle();if(fold.open)openSections.add(section);else openSections.remove(section);
             label.setTextColor(fold.open?u.blue:u.ink);
             if(u.glass&&android.animation.ValueAnimator.areAnimatorsEnabled())
@@ -219,29 +219,30 @@ final class Pages {
     }
     void menu(LinearLayout card,String symbol,String title,String info,Runnable click){
         if(card.getChildCount()>0)u.rule(card,53);
-        LinearLayout row=u.row();u.pad(row,17,13,15,13);row.setMinimumHeight(u.dp(54));
-        row.addView(u.icon(symbol,u.ink,21));row.addView(u.space(14));
+        LinearLayout row=u.row();u.pad(row,17,10,15,10);row.setMinimumHeight(u.dp(48));
+        row.addView(u.icon(symbol,u.ink,20));row.addView(u.space(14));
         TextView t=u.text(title,16,u.ink,false);u.weight(row,t);
         if(info!=null&&!info.isEmpty()){
             TextView d=u.text(info,14,u.muted,false);d.setMaxWidth(u.dp(134));d.setMaxLines(1);d.setEllipsize(TextUtils.TruncateAt.END);row.addView(d);row.addView(u.space(7));
         }
-        row.addView(u.icon("right",u.muted,15));u.press(row,click);card.addView(row);
+        row.addView(u.icon("right",u.muted,15));Liquid.installGhost(u,row,18,6,2,click);card.addView(row);
     }
     View me(){
-        LinearLayout l=content(),h=u.row();u.pad(h,5,12,5,0);u.weight(h,u.text("我",32,u.ink,true));
+        LinearLayout l=content(),h=u.row();u.pad(h,5,6,5,0);u.weight(h,u.text("我",30,u.ink,true));
         h.addView(u.text("连续 "+Planner.streak(a.state.optJSONObject("days"),System.currentTimeMillis())+" 天",15,u.muted,false));
-        l.addView(h);TextView name=u.text(bank.optString("title"),15,u.muted,false);u.pad(name,5,9,5,22);l.addView(name);
+        l.addView(h);TextView name=u.text(bank.optString("title"),14,u.muted,false);u.pad(name,5,6,5,14);l.addView(name);
         LinearLayout s=sheet();l.addView(s);
         menu(s,"switch","我的题库","切换 · AI 导入",()->a.open(a.files::banks));
         menu(s,"bank","考点卡库",a.lookup.size()+" 题",()->a.open(new Library(a,false)::view));
         menu(s,"star","我的收藏",arr(a.state,"saved").length()+" 题",()->a.open(new Library(a,true)::view));
         menu(s,"calendar","练习回顾","今天已练 "+a.todayAnswers().length()+" 题",()->a.open(recap::calendar));
         menu(s,"stats","学习记录","掌握情况",()->a.open(recap::stats));
-        l.addView(u.gap(16));s=sheet();l.addView(s);
+        l.addView(u.gap(12));s=sheet();l.addView(s);
         menu(s,"plan","学习计划","每天 "+a.profile().optInt("minutes")+" 分钟",()->a.open(this::settings));
         menu(s,"book",stage().optString("goal").equals("exam")?"考前安排":"复习安排",Planner.goalLabel(stage().optString("goal")),()->a.open(this::timeline));
         menu(s,"clock","明日预告","",()->a.open(recap::forecast));
         menu(s,"theme","外观",modeName(u.mode),()->a.open(this::themes));
+        menu(s,"bell","消息通知",Notifier.summary(a),()->a.open(this::notifications));
         menu(s,"settings","练习偏好与备份","",()->a.open(a.files::backups));
         return a.scroll(l);
     }
@@ -289,55 +290,299 @@ final class Pages {
         for(int mode:new int[]{Ui.LIGHT,Ui.DARK,Ui.SYSTEM}){
             boolean active=u.mode==mode;
             LinearLayout tile=u.col();tile.setGravity(Gravity.CENTER);
-            tile.setSelected(active);u.pad(tile,0,8,0,8);
+            tile.setSelected(active);
             tile.addView(new Preview(mode),u.dp(56),u.dp(88));tile.addView(u.gap(11));
-            TextView name=u.text(modeName(mode),15,u.ink,active);name.setGravity(Gravity.CENTER);
+            TextView name=u.text(modeName(mode),15,active?u.blue:u.ink,active);name.setGravity(Gravity.CENTER);
             tile.addView(name);tile.addView(u.gap(10));
             FrameLayout mark=new FrameLayout(a);
             android.graphics.drawable.GradientDrawable circle=u.round(active?u.button:Color.TRANSPARENT,12);
             if(active)mark.addView(u.icon("check",Color.WHITE,16),new FrameLayout.LayoutParams(u.dp(16),u.dp(16),Gravity.CENTER));
             else circle.setStroke(Math.max(1,u.dp(1.3f)),Ui.alpha(u.muted,140));
             mark.setBackground(circle);tile.addView(mark,u.dp(22),u.dp(22));
-            u.press(tile,()->a.appearance(mode,u.glass));
-            u.weight(choices,tile);
+            Liquid.installAccent(u,tile,active?u.blue:0,18,()->a.appearance(mode,u.glass));
+            u.pad(tile,6,10,6,10);
+            if(active)FrameLight.illuminate(tile,u,true,EdgeBeam.BLUE);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,WRAP_CONTENT,1);
+            lp.leftMargin=u.dp(3);lp.rightMargin=u.dp(3);
+            choices.addView(tile,lp);
         }
         LinearLayout control=u.card();u.pad(control,18,6,18,6);
         Switch toggle=GlassSheet.preference(u,"液态玻璃",u.glass);
         toggle.setOnCheckedChangeListener((v,b)->a.appearance(u.mode,b));
         control.addView(toggle);l.addView(u.gap(16));l.addView(control);
-        return a.scroll(l);
+        return a.pageScroll(l);
+    }
+    View notifications(){
+        LinearLayout l=a.page("消息通知");
+        boolean[] updating={false};
+        boolean initialEnabled=Notifier.isEnabled(a);
+
+        LinearLayout warnCard=u.card();
+        warnCard.addView(u.text("系统通知未开启",17,u.amber,true));
+        warnCard.addView(u.gap(6));
+        warnCard.addView(u.text("请前往系统设置允许知返发送通知，才能按时收到复习与后台制题提醒。",14,u.muted,false));
+        warnCard.addView(u.gap(14));
+        warnCard.addView(u.clearButton("前往系统设置",a::openNoticeSettings));
+        View warnGap=u.gap(16);
+        boolean showWarn=initialEnabled&&!Notifier.canPost(a);
+        warnCard.setVisibility(showWarn?View.VISIBLE:View.GONE);
+        warnGap.setVisibility(showWarn?View.VISIBLE:View.GONE);
+        l.addView(warnCard);
+        l.addView(warnGap);
+
+        LinearLayout master=u.card();
+        u.pad(master,18,10,18,14);
+        Switch masterSwitch=GlassSheet.preference(u,"开启消息通知",initialEnabled);
+        master.addView(masterSwitch);
+        master.addView(u.gap(4));
+        master.addView(u.text("完全离线运行，重启手机后自动恢复定时提醒。",13,u.muted,false));
+        l.addView(master);
+        l.addView(u.gap(16));
+
+        LinearLayout schedules=u.card();
+        u.pad(schedules,18,10,18,12);
+        TimedReminderRow dailyRow=addTimedReminderRow(schedules,"每日复习提醒","今日计划未完成时提醒，已完成自动跳过",
+                initialEnabled,Notifier.isDailyOn(a),Notifier.dailyMinutes(a),Notifier.PRESETS_DAILY,
+                b->{Notifier.setDailyOn(a,b);a.tabs=null;},
+                m->{Notifier.setDailyMinutes(a,m);a.tabs=null;});
+        u.rule(schedules,0);
+        TimedReminderRow bedtimeRow=addTimedReminderRow(schedules,"睡前 5 分钟巩固","有今日薄弱题或明日易忘题时提醒，点击直达巩固",
+                initialEnabled,Notifier.isBedtimeOn(a),Notifier.bedtimeMinutes(a),Notifier.PRESETS_BEDTIME,
+                b->{Notifier.setBedtimeOn(a,b);a.tabs=null;},
+                m->{Notifier.setBedtimeMinutes(a,m);a.tabs=null;});
+        u.rule(schedules,0);
+        TimedReminderRow guardRow=addTimedReminderRow(schedules,"考前与断签保护","临考未完成计划、连续学习将断签或到期题堆积时提醒",
+                initialEnabled,Notifier.isGuardOn(a),Notifier.guardMinutes(a),Notifier.PRESETS_GUARD,
+                b->{Notifier.setGuardOn(a,b);a.tabs=null;},
+                m->{Notifier.setGuardMinutes(a,m);a.tabs=null;});
+        schedules.setAlpha(initialEnabled?1f:.48f);
+        l.addView(schedules);
+        l.addView(u.gap(16));
+
+        LinearLayout taskCard=u.card();
+        u.pad(taskCard,18,10,18,14);
+        Switch aiSwitch=GlassSheet.preference(u,"AI 制题完成通知",Notifier.isAiOn(a));
+        aiSwitch.setEnabled(initialEnabled);
+        aiSwitch.setOnCheckedChangeListener((v,checked)->{
+            if(updating[0])return;
+            Notifier.setAiOn(a,checked);
+            a.tabs=null;
+        });
+        taskCard.addView(aiSwitch);
+        taskCard.addView(u.gap(4));
+        taskCard.addView(u.text("切到后台等待 AI 生成题库时，完成或出错后发系统通知。",13,u.muted,false));
+        taskCard.setAlpha(initialEnabled?1f:.48f);
+        l.addView(taskCard);
+        l.addView(u.gap(14));
+        l.addView(u.text("定时提醒会按当前课程的记忆曲线与学习计划动态计算；使用省电定时机制，实际送达时间可能存在数分钟波动。",13,u.muted,false));
+
+        Runnable[] syncRef=new Runnable[1];
+        syncRef[0]=()->{
+            boolean enabled=Notifier.isEnabled(a);
+            boolean warn=enabled&&!Notifier.canPost(a);
+            warnCard.setVisibility(warn?View.VISIBLE:View.GONE);
+            warnGap.setVisibility(warn?View.VISIBLE:View.GONE);
+            boolean anim=android.animation.ValueAnimator.areAnimatorsEnabled();
+            if(anim){
+                schedules.animate().alpha(enabled?1f:.48f).setDuration(220).setInterpolator(u.smooth).start();
+                taskCard.animate().alpha(enabled?1f:.48f).setDuration(220).setInterpolator(u.smooth).start();
+            }else{
+                schedules.setAlpha(enabled?1f:.48f);
+                taskCard.setAlpha(enabled?1f:.48f);
+            }
+            aiSwitch.setEnabled(enabled);
+            dailyRow.sync(enabled,Notifier.isDailyOn(a),Notifier.dailyMinutes(a),false);
+            bedtimeRow.sync(enabled,Notifier.isBedtimeOn(a),Notifier.bedtimeMinutes(a),false);
+            guardRow.sync(enabled,Notifier.isGuardOn(a),Notifier.guardMinutes(a),false);
+        };
+
+        masterSwitch.setOnCheckedChangeListener((v,checked)->{
+            if(updating[0])return;
+            if(!checked){
+                Notifier.setEnabled(a,false);
+                a.tabs=null;
+                syncRef[0].run();
+                return;
+            }
+            if(!Notifier.hasPermission(a)){
+                updating[0]=true;
+                masterSwitch.setChecked(false);
+                updating[0]=false;
+                a.requestNoticePermission(granted->{
+                    if(granted){
+                        Notifier.setEnabled(a,true);
+                        updating[0]=true;
+                        masterSwitch.setChecked(true);
+                        updating[0]=false;
+                        a.tabs=null;
+                        if(u.glass&&android.animation.ValueAnimator.areAnimatorsEnabled())
+                            FrameLight.illuminate(master,u,true,EdgeBeam.BLUE);
+                        syncRef[0].run();
+                    }else{
+                        Notifier.setEnabled(a,false);
+                        a.tabs=null;
+                        boolean permanent=android.os.Build.VERSION.SDK_INT>=33
+                                &&!a.shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS);
+                        if(permanent||!Notifier.systemEnabled(a)){
+                            new GlassSheet(a).setTitle("需要通知权限")
+                                    .setMessage("系统已拒绝通知权限，请前往系统设置手动开启后重试。")
+                                    .setNegativeButton("暂不",null)
+                                    .setPositiveButton("前往系统设置",(d,w)->a.openNoticeSettings())
+                                    .show();
+                        }else{
+                            a.toast("需要通知权限才能发送提醒");
+                        }
+                        syncRef[0].run();
+                    }
+                });
+                return;
+            }
+            Notifier.setEnabled(a,true);
+            a.tabs=null;
+            if(u.glass&&android.animation.ValueAnimator.areAnimatorsEnabled())
+                FrameLight.illuminate(master,u,true,EdgeBeam.BLUE);
+            syncRef[0].run();
+        });
+        return a.pageScroll(l);
+    }
+    private final class TimedReminderRow {
+        final Switch sw;
+        final LinearLayout timeRow;
+        final TextView timeLabel,timeVal;
+        final String title;
+        final int[] presets;
+        final java.util.function.IntConsumer onTime;
+        boolean masterEnabled,on;
+        int minutes;
+
+        TimedReminderRow(Switch sw,LinearLayout timeRow,TextView timeLabel,TextView timeVal,
+                         String title,int[] presets,boolean masterEnabled,boolean on,int minutes,
+                         java.util.function.IntConsumer onTime){
+            this.sw=sw;this.timeRow=timeRow;this.timeLabel=timeLabel;this.timeVal=timeVal;
+            this.title=title;this.presets=presets;this.onTime=onTime;
+            this.masterEnabled=masterEnabled;this.on=on;this.minutes=minutes;
+        }
+        void sync(boolean nextMaster,boolean nextOn,int nextMin,boolean pulseTime){
+            masterEnabled=nextMaster;on=nextOn;minutes=nextMin;
+            sw.setEnabled(nextMaster);
+            boolean active=nextMaster&&nextOn;
+            timeLabel.setTextColor(nextOn?u.ink:u.muted);
+            timeVal.setText(Notifier.formatTime(nextMin)+" · "+Notifier.periodLabel(nextMin)+"  ›");
+            timeVal.setTextColor(active?u.blue:u.muted);
+            timeVal.setEnabled(active);
+            Liquid.setAccent(u,timeVal,active?u.blue:0,17);
+            u.pad(timeVal,12,6,12,6);
+            timeRow.setEnabled(active);
+            float targetAlpha=(nextMaster&&!nextOn)?.58f:1f;
+            if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+                timeRow.animate().alpha(targetAlpha).setDuration(180).setInterpolator(u.smooth).start();
+                if(pulseTime&&u.glass){
+                    FrameLight.illuminate(timeVal,u,true,EdgeBeam.BLUE);
+                }
+            }else{
+                timeRow.setAlpha(targetAlpha);
+            }
+        }
+    }
+    private TimedReminderRow addTimedReminderRow(LinearLayout card,String title,String desc,
+                                                 boolean masterEnabled,boolean on,int minutes,int[] presets,
+                                                 java.util.function.Consumer<Boolean> onToggle,
+                                                 java.util.function.IntConsumer onTime){
+        LinearLayout block=u.col();
+        u.pad(block,0,4,0,4);
+        Switch sw=GlassSheet.preference(u,title,on);
+        sw.setEnabled(masterEnabled);
+        block.addView(sw);
+        block.addView(u.text(desc,13,u.muted,false));
+        LinearLayout timeRow=u.row();
+        u.pad(timeRow,8,10,8,6);
+        timeRow.setMinimumHeight(u.dp(44));
+        TextView timeLabel=u.text("提醒时间",15,on?u.ink:u.muted,false);
+        u.weight(timeRow,timeLabel);
+        timeRow.addView(u.space(12));
+        boolean activeNow=masterEnabled&&on;
+        TextView val=u.text(Notifier.formatTime(minutes)+" · "+Notifier.periodLabel(minutes)+"  ›",14,activeNow?u.blue:u.muted,true);
+        val.setGravity(Gravity.CENTER);
+        val.setMinHeight(u.dp(34));
+        TimedReminderRow holder=new TimedReminderRow(sw,timeRow,timeLabel,val,title,presets,masterEnabled,on,minutes,onTime);
+        Runnable openPicker=()->{
+            if(!holder.masterEnabled||!holder.on)return;
+            TimeSheet.show(a,u,holder.title,holder.minutes,holder.presets,picked->{
+                holder.onTime.accept(picked);
+                holder.sync(holder.masterEnabled,holder.on,picked,true);
+            });
+        };
+        Liquid.installAccent(u,val,activeNow?u.blue:0,17,openPicker);
+        u.pad(val,12,6,12,6);
+        val.setEnabled(activeNow);
+        timeRow.addView(val);
+        Liquid.installGhost(u,timeRow,16,0,1,openPicker);
+        sw.setOnCheckedChangeListener((v,checked)->{
+            if(!holder.masterEnabled)return;
+            onToggle.accept(checked);
+            holder.sync(holder.masterEnabled,checked,holder.minutes,false);
+        });
+        timeRow.setEnabled(masterEnabled&&on);
+        if(masterEnabled&&!on)timeRow.setAlpha(.58f);
+        LinearLayout.LayoutParams timeLp=new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT);
+        timeLp.leftMargin=-u.dp(8);timeLp.rightMargin=-u.dp(8);
+        block.addView(timeRow,timeLp);
+        card.addView(block);
+        return holder;
     }
     View timeline(){
         LinearLayout l=a.page("复习安排");JSONObject stage=stage();JSONArray list=arr(stage,"timeline");
         l.addView(u.text(stage.optString("title"),20,u.ink,true));l.addView(u.gap(16));
         for(int i=0;i<list.length();i++){
             JSONObject step=list.optJSONObject(i);
-            LinearLayout s=u.card();boolean active=stage.optInt("phase")==i;
-            s.addView(u.text((active?"当前阶段   ":"")+"截至 "+step.optString("end"),14,active?u.blue:u.muted,true));s.addView(u.gap(9));
+            boolean active=stage.optInt("phase")==i;
+            LinearLayout s=u.col();
+            if(active){
+                android.graphics.drawable.GradientDrawable activeBg=u.well(24,u.blue);
+                s.setBackground(activeBg);
+                if(activeBg instanceof Surface)((Surface)activeBg).bind(s);
+                s.setClipToOutline(true);
+                u.floatView(s,u.dark?3f:5f);
+                u.pad(s,18,18,18,18);
+                LinearLayout top=u.row();
+                TextView badge=u.text("当前阶段",12,u.blue,true);
+                badge.setBackground(u.well(11,u.blue));
+                u.pad(badge,9,3,9,3);
+                top.addView(badge);
+                top.addView(u.space(8));
+                top.addView(u.text("截至 "+step.optString("end"),14,u.blue,true));
+                s.addView(top);
+            }else{
+                u.decorateCard(s);
+                s.addView(u.text("截至 "+step.optString("end"),14,u.muted,true));
+            }
+            s.addView(u.gap(10));
             s.addView(u.text(step.optString("task"),16,u.ink,false));l.addView(s);l.addView(u.gap(12));
         }
         if(list.length()==0){
             LinearLayout s=u.card();s.addView(u.text("基于 FSRS 遗忘曲线动态计算每题难度与稳定性。没记住 10 分钟后复练、有点模糊 1 小时后复练并保留部分记忆；考前自动提高留存率并避免间隔越过考试日。当天纠正的错题，明天再测。",16,u.ink,false));l.addView(s);l.addView(u.gap(16));
         }
-        l.addView(u.clearButton("调整计划",()->a.open(this::settings)));return a.scroll(l);
+        l.addView(u.clearButton("调整计划",()->a.open(this::settings)));return a.pageScroll(l);
     }
     TextView field(LinearLayout card,String label,String value){
-        LinearLayout row=u.row();u.pad(row,0,9,0,9);row.setMinimumHeight(u.dp(54));
+        LinearLayout row=u.row();u.pad(row,8,9,8,9);row.setMinimumHeight(u.dp(54));
         row.addView(u.text(label,16,u.ink,false));row.addView(u.space(14));
         TextView v=u.text(value,15,u.blue,true);v.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);u.weight(row,v);
         row.addView(u.space(7));row.addView(u.icon("right",u.muted,15));
         if(card.getChildCount()>0)u.rule(card,0);
-        card.addView(row);return v;
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT);
+        lp.leftMargin=-u.dp(8);lp.rightMargin=-u.dp(8);
+        card.addView(row,lp);return v;
     }
     void choose(TextView field,String title,List<String> labels,int[] selection){
-        u.press((View)field.getParent(),()->new GlassSheet(a).setTitle(title)
+        Liquid.installGhost(u,(View)field.getParent(),16,0,2,()->new GlassSheet(a).setTitle(title)
             .setSingleChoiceItems(labels.toArray(new String[0]),selection[0],(dlg,i)->{
                 selection[0]=i;field.setText(labels.get(i));dlg.dismiss();
             }).show());
     }
     void multi(LinearLayout card,String label,List<String> labels,List<String> keys,List<String> selected){
         TextView v=field(card,label,selected.isEmpty()?"全部":"已选 "+selected.size()+" 项");
-        u.press((View)v.getParent(),()->{
+        Liquid.installGhost(u,(View)v.getParent(),16,0,2,()->{
             boolean[] active=new boolean[labels.size()];
             for(int i=0;i<keys.size();i++)active[i]=selected.contains(keys.get(i));
             new GlassSheet(a).setTitle(label).setMultiChoiceItems(labels.toArray(new String[0]),active,(d,i,checked)->active[i]=checked)
@@ -388,7 +633,7 @@ final class Pages {
             List<JSONObject> pool=select(Collections.emptyList(),Collections.singletonList(kind),0);
             menu(quick,"cards",Planner.label(kind),Math.min(pool.size(),5)+" 题",()->a.start(Planner.group(pool,a.records(),5,arr(bank,"first"),Collections.emptyList(),System.currentTimeMillis()),Planner.label(kind)));
         }
-        l.addView(quick);return a.scroll(l);
+        l.addView(quick);return a.pageScroll(l);
     }
     View settings(){
         JSONObject profile=a.profile();LinearLayout l=a.page("学习计划"),card=u.card();u.pad(card,17,6,17,6);
@@ -396,14 +641,14 @@ final class Pages {
         String[] date={profile.optString("date")};
         choose(field(card,"学习目标",Planner.goalLabel(goals[goal[0]])),"学习目标",Arrays.asList("考前冲刺","长期记忆","解题训练"),goal);
         TextView day=field(card,"考试日期",date[0].isEmpty()?"未设置":date[0]);
-        u.press((View)day.getParent(),()->{
+        Liquid.installGhost(u,(View)day.getParent(),16,0,2,()->{
             LocalDate today=LocalDate.now();
             LocalDate now=date[0].isEmpty()?today.plusWeeks(2):LocalDate.parse(date[0]);
             if(now.isBefore(today))now=today;
             DateSheet.show(a,u,"选择考试日期",now,today,null,picked->{date[0]=picked.toString();day.setText(date[0]);});
         });
         TextView time=field(card,"每天复习",minutes[0]+" 分钟");
-        u.press((View)time.getParent(),()->GlassSheet.minutes(a,minutes[0],value->{
+        Liquid.installGhost(u,(View)time.getParent(),16,0,2,()->GlassSheet.minutes(a,minutes[0],value->{
             minutes[0]=value;
             time.setText(value+" 分钟");
         }));
@@ -419,6 +664,6 @@ final class Pages {
             JSONArray nums=new JSONArray();for(String n:chapters)nums.put(Integer.parseInt(n));
             set(p,"chapters",nums);set(p,"types",new JSONArray(kinds));a.replan(p);
         }));
-        return a.scroll(l);
+        return a.pageScroll(l);
     }
 }
