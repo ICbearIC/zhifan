@@ -1,10 +1,12 @@
-# 知返 · 原生 Android 2.2.3
+# 知返 · 原生 Android 2.2.4
 
 应用包名 `cn.zhifan.nativeapp`，最低 Android 8.0。界面使用 Java、Android View 和 Canvas。核心复习完全离线，Android 系统文件选择器负责读写；`INTERNET` 权限仅在你主动使用「AI 直接制题（API）」调用所配置的 HTTPS 接口或手动「检查更新」时使用，API Key 仅保存在本机应用私有存储且不会随备份导出。
 
 ## 开始复习
 
-版本 `2.2.3`（`versionCode 38`）与 `2.2.0–2.2.2` 同签名，可直接覆盖升级。完整版本变化见 [CHANGELOG.md](../../CHANGELOG.md#223)；公开仓库不托管大型 `.apk` 与本地演示录屏，按下方「构建」即可使用自带示例题库 `example.json` 或个人课程 JSON 自行打包。
+版本 `2.2.4`（`versionCode 39`）与 `2.2.0–2.2.3` 同签名，可直接覆盖升级。完整版本变化见 [CHANGELOG.md](../../CHANGELOG.md#224)；公开仓库不托管大型 `.apk` 与本地演示录屏，按下方「构建」即可使用自带示例题库 `example.json` 或个人课程 JSON 自行打包。
+
+- `2.2.4` 新增 `FormulaText` 矢量公式与组合符号排版引擎（矢量居中重绘 `1̄`/`2̄`/`3̄`、`a⃗`/`G⃗` 等顶部组合符号并按墨迹边界防粘连与裁切，支持 `_`/`^` 紧凑上下标与 `\u2060` 防拆行，接入 `Ui.text` 与 `ClozeText`），同步更新通用制题提示词公式规范并明确不可商用、仅供学习声明。
 
 - `2.2.1–2.2.3` 核心升级：默认打包回退至 `example.json`（零内置原图，安装包瘦身至 `369 KB`），新增本地题库删除、长按题库操作菜单（切换 / 重命名 / 含图导出 / 删除）、一次性 `inbox/` 自动导入与手动「检查更新」；学习模式全面复用 `Practice` 动效反馈链与原生 `GlassSheet.preference` 开关并修复 `AnswerFeedback` 时序与 `TabHost` 漏判；`DockRefraction` 改为先模糊后折射、向内偏移并严格钳制采样与输出，消除 Mali Vulkan 设备滑动底栏偶现红色闪斑；协议切换为 MITNC-1.0 + NC（禁止 Claude/Anthropic 且限非商业用途）。
 

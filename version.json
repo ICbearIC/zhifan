@@ -1,9 +1,9 @@
 {
-  "versionName": "2.2.3",
-  "versionCode": 38,
+  "versionName": "2.2.4",
+  "versionCode": 39,
   "publishedAt": "2026-12-24",
-  "changelog": "1. 学习模式反馈全面对齐原生复习体系：修复自评「记住了」辉光被切题取消的问题，补齐选择/判断作答动效、全题型翻卡/挖空/居中名词卡动效与 260 ms 防误触，按章学习开关统一为原生滑块并原地刷新。\n2. 题库管理瘦身与清爽重构：储能课程移出默认内置（APK 瘦身至 369 KB），新增本地题库删除、长按题库操作菜单（切换/重命名/含图导出/删除）与一次性 inbox 自动导入。\n3. 新增应用内手动「检查更新」与版本清单校验；修复 Android 16 Mali Vulkan 设备上下滑动时底栏偶现红色闪斑。",
-  "downloadUrl": "https://github.com/ICbearIC/zhifan/releases/download/v2.2.3/zhifan-native-2.2.3.apk",
-  "releaseUrl": "https://github.com/ICbearIC/zhifan/releases/tag/v2.2.3",
+  "changelog": "1. 新增 FormulaText 矢量公式与组合符号排版引擎：按真实墨迹边界重绘晶面/晶向负号（1̄、2̄、3̄）与矢量箭头（a⃗、G⃗）并支持 _/^ 紧凑上下标及防拆行，彻底解决特殊符号错位与重叠。\n2. ClozeText 挖空题干/揭晓/遮回残影全链路接入 FormulaText，并同步升级通用制题提示词公式与组合符号规范。\n3. 明确本项目「不可商用，仅供学习」声明，并公开开源仓库。",
+  "downloadUrl": "https://github.com/ICbearIC/zhifan/releases/download/v2.2.4/zhifan-native-2.2.4.apk",
+  "releaseUrl": "https://github.com/ICbearIC/zhifan/releases/tag/v2.2.4",
   "mirrors": []
 }

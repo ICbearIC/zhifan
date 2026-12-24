@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/ICbearIC/zhifan/actions/workflows/android-ci.yml"><img src="https://github.com/ICbearIC/zhifan/actions/workflows/android-ci.yml/badge.svg" alt="Android CI" /></a>
-  <a href="https://github.com/ICbearIC/zhifan/releases/latest"><img src="https://img.shields.io/badge/version-v2.2.3-0062CC?style=flat" alt="Version v2.2.3" /></a>
+  <a href="https://github.com/ICbearIC/zhifan/releases/latest"><img src="https://img.shields.io/badge/version-v2.2.4-0062CC?style=flat" alt="Version v2.2.4" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-34A853?style=flat" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Java-8-E76F00?style=flat" alt="Java 8" />
   <img src="https://img.shields.io/badge/UI%20Deps-Zero-5B6B82?style=flat" alt="Zero UI Dependencies" />
@@ -37,7 +37,7 @@
 普通用户**不需要下载工程源码，也不用装任何开发工具**，直接拿现成安装包即可：
 
 - **最新版下载页**：[GitHub Releases（Latest）](https://github.com/ICbearIC/zhifan/releases/latest)
-- **当前版本直链**：[zhifan-native-2.2.3.apk（知返-原生版-2.2.3.apk · 约 369 KB）](https://github.com/ICbearIC/zhifan/releases/download/v2.2.3/zhifan-native-2.2.3.apk)
+- **当前版本直链**：[zhifan-native-2.2.4.apk（知返-原生版-2.2.4.apk · 约 373 KB）](https://github.com/ICbearIC/zhifan/releases/download/v2.2.4/zhifan-native-2.2.4.apk)
 
 ### 3 步上手
 1. 在安卓手机（**Android 8.0 及以上**）下载 `.apk` 文件并直接点击安装（首次安装若系统提示「未知来源」，允许即可）。
@@ -102,7 +102,7 @@
 .
 ├── LICENSE                    # MITNC-1.0 + NC 协议（禁止 Claude / Anthropic，且仅限非商业用途）
 ├── version.json               # 应用内「检查更新」静态版本清单
-├── CHANGELOG.md               # 1.2.0 → 2.2.3 完整 26 版演进记录
+├── CHANGELOG.md               # 1.2.0 → 2.2.4 完整 27 版演进记录
 ├── CONTRIBUTING.md            # 贡献指南与工程约定
 ├── .github/                   # Android CI 工作流、Issue 与 PR 模板
 ├── docs/screenshots/          # README 展示用实机截图
@@ -153,10 +153,11 @@ cd recall-study\native
 
 ## 近期版本演进
 
-> 完整 26 个版本归档记录（`1.2.0 → 2.2.3`）见 [CHANGELOG.md](CHANGELOG.md)。
+> 完整 27 个版本归档记录（`1.2.0 → 2.2.4`）见 [CHANGELOG.md](CHANGELOG.md)。
 
 | 版本 | versionCode | 核心变更摘要 |
 | :--- | :---: | :--- |
+| **2.2.4** | 39 | 新增 `FormulaText` 矢量公式与组合符号排版（解决晶面/晶向负号与矢量上下标错位、重叠与拆行）；`ClozeText` 与制题提示词同步升级；明确不可商用仅供学习声明 |
 | **2.2.3** | 38 | 学习模式全面复用 `Practice` 反馈链与原生 `GlassSheet.preference` 开关（原地刷新）；修复 `AnswerFeedback` 被 `move(1)` 取消的时序 Bug 与 `TabHost` 学习态漏判；协议切换为 MITNC-1.0 + NC（禁止 Claude/Anthropic 且限非商业用途） |
 | **2.2.2** | 37 | 补齐学习填空点击光幕动画；题库行清爽化并改为长按菜单（切换/重命名/含图导出/删除）；修复 Android 16 Mali Vulkan 滑动时底栏偶现红色闪斑 |
 | **2.2.1** | 36 | 默认移出储能内置数据（APK 瘦身至 361 KB）；新增本地题库删除、一次性 `inbox/` 自动导入与应用内手动检查更新 |
