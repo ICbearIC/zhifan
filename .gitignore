@@ -35,3 +35,16 @@ recall-study/native/.local-signing/
 *.iml
 .DS_Store
 Thumbs.db
+
+# Legacy 1.x web/WebView archive, icon drafts & local test harness (kept locally, excluded from public repo)
+/recall-study/android/
+/recall-study/src/
+/recall-study/tests/
+/recall-study/scripts/
+/recall-study/package.json
+/recall-study/README.md
+/recall-study/native/tests/
+/图标/原版/
+/图标/草案/
+/图标/知返-新旧对比.png
+/图标/知返-预览.png

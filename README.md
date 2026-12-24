@@ -6,12 +6,12 @@
 
 <p align="center">
   面向理论课程、考前冲刺与长时记忆的<strong>离线原生 Android 主动回忆复习应用</strong><br />
-  纯 Java 8 · Android View / Canvas · 零第三方 UI 框架依赖 · 纯原生 Liquid Glass 光学动效
+  纯 Java 8 · Android View / Canvas · 零第三方 UI 框架依赖 · 原生 Liquid Glass 光学动效
 </p>
 
 <p align="center">
   <a href="https://github.com/ICbearIC/zhifan/actions/workflows/android-ci.yml"><img src="https://github.com/ICbearIC/zhifan/actions/workflows/android-ci.yml/badge.svg" alt="Android CI" /></a>
-  <img src="https://img.shields.io/badge/version-v2.2.3-0062CC?style=flat" alt="Version v2.2.3" />
+  <a href="https://github.com/ICbearIC/zhifan/releases/latest"><img src="https://img.shields.io/badge/version-v2.2.3-0062CC?style=flat" alt="Version v2.2.3" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-34A853?style=flat" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Java-8-E76F00?style=flat" alt="Java 8" />
   <img src="https://img.shields.io/badge/UI%20Deps-Zero-5B6B82?style=flat" alt="Zero UI Dependencies" />
@@ -20,13 +20,39 @@
 </p>
 
 <p align="center">
+  <a href="#下载与安装推荐无需编译">下载安装</a> ·
+  <a href="#导入自己的课程3-种方式">导入课程</a> ·
   <a href="#界面预览">界面预览</a> ·
   <a href="#核心特性">核心特性</a> ·
-  <a href="#快速开始">快速开始</a> ·
-  <a href="#导入自己的课程">导入课程</a> ·
-  <a href="CHANGELOG.md">版本记录</a> ·
-  <a href="CONTRIBUTING.md">参与贡献</a>
+  <a href="#开发者从源码构建">从源码构建</a> ·
+  <a href="CHANGELOG.md">版本记录</a>
 </p>
+
+---
+
+## 下载与安装（推荐，无需编译）
+
+普通用户**不需要下载工程源码，也不用装任何开发工具**，直接拿现成安装包即可：
+
+- **最新版下载页**：[GitHub Releases（Latest）](https://github.com/ICbearIC/zhifan/releases/latest)
+- **当前版本直链**：[zhifan-native-2.2.3.apk（知返-原生版-2.2.3.apk · 约 369 KB）](https://github.com/ICbearIC/zhifan/releases/download/v2.2.3/zhifan-native-2.2.3.apk)
+
+### 3 步上手
+1. 在安卓手机（**Android 8.0 及以上**）下载 `.apk` 文件并直接点击安装（首次安装若系统提示「未知来源」，允许即可）。
+2. 打开应用后内置了示例课程，可以直接点「按章学习 / 今日复习」体验；要换成自己的课程，点底部 **「我 → 我的题库」** 导入（见下方 3 种方式）。
+3. **后续升级只需直接覆盖安装新版 APK**（或在应用内 **「我 → 检查更新」** 获取新版）。**切勿卸载旧版**，覆盖升级会完整保留全部学习记录、助记和已导入题库。
+
+---
+
+## 导入自己的课程（3 种方式）
+
+知返不绑定任何单一学科，可以把任意课程讲义/PPT 转成题库：
+
+1. **应用内「AI 直接制题（API）」**：进入 **「我 → 我的题库 → AI 直接制题（API）」**，填入兼容 OpenAI 格式的接口（如豆包方舟、DeepSeek、硅基流动、OpenAI 等），直接选讲义图片或 PDF 自动分批生成。
+2. **外部免费 AI + 粘贴导入**：复制 [知返通用制题提示词.txt](recall-study/content/知返通用制题提示词.txt)，连同课件发给任意大模型，再在应用内点 **「粘贴 AI 结果」** 导入。
+3. **手动导入 JSON / TSV**：参考 [example.json](recall-study/content/example.json)、[题库模板.json](recall-study/content/题库模板.json)、[题库导入示例.tsv](recall-study/content/题库导入示例.tsv) 与 [题库使用说明.md](recall-study/题库使用说明.md)。
+
+> 小提示：在 **「我 → 我的题库」** 中**长按任意题库**即可切换、重命名、含图导出或删除（删除仅清除应用沙盒内的副本，不会删掉你手机文件夹里的原始 `.json` 文件）。
 
 ---
 
@@ -53,160 +79,107 @@
   </tr>
 </table>
 
-> 以上截图取自真机/模拟器实拍（`v2.1.6`），浅色与深色均支持独立关闭液态玻璃与系统动画降级。
+> 浅色与深色模式均支持独立关闭液态玻璃与系统动画降级。
 
 ---
 
 ## 核心特性
 
-### 1. FSRS-4.5 动态记忆调度与防假熟练
-- **难度与稳定性追踪**（`Planner.java`）：每道题独立维护难度（`d`）与稳定性（`s`），熟卡遗忘或标为「有点模糊」不会粗暴归零；临考模式自动抬高目标留存率（≤5 天升至 `0.95`）并对高风险卡做考前截断。
-- **流畅度与上下文校准**：根据 EMA 自适应单题耗时判断秒答与卡顿，支持同考点健康兄弟卡当日避让与错题连带回拉、分组按章节交错排题。
-- **防假熟练机制**（`Practice.java`）：四选一重复/复习自动打乱选项顺序（保护「以上/上述/皆正确」等固定语序选项）；答对后可一键降档为「模糊」；查看提示或单独遮回填空会自动折算稳定性并提前复测。
-- **睡前巩固与留存仪表**（`Pages.java`、`Recap.java`）：首页动态生成「睡前 5 分钟巩固」；学习记录展示考前/当前预计留存率、3D 玻璃管七日活跃图与高风险题速练。
-
-### 2. 多题型主动回忆与离线定时提醒
-- 完整支持 **名词解释、挖空速记、记忆闪卡、选择练习、判断辨析、计算题**。
-- 挖空题支持逐空揭晓与单独遮回；长名词/闪卡提供首词骨架提示，计算题支持分步公式提示；答案区内置 **个人助记**、**同考点对照折叠卡** 与可缩放原图查看器。
-- **完全离线定时通知**（`Notifier.java`、`ReminderReceiver.java`、`ReminderBootReceiver.java`、`TimeSheet.java`）：提供每日复习、睡前 5 分钟巩固、考前与断签保护、AI 制题完成提醒，支持重启、改时区及覆盖升级自恢复，点击直达对应巩固队列。
-
-### 3. AI 直接制题（OpenAI 兼容）与多格式离线导入
-- **直连 API 制题**（`AiMaker.java`）：在「我 → 我的题库 → AI 直接制题（API）」兼容豆包方舟、DeepSeek（默认 `deepseek-flash`）、硅基流动、OpenAI 等 HTTPS 接口。
-- **图片与 PDF 流水线**：多图自然排序 + 原生 `PdfDocument` 合并导出 PDF；原生 `PdfRenderer` 按页码范围导入 PDF，每 5 页自动分批并发生成，随时可暂停并保留已生成题目。
-- **容错导入与迁移**（`BankIO.java`、`Backup.java`、`FilesHub.java`）：支持标准 JSON、AI JSON、三列 TSV 导入（自动剥离 `<think>`、容错尾逗号、映射 `"提示"` 字段），支持 v1 JSON 学习记录完整迁移。
-
-### 4. 纯原生 Liquid Glass 光学与动效引擎
-- **全局呼吸与追踪光效**（`GlassLight.java`、`Surface.java`、`ButtonLens.java`、`Liquid.java`）：单一 `Choreographer` 驱动全屏慢呼吸与指尖/滚动追踪高光；全应用按钮、胶囊、分段滑块、无边框菜单项与选择弹层统一为同源 `ButtonLens + Liquid + GlassPress.swell` 按压形变，按需懒分配消除滚动与展开尖峰。
-- **流体转场与反馈**（`LaunchSplash.java`、`SwipeEdge.java`、`QuestionPager.java`、`ClozeText.java`、`ClozeFlame.java`、`CompletionMark.java`）：冷启动水晶流光开屏；周界分裂斜向海浪切题；挖空原地冰青溶解与蓝色光幕；双层翡翠水晶「本轮完成」徽章（`560–720 ms` 脆弹落位）；答对反馈支持「辉光 / 礼花 / 关闭」。
-- **跨版本折射适配**：Android 13+ 使用 AGSL 着色器实现底栏曲面折射（`DockRefraction.java`），Android 12 使用 RenderNode 分区采样，Android 8–11 平滑回退至轻量光学底色。
-
----
-
-## 原生架构速览
-
-| 模块 | 核心文件 | 职责 |
-| :--- | :--- | :--- |
-| 记忆调度与练习 | `Planner.java` `Learn.java` `Practice.java` `Library.java` `Recap.java` | FSRS-4.5 调度、按章先看后测与派生变式联动、防假熟练、搜索卡库、日历回顾与留存仪表 |
-| 光学与动效引擎 | `GlassLight.java` `ButtonLens.java` `Liquid.java` `Surface.java` `GlassFinish.java` `GlassRail.java` `DockRefraction.java` | 全局呼吸光、按压网格形变、语义薄片玻璃、底栏 AGSL 折射 |
-| 转场与仪式反馈 | `LaunchSplash.java` `SwipeEdge.java` `QuestionPager.java` `ClozeText.java` `ClozeFlame.java` `CompletionMark.java` `Confetti.java` | 开屏动画、斜向海浪切题、填空光幕、完成徽章与答对反馈 |
-| 通知与时间弹层 | `Notifier.java` `ReminderReceiver.java` `ReminderBootReceiver.java` `TimeSheet.java` `DateSheet.java` | 离线闹钟调度、开机/升级恢复、滚轮时间与日期选择器 |
-| 题库与 AI 流水线 | `AiMaker.java` `BankIO.java` `FilesHub.java` `Backup.java` `Photos.java` | OpenAI 兼容 API、PDF/图片处理、JSON/TSV 解析与记录备份 |
-
----
-
-## 快速开始
-
-### 环境要求
-- **JDK 17**（配置 `JAVA_HOME`）
-- **Android SDK Platform 34** 与 **Build Tools 34.0.0**（配置 `ANDROID_HOME`）
-- 保持 `recall-study/content/` 与 `recall-study/native/` 的并列关系。
-
-### 方式一：Gradle / Android Studio（开箱即编译）
-公开仓库不包含个人课程 `course.json`；首次克隆后，Gradle 会**自动回退使用自带示例题库** [example.json](recall-study/content/example.json)：
-
-```bash
-cd recall-study/native
-./gradlew :app:assembleDebug
-```
-
-也可直接用 Android Studio 打开 `recall-study/native/` 同步 Gradle 8.7 后运行 `app`（调试包后缀 `.debug`，与正式包数据隔离）。
-
-### 方式二：Windows 离线签名打包（`build.ps1`）
-不依赖 Gradle 联网缓存，仅使用本机 JDK 与 Android SDK；未传 `-Course` 且不存在 `content/course.json` 时同样自动使用 `example.json`：
-
-```powershell
-cd recall-study\native
-.\build.ps1 -Output .\ZhifanExample.apk
-.\build.ps1 -Course path\to\your-course.json -Output .\MyCourse.apk
-```
-
-- 首次运行会自动在 `recall-study/native/.local-signing/` 生成独立签名（已加入 `.gitignore`，切勿提交私钥）。
-- 后续覆盖升级同一包名时，请持续通过 `-KeyDir` 传入同一个签名目录以保留学习记录。
-
-### 设备端自动化回归测试
-```powershell
-cd recall-study\native
-.\build.ps1 -TestBuild -Output .\test.apk
-adb -s <设备序列号> install -r .\test.apk
-adb -s <设备序列号> shell am instrument -w cn.zhifan.nativeapp.tests/cn.zhifan.nativeapp.Verify
-```
-
-更多专项测试参数（`-e buttons true`、`-e audit true`、`-e motion true -e glass true` 等）见 [原生版开发说明](recall-study/native/README.md#安卓回归测试)。
-
----
-
-## 导入自己的课程
-
-知返不绑定任何单一学科，可通过三种方式填入自己的题库：
-
-1. **应用内 AI 直接制题**：进入「我 → 我的题库 → AI 直接制题（API）」，填入兼容接口与 Key 后上传讲义图片或 PDF 自动分批生成。
-2. **外部 AI + 粘贴导入**：复制 [知返通用制题提示词.txt](recall-study/content/知返通用制题提示词.txt)，连同课件发给任意大模型，再在应用内「粘贴 AI 结果」。
-3. **手动编写 JSON / TSV**：参考 [example.json](recall-study/content/example.json)、[题库模板.json](recall-study/content/题库模板.json)、[题库导入示例.tsv](recall-study/content/题库导入示例.tsv) 与 [题库使用说明.md](recall-study/题库使用说明.md)。
+- **按章学习（先看后测）+ FSRS-4.5 到期复习双模式**：未学新题不再混入每日复习，首页动态切换主次双卡；支持本批考点地图、跨批「滚雪球回马枪」、答错再编码、同考点派生变式联动与睡前巩固。
+- **多题型与防假熟练**：覆盖 **名词解释、挖空速记、记忆闪卡、选择练习、判断辨析、计算题**；选项自动乱序（保护固定语序）、逐空遮回提示折算、答对一键降档「模糊」、个人助记与同考点对照折叠卡。
+- **完全离线定时提醒与手动检查更新**：支持每日复习、睡前 5 分钟巩固、考前与断签保护、AI 制题完成通知，重启/升级自动恢复；应用内仅在你主动点「检查更新」时拉取版本信息。
+- **原生 Liquid Glass 光学与动效引擎**：冷启动水晶流光开屏、斜向海浪切题、挖空蓝光幕与冰青溶解、双层翡翠水晶完成徽章、Android 13+ AGSL 曲面底栏折射（Android 8–12 自动分层降级），全应用学习与复习反馈链统一。
 
 ---
 
 ## 仓库结构
 
+公开仓库仅保留最新原生 Android 工程与通用题库模板（历史 1.x 网页归档、图标草稿与内部测试脚手架不随仓库公开）：
+
 ```text
 .
 ├── LICENSE                    # MITNC-1.0 + NC 协议（禁止 Claude / Anthropic，且仅限非商业用途）
-├── CONTRIBUTING.md            # 贡献指南与工程约定
+├── version.json               # 应用内「检查更新」静态版本清单
 ├── CHANGELOG.md               # 1.2.0 → 2.2.3 完整 26 版演进记录
+├── CONTRIBUTING.md            # 贡献指南与工程约定
 ├── .github/                   # Android CI 工作流、Issue 与 PR 模板
 ├── docs/screenshots/          # README 展示用实机截图
-├── 图标/                      # 应用图标 SVG/PNG 及新旧对比图
+├── 图标/                      # 正式应用图标 SVG / PNG
 └── recall-study/
-    ├── native/                # 原生 Android 工程（当前主线，cn.zhifan.nativeapp）
+    ├── native/                # 最新原生 Android 工程（cn.zhifan.nativeapp）
     │   ├── app/src/main/      # Java 8 源码、Manifest、矢量图标与主题资源
-    │   ├── tests/             # 设备端回归测试 Verify 与动效对拍脚本
-    │   ├── build.ps1          # 离线签名打包脚本
+    │   ├── build.ps1          # Windows 离线签名打包脚本
     │   ├── THIRD_PARTY_NOTICES.txt
-    │   └── README.md          # 原生版架构、测试与构建详述
-    ├── content/               # 示例课程、题库模板、TSV 示例与制题提示词
-    ├── src/                   # 历史网页版源码（1.x，兼作动效数值对照）
-    ├── android/               # 历史 WebView 包装壳工程
-    ├── tests/                 # 网页版 Node 测试
+    │   └── README.md          # 原生版实现与构建详述
+    ├── content/               # 示例课程 example.json、题库模板、TSV 示例与制题提示词
     └── 题库使用说明.md
 ```
 
 ---
 
+## 开发者：从源码构建
+
+仅在需要自行修改代码或重新打包时使用：
+
+- **环境要求**：JDK 17（`JAVA_HOME`）、Android SDK Platform 34 & Build Tools 34.0.0（`ANDROID_HOME`）。
+- **保持并列目录**：`recall-study/content/` 与 `recall-study/native/` 需并列存在；默认自动内置 `content/example.json`。
+
+```bash
+# Gradle（Linux / macOS / Windows 通用）
+cd recall-study/native
+./gradlew :app:assembleDebug
+```
+
+```powershell
+# Windows 离线签名打包（无需 Gradle 联网缓存）
+cd recall-study\native
+.\build.ps1 -Output .\ZhifanExample.apk
+.\build.ps1 -Course path\to\your-course.json -Output .\MyCourse.apk
+```
+
+| 核心模块 | 主要文件 | 职责 |
+| :--- | :--- | :--- |
+| 调度与练习 | `Planner.java` `Learn.java` `Practice.java` `Library.java` `Recap.java` | FSRS-4.5 调度、按章先看后测、派生变式、共享答题反馈链与留存仪表 |
+| 光学与动效 | `GlassLight.java` `ButtonLens.java` `Liquid.java` `Surface.java` `GlassRail.java` `DockRefraction.java` | 全局呼吸追踪高光、液态按压形变、语义玻璃与底栏 AGSL 折射 |
+| 转场与反馈 | `LaunchSplash.java` `SwipeEdge.java` `QuestionPager.java` `ClozeText.java` `CompletionMark.java` `AnswerFeedback.java` | 开屏流光、海浪切题、挖空光幕、完成徽章与答对辉光/礼花 |
+| 通知与更新 | `Notifier.java` `ReminderReceiver.java` `TimeSheet.java` `DateSheet.java` `Updater.java` | 离线定时提醒、滚轮选择器与手动检查更新 |
+| 题库与 AI | `AiMaker.java` `BankIO.java` `FilesHub.java` `Backup.java` `Photos.java` | OpenAI 兼容 API、PDF/图片分批制题、导入导出与长按题库管理 |
+
+更多工程细节与设计约定见 [recall-study/native/README.md](recall-study/native/README.md) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+---
+
 ## 近期版本演进
 
-> 完整 26 个版本归档记录（`1.2.0 → 2.2.3`）见 [CHANGELOG.md](CHANGELOG.md)。大型 `.apk`、工程 `.zip`、私人题库与原图已通过 `.gitignore` 排除，不在 Git 仓库中托管。
+> 完整 26 个版本归档记录（`1.2.0 → 2.2.3`）见 [CHANGELOG.md](CHANGELOG.md)。
 
 | 版本 | versionCode | 核心变更摘要 |
 | :--- | :---: | :--- |
 | **2.2.3** | 38 | 学习模式全面复用 `Practice` 反馈链与原生 `GlassSheet.preference` 开关（原地刷新）；修复 `AnswerFeedback` 被 `move(1)` 取消的时序 Bug 与 `TabHost` 学习态漏判；协议切换为 MITNC-1.0 + NC（禁止 Claude/Anthropic 且限非商业用途） |
 | **2.2.2** | 37 | 补齐学习填空点击光幕动画；题库行清爽化并改为长按菜单（切换/重命名/含图导出/删除）；修复 Android 16 Mali Vulkan 滑动时底栏偶现红色闪斑 |
 | **2.2.1** | 36 | 默认移出储能内置数据（APK 瘦身至 361 KB）；新增本地题库删除、一次性 `inbox/` 自动导入与应用内手动检查更新 |
-| **2.2.0** | 35 | 新增「按章学习（先看后测）+ 到期复习」双模式与首页动态双卡；落地考点地图、跨批回马枪、答错再编码与睡前新学全刷；支持派生分支变式联动、制题提示词升级与 `ref` 页码自动提取 |
-| **2.1.6** | 34 | 新增离线定时消息通知系统；统一全应用液态按压与动态呼吸追踪光效，无边框行普及悬浮液态外框并修复窄圆角折痕；升级 3D 玻璃管液柱、去雾语义玻璃与双层翡翠「本轮完成」徽章 |
-| **2.1.5** | 33 | 冷启动液态玻璃流光开屏动画；统一背景渐变真源与浅色 `colorAccent`（`#0062CC`）；双 Pass 轮廓裁剪与分层上浮进主页 |
-| **2.1.4** | 32 | 新版书页与回环箭头图标（含 Android 13+ 单色主题图层）；玻璃按钮触点局部形变与随机方向反光 |
-| **2.1.3** | 31 | 海浪切题防误触；切后台/历史题自动暂停计时；末题回看解析与模糊重练日历逻辑；AI 制题停止取消排队批次 |
-| **2.1.2** | 30 | 周界分裂斜向海浪切题与双图层透明快照揭晓；填空原地冰青溶解与全题型翻卡统一 |
-| **2.1.0** | 28 | 深度记忆提效（流畅度校准、助记、同考点对照、睡前巩固、留存仪表）；AI 直接制题与原生 PDF 分批闭环 |
+| **2.2.0** | 35 | 新增「按章学习（先看后测）+ 到期复习」双模式与首页动态双卡；落地考点地图、跨批回马枪、答错再编码与睡前新学全刷；支持派生分支变式联动与页码自动提取 |
+| **2.1.6** | 34 | 新增离线定时消息通知系统；统一全应用液态按压与动态呼吸追踪光效；升级 3D 玻璃管液柱、去雾语义玻璃与双层翡翠完成徽章 |
 
 ---
 
 ## 隐私、权限与安全
 
-- **核心复习完全离线**：学习记录、助记、计划与导入题库均仅存于本机应用私有目录，无任何遥测或云端同步。
+- **核心复习完全离线**：学习记录、助记、计划与导入题库仅存于本机应用私有目录，无任何遥测或云端同步。
 - **权限清单**：
-  - `INTERNET`：仅在你主动使用「AI 直接制题（API）」请求自行配置的 HTTPS 接口，或手动点击「检查更新」拉取版本信息时使用；API Key 仅存本机且不随记录备份导出。
+  - `INTERNET`：仅在你主动使用「AI 直接制题（API）」或手动点击「检查更新」时请求 HTTPS；API Key 仅存本机且不随记录备份导出。
   - `POST_NOTIFICATIONS`：仅用于发送你开启的本地学习与制题完成通知。
-  - `RECEIVE_BOOT_COMPLETED`：仅用于在重启、修改时间/时区或覆盖升级后恢复本地定时提醒。
+  - `RECEIVE_BOOT_COMPLETED`：仅用于在重启、改时间/时区或覆盖升级后恢复本地定时提醒。
 
 ---
 
 ## 参与贡献
 
-欢迎提交 Issue 或 Pull Request！开始前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 了解环境准备、Java 8 / 无 `R.*` 约定与真机回归测试方式。
+欢迎提交 Issue 或 Pull Request！开始前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 了解 Java 8 / 无 `R.*` 与三路径降级约定。
 
 ---
 
-## 开源协议与致谢
+## 许可协议与致谢
 
 - 本项目源码基于 [MITNC-1.0 + NC License](LICENSE) 发布（禁止 Anthropic / Claude 及其关联爬取与训练，且仅限非商业用途；商业使用需事先获得书面授权）。
 - 液态玻璃引擎与交互参考致谢见 [THIRD_PARTY_NOTICES.txt](recall-study/native/THIRD_PARTY_NOTICES.txt)。

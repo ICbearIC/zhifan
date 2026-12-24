@@ -31,19 +31,6 @@ cd recall-study\native
    - **切勿**提交个人 `course.json`、课程原图（`photos/`）、签名私钥（`.p12` / `.keystore` / `store.pass`）或任何 API Key。
    - 不要提交大型构建产物（`.apk` / `.zip`）或临时测试报告。
 
-## 运行设备端回归测试
-
-独立测试包 `cn.zhifan.nativeapp.tests` 与正式版/调试版数据完全隔离：
-
-```powershell
-cd recall-study\native
-.\build.ps1 -TestBuild -Output .\test.apk
-adb -s <设备序列号> install -r .\test.apk
-adb -s <设备序列号> shell am instrument -w cn.zhifan.nativeapp.tests/cn.zhifan.nativeapp.Verify
-```
-
-常用专项参数：`-e buttons true`、`-e audit true`、`-e lensDemo true`、`-e rewardDemo true`、`-e lightDemo true`、`-e motion true -e glass true`。测试完成后卸载 `cn.zhifan.nativeapp.tests` 即可。
-
 ## 提交 PR 前自检
 
 - [ ] 仅改动与本次需求直接相关的文件，无 `TODO` 或调试残留

@@ -1,7 +1,0 @@
-.local-signing/
-*.apk
-*.idsig
-.gradle/
-local.properties
-app/build/
-build/
