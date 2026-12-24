@@ -16,6 +16,7 @@ import android.view.animation.PathInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -66,203 +67,185 @@ final class Learn {
 
     static View chaptersPage(MainActivity a) {
         Ui u = a.u;
-        boolean keyOnly = a.learnKeyOnly();
         boolean hasVariants = Planner.hasVariants(a.bank);
-        boolean includeVariants = a.learnIncludeVariants();
-        JSONObject progress = Planner.learnProgress(a.bank, a.records(), keyOnly, includeVariants);
-        int total = progress.optInt("total");
-        int learned = progress.optInt("learned");
-        int unlearned = progress.optInt("unlearned");
-        JSONArray chapters = MainActivity.arr(progress, "chapters");
-
         LinearLayout l = a.page("按章学习");
+
         LinearLayout overview = u.card();
-        u.pad(overview, 20, 16, 20, 16);
-        LinearLayout top = u.row();
-        LinearLayout copy = u.col();
-        copy.addView(u.text(total == 0 ? "暂无符合条件的题目" : unlearned == 0 ? "全课已学完" : "课程学习进度", 20, u.ink, true));
-        copy.addView(u.gap(6));
-        String ovCap = total == 0
-                ? (keyOnly ? "当前课程未标记重点题，请关闭「仅学重点」" : "请先导入题库内容")
-                : "已学 " + learned + " / " + total + " 题" + (unlearned > 0 ? " · 还剩 " + unlearned + " 题" : " · 点击章节可考前速览");
-        copy.addView(u.text(ovCap, 14, u.muted, false));
-        u.weight(top, copy);
-        if (total > 0) top.addView(new Motion.Ring(u, learned, total, true), u.dp(62), u.dp(62));
-        overview.addView(top);
+        u.pad(overview, 20, 16, 20, 14);
+        LinearLayout topHost = u.col();
+        overview.addView(topHost, MATCH_PARENT, WRAP_CONTENT);
         overview.addView(u.gap(12));
         u.rule(overview, 0);
         overview.addView(u.gap(4));
 
-        LinearLayout keyRow = u.row();
-        u.pad(keyRow, 2, 10, 2, 6);
-        keyRow.setMinimumHeight(u.dp(44));
-        LinearLayout keyCopy = u.col();
-        keyCopy.addView(u.text("仅学重点", 16, u.ink, false));
-        keyCopy.addView(u.gap(2));
-        keyCopy.addView(u.text(keyOnly ? "仅筛选标星重点题（★）" : "包含各章全部题型", 12, u.muted, false));
-        u.weight(keyRow, keyCopy);
-        Switch sw = new Switch(a);
-        sw.setChecked(keyOnly);
-        sw.setOnClickListener(v -> {
-            a.setLearnKeyOnly(!keyOnly);
-            a.refreshTopPage();
-        });
-        keyRow.addView(sw);
-        Liquid.installGhost(u, keyRow, 14, 0, 2, () -> {
-            a.setLearnKeyOnly(!keyOnly);
-            a.refreshTopPage();
-        });
-        overview.addView(keyRow);
+        boolean[] syncing = {false};
+        Runnable[] sync = new Runnable[1];
+
+        Switch keySw = GlassSheet.preference(u, "仅学重点", a.learnKeyOnly());
+        keySw.setContentDescription("仅学重点");
+        overview.addView(keySw, MATCH_PARENT, WRAP_CONTENT);
+        TextView keyCap = u.text("", 12, u.muted, false);
+        u.pad(keyCap, 0, 0, 0, hasVariants ? 8 : 2);
+        overview.addView(keyCap, MATCH_PARENT, WRAP_CONTENT);
+
+        Switch varSw = null;
+        TextView varCap = null;
         if (hasVariants) {
-            overview.addView(u.gap(4));
             u.rule(overview, 0);
             overview.addView(u.gap(4));
-            LinearLayout varRow = u.row();
-            u.pad(varRow, 2, 10, 2, 6);
-            varRow.setMinimumHeight(u.dp(44));
-            LinearLayout varCopy = u.col();
-            varCopy.addView(u.text("浏览包含派生变式", 16, u.ink, false));
-            varCopy.addView(u.gap(2));
-            varCopy.addView(u.text(includeVariants ? "主干卡与派生变式卡全部逐张浏览" : "仅浏览主干卡，小测与复习自动穿插同考点变式", 12, u.muted, false));
-            u.weight(varRow, varCopy);
-            Switch varSw = new Switch(a);
-            varSw.setChecked(includeVariants);
+            varSw = GlassSheet.preference(u, "浏览包含派生变式", a.learnIncludeVariants());
             varSw.setContentDescription("浏览包含派生变式");
-            varSw.setOnClickListener(v -> {
-                a.setLearnIncludeVariants(!includeVariants);
-                a.refreshTopPage();
-            });
-            varRow.addView(varSw);
-            Liquid.installGhost(u, varRow, 14, 0, 2, () -> {
-                a.setLearnIncludeVariants(!includeVariants);
-                a.refreshTopPage();
-            });
-            overview.addView(varRow);
+            overview.addView(varSw, MATCH_PARENT, WRAP_CONTENT);
+            varCap = u.text("", 12, u.muted, false);
+            u.pad(varCap, 0, 0, 0, 2);
+            overview.addView(varCap, MATCH_PARENT, WRAP_CONTENT);
         }
         l.addView(overview);
 
-        JSONObject draft = a.state.optJSONObject("learnDraft");
-        if (isDraftValid(a, draft)) {
-            int dCh = draft.optInt("chapter", 1);
-            boolean dKey = draft.optBoolean("keyOnly");
-            JSONArray dIds = MainActivity.arr(draft, "batchIds");
-            l.addView(u.gap(14));
-            LinearLayout cont = u.card();
-            u.pad(cont, 0, 2, 0, 2);
-            LinearLayout row = u.row();
-            u.pad(row, 18, 13, 16, 13);
-            row.setMinimumHeight(u.dp(62));
-            row.addView(u.icon("history", u.blue, 20));
-            row.addView(u.space(13));
-            LinearLayout mid = u.col();
-            mid.addView(u.text("继续上次学习", 16, u.ink, true));
-            mid.addView(u.gap(3));
-            mid.addView(u.text("第 " + dCh + " 章 · " + draftPhaseLabel(draft) + " · 本批 " + dIds.length() + " 题" + (dKey ? "（重点）" : ""), 13, u.muted, false));
-            u.weight(row, mid);
-            row.addView(u.space(8));
-            row.addView(u.icon("right", u.muted, 14));
-            Liquid.installGhost(u, row, 18, 4, 4, () ->
-                    a.startLearnBatch(dCh, dKey, draft.optBoolean("includeVariants", includeVariants), MainActivity.strings(dIds), draft));
-            cont.addView(row);
-            l.addView(cont);
-        }
+        LinearLayout draftHost = u.col();
+        l.addView(draftHost, MATCH_PARENT, WRAP_CONTENT);
 
         l.addView(u.gap(16));
         LinearLayout list = u.card();
         u.pad(list, 0, 4, 0, 4);
-        for (int i = 0; i < chapters.length(); i++) {
-            JSONObject item = chapters.optJSONObject(i);
-            if (item == null) continue;
-            if (i > 0) u.rule(list, 54);
-            int ch = item.optInt("ch");
-            String title = item.optString("title", "章节 " + ch);
-            int chTotal = item.optInt("total");
-            int chLearned = item.optInt("learned");
-            int chLeft = item.optInt("unlearned");
-            int batchesLeft = item.optInt("batchesLeft");
-            boolean empty = chTotal == 0;
-            boolean done = chTotal > 0 && chLeft == 0;
-
-            LinearLayout row = u.row();
-            u.pad(row, 18, 13, 16, 13);
-            row.setMinimumHeight(u.dp(68));
-            row.addView(new Motion.Ring(u, chLearned, Math.max(1, chTotal), false), u.dp(23), u.dp(23));
-            row.addView(u.space(13));
-            LinearLayout mid = u.col();
-            TextView tv = u.text("第 " + ch + " 章  " + title, 16, empty ? u.muted : u.ink, true);
-            tv.setMaxLines(1);
-            tv.setEllipsize(TextUtils.TruncateAt.END);
-            mid.addView(tv);
-            mid.addView(u.gap(4));
-            String sub = empty ? "本章暂无重点题"
-                    : done ? "已学完 · 点击考前速览"
-                    : "还剩 " + chLeft + " 题 · 约 " + batchesLeft + " 批";
-            mid.addView(u.text(sub, 13, done ? u.green : u.muted, false));
-            u.weight(row, mid);
-            row.addView(u.space(8));
-            row.addView(u.text(empty ? "0" : chLearned + " / " + chTotal, 14, done ? u.green : u.muted, false));
-            if (!empty) {
-                row.addView(u.space(6));
-                row.addView(u.icon("right", u.muted, 14));
-                Liquid.installGhost(u, row, 18, 4, 4, () -> {
-                    if (done) {
-                        a.startLearnPreview(ch, keyOnly);
-                        return;
-                    }
-                    JSONObject existing = a.state.optJSONObject("learnDraft");
-                    if (isDraftValid(a, existing) && existing.optInt("chapter") == ch
-                            && existing.optBoolean("keyOnly") == keyOnly
-                            && existing.optBoolean("includeVariants", includeVariants) == includeVariants) {
-                        a.startLearnBatch(ch, keyOnly, includeVariants, MainActivity.strings(MainActivity.arr(existing, "batchIds")), existing);
-                        return;
-                    }
-                    List<String> batch = Planner.nextLearnBatch(a.bank, a.records(), ch, keyOnly, includeVariants);
-                    if (batch.isEmpty()) a.startLearnPreview(ch, keyOnly);
-                    else a.startLearnBatch(ch, keyOnly, includeVariants, batch, null);
-                });
-            } else {
-                row.setAlpha(.62f);
-            }
-            list.addView(row);
-        }
         l.addView(list);
         l.addView(u.gap(12));
         l.addView(u.text("提示：每批约 5 题（同考点尽量不拆散）。先看答案建立印象，再过本批小测才正式进入 FSRS 复习队列；浏览时标「本来就会」不会立即写入，须在进入小测或确认完成本批时才生效。", 13, u.muted, false));
+
+        final Switch fVarSw = varSw;
+        final TextView fVarCap = varCap;
+        sync[0] = () -> {
+            boolean keyOnly = a.learnKeyOnly();
+            boolean includeVariants = a.learnIncludeVariants();
+            JSONObject progress = Planner.learnProgress(a.bank, a.records(), keyOnly, includeVariants);
+            int total = progress.optInt("total");
+            int learned = progress.optInt("learned");
+            int unlearned = progress.optInt("unlearned");
+            JSONArray chapters = MainActivity.arr(progress, "chapters");
+
+            topHost.removeAllViews();
+            LinearLayout top = u.row();
+            LinearLayout copy = u.col();
+            copy.addView(u.text(total == 0 ? "暂无符合条件的题目" : unlearned == 0 ? "全课已学完" : "课程学习进度", 20, u.ink, true));
+            copy.addView(u.gap(6));
+            String ovCap = total == 0
+                    ? (keyOnly ? "当前课程未标记重点题，请关闭「仅学重点」" : "请先导入题库内容")
+                    : "已学 " + learned + " / " + total + " 题" + (unlearned > 0 ? " · 还剩 " + unlearned + " 题" : " · 点击章节可考前速览");
+            copy.addView(u.text(ovCap, 14, u.muted, false));
+            u.weight(top, copy);
+            if (total > 0) top.addView(new Motion.Ring(u, learned, total, true), u.dp(62), u.dp(62));
+            topHost.addView(top, MATCH_PARENT, WRAP_CONTENT);
+
+            keyCap.setText(keyOnly ? "仅筛选标星重点题（★）" : "包含各章全部题型");
+            if (fVarCap != null) {
+                fVarCap.setText(includeVariants ? "主干卡与派生变式卡全部逐张浏览" : "仅浏览主干卡，小测与复习自动穿插同考点变式");
+            }
+            syncing[0] = true;
+            keySw.setChecked(keyOnly);
+            if (fVarSw != null) fVarSw.setChecked(includeVariants);
+            syncing[0] = false;
+
+            draftHost.removeAllViews();
+            JSONObject draft = a.state.optJSONObject("learnDraft");
+            if (isDraftValid(a, draft)) {
+                int dCh = draft.optInt("chapter", 1);
+                boolean dKey = draft.optBoolean("keyOnly");
+                JSONArray dIds = MainActivity.arr(draft, "batchIds");
+                draftHost.addView(u.gap(14));
+                LinearLayout cont = u.card();
+                u.pad(cont, 0, 2, 0, 2);
+                LinearLayout row = u.row();
+                u.pad(row, 18, 13, 16, 13);
+                row.setMinimumHeight(u.dp(62));
+                row.addView(u.icon("history", u.blue, 20));
+                row.addView(u.space(13));
+                LinearLayout mid = u.col();
+                mid.addView(u.text("继续上次学习", 16, u.ink, true));
+                mid.addView(u.gap(3));
+                mid.addView(u.text("第 " + dCh + " 章 · " + draftPhaseLabel(draft) + " · 本批 " + dIds.length() + " 题" + (dKey ? "（重点）" : ""), 13, u.muted, false));
+                u.weight(row, mid);
+                row.addView(u.space(8));
+                row.addView(u.icon("right", u.muted, 14));
+                Liquid.installGhost(u, row, 18, 4, 4, () ->
+                        a.startLearnBatch(dCh, dKey, draft.optBoolean("includeVariants", includeVariants), MainActivity.strings(dIds), draft));
+                cont.addView(row);
+                draftHost.addView(cont);
+            }
+
+            list.removeAllViews();
+            for (int i = 0; i < chapters.length(); i++) {
+                JSONObject item = chapters.optJSONObject(i);
+                if (item == null) continue;
+                if (i > 0) u.rule(list, 54);
+                int ch = item.optInt("ch");
+                String title = item.optString("title", "章节 " + ch);
+                int chTotal = item.optInt("total");
+                int chLearned = item.optInt("learned");
+                int chLeft = item.optInt("unlearned");
+                int batchesLeft = item.optInt("batchesLeft");
+                boolean empty = chTotal == 0;
+                boolean done = chTotal > 0 && chLeft == 0;
+
+                LinearLayout row = u.row();
+                u.pad(row, 18, 13, 16, 13);
+                row.setMinimumHeight(u.dp(68));
+                row.addView(new Motion.Ring(u, chLearned, Math.max(1, chTotal), false), u.dp(23), u.dp(23));
+                row.addView(u.space(13));
+                LinearLayout mid = u.col();
+                TextView tv = u.text("第 " + ch + " 章  " + title, 16, empty ? u.muted : u.ink, true);
+                tv.setMaxLines(1);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+                mid.addView(tv);
+                mid.addView(u.gap(4));
+                String sub = empty ? "本章暂无重点题"
+                        : done ? "已学完 · 点击考前速览"
+                        : "还剩 " + chLeft + " 题 · 约 " + batchesLeft + " 批";
+                mid.addView(u.text(sub, 13, done ? u.green : u.muted, false));
+                u.weight(row, mid);
+                row.addView(u.space(8));
+                row.addView(u.text(empty ? "0" : chLearned + " / " + chTotal, 14, done ? u.green : u.muted, false));
+                if (!empty) {
+                    row.addView(u.space(6));
+                    row.addView(u.icon("right", u.muted, 14));
+                    Liquid.installGhost(u, row, 18, 4, 4, () -> {
+                        if (done) {
+                            a.startLearnPreview(ch, keyOnly);
+                            return;
+                        }
+                        JSONObject existing = a.state.optJSONObject("learnDraft");
+                        if (isDraftValid(a, existing) && existing.optInt("chapter") == ch
+                                && existing.optBoolean("keyOnly") == keyOnly
+                                && existing.optBoolean("includeVariants", includeVariants) == includeVariants) {
+                            a.startLearnBatch(ch, keyOnly, includeVariants, MainActivity.strings(MainActivity.arr(existing, "batchIds")), existing);
+                            return;
+                        }
+                        List<String> batch = Planner.nextLearnBatch(a.bank, a.records(), ch, keyOnly, includeVariants);
+                        if (batch.isEmpty()) a.startLearnPreview(ch, keyOnly);
+                        else a.startLearnBatch(ch, keyOnly, includeVariants, batch, null);
+                    });
+                } else {
+                    row.setAlpha(.62f);
+                }
+                list.addView(row);
+            }
+        };
+
+        keySw.setOnCheckedChangeListener((v, checked) -> {
+            if (syncing[0]) return;
+            a.setLearnKeyOnly(checked);
+            sync[0].run();
+            if (u.glass && ValueAnimator.areAnimatorsEnabled()) FrameLight.illuminate(overview, u, true, EdgeBeam.BLUE);
+        });
+        if (varSw != null) {
+            varSw.setOnCheckedChangeListener((v, checked) -> {
+                if (syncing[0]) return;
+                a.setLearnIncludeVariants(checked);
+                sync[0].run();
+                if (u.glass && ValueAnimator.areAnimatorsEnabled()) FrameLight.illuminate(overview, u, true, EdgeBeam.BLUE);
+            });
+        }
+        sync[0].run();
         return a.pageScroll(l);
-    }
-
-    private static final class Switch extends View {
-        private boolean checked;
-        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint thumb = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private Ui ui;
-
-        Switch(MainActivity a) {
-            super(a);
-            this.ui = a.u;
-            setClickable(true);
-            setContentDescription("仅学重点");
-        }
-
-        void setChecked(boolean value) {
-            checked = value;
-            invalidate();
-        }
-
-        @Override protected void onMeasure(int w, int h) {
-            setMeasuredDimension(ui.dp(46), ui.dp(28));
-        }
-
-        @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), r = h * .5f;
-            track.setColor(checked ? ui.blue : ui.line);
-            c.drawRoundRect(0, 0, w, h, r, r, track);
-            float pad = ui.dp(3);
-            float tr = r - pad;
-            float cx = checked ? w - pad - tr : pad + tr;
-            thumb.setColor(Color.WHITE);
-            c.drawCircle(cx, h * .5f, tr, thumb);
-        }
     }
 
     private static final class QuizTurn {
@@ -379,7 +362,8 @@ final class Learn {
                 @Override boolean allowed(int direction) { return canMove(direction); }
                 @Override boolean useWave(int direction) {
                     if (direction < 0) return true;
-                    return phase != PHASE_QUIZ || quizPast >= 0 || quizQueue.size() > 1;
+                    if (phase != PHASE_QUIZ) return true;
+                    return quizPast < 0 ? quizQueue.size() > 1 : quizPast + 1 < quizTrail.size() || !quizQueue.isEmpty();
                 }
                 @Override void advance(int direction) { move(direction, true); }
                 @Override void onSettled() {}
@@ -568,6 +552,7 @@ final class Learn {
                         quizTrail.add(done);
                     } else {
                         quizQueue.add(done);
+                        if (!fromSwipe) a.toast("已跳过，稍后再练");
                     }
                     if (quizQueue.isEmpty()) {
                         completeBatch();
@@ -666,25 +651,120 @@ final class Learn {
                 a.commitLearnedCard(t.id, rating, t.usedHint, t.hadMiss);
             }
             if (choice >= 0) {
+                int oldCardHeight = face.card != null ? face.card.getHeight() : 0;
                 t.open = true;
                 show(0, true, false);
+                Practice.morphCardHeight(face.card, oldCardHeight);
+                Practice.cascadeIn(u, face.detailSection, 10, 260, 32, 20);
+                Practice.arrive(u, face.footer, 0, 8, 240);
                 if (rating == 2) {
                     if (a.feedback.activeStyle() != AnswerFeedback.Style.OFF) {
                         FrameLight.illuminate(face.scroll.getChildAt(0), u, true, EdgeBeam.GREEN);
+                        Practice.animateCorrectOption(u, face.correctRow, face.correctMark);
                     }
-                    root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                    a.feedback.play(face.correctMark);
-                    if (a.feedback.activeStyle() == AnswerFeedback.Style.GLOW) a.pulseDockEmerald();
+                    Practice.arrive(u, face.verdictLabel, 0, 5, 180);
                 } else {
                     FrameLight.illuminate(face.scroll.getChildAt(0), u, true, EdgeBeam.RED);
+                    Practice.arrive(u, face.verdictLabel, 0, 5, 180);
+                    Practice.animateWrongOption(u, face.pickedRow);
                 }
             } else {
-                if (rating == 2) {
-                    root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                    a.feedback.play(null);
-                    if (a.feedback.activeStyle() == AnswerFeedback.Style.GLOW) a.pulseDockEmerald();
-                }
                 move(1);
+            }
+            // Play celebration strictly after show()/move() so show()'s feedback.stop() never cancels it.
+            if (rating == 2) {
+                root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                a.feedback.play(choice >= 0 ? face.correctMark : null);
+                if (a.feedback.activeStyle() == AnswerFeedback.Style.GLOW) a.pulseDockEmerald();
+            }
+        }
+
+        private void flipQuiz(QuizTurn t, boolean reveal, boolean autoComplete) {
+            if (t != currentQuizTurn() || (reveal && SystemClock.uptimeMillis() < turningUntil)) return;
+            TextView previous = face.promptView;
+            boolean wasCloze = previous instanceof ClozeText;
+            boolean wasTerm = face.termTitle != null;
+            int oldCardHeight = face.card != null ? face.card.getHeight() : 0;
+            Practice.GhostOverlay ghost = !reveal ? Practice.GhostOverlay.capture(face.card, face.detailSection, u.density) : null;
+            int[] before = null;
+            float oldSize = 0;
+            if (face.termTitle != null && ValueAnimator.areAnimatorsEnabled()) {
+                before = new int[2];
+                face.promptView.getLocationOnScreen(before);
+                before[1] += face.promptView.getHeight() / 2;
+                oldSize = face.promptView.getTextSize() * face.promptView.getScaleY();
+            }
+            if (quizPast >= 0) {
+                quizReviewOpen = reveal;
+                quizReviewGaps.clear();
+            } else {
+                if (reveal) {
+                    JSONObject q = a.lookup.get(t.id);
+                    if (!autoComplete && q != null && "cloze".equals(Planner.kind(q))) {
+                        int total = ClozeText.count(q.optString("q"));
+                        if (total >= 3 && !t.shown.isEmpty() && t.shown.size() < total) {
+                            t.usedHint = true;
+                        }
+                    }
+                } else if (t.open) {
+                    t.usedHint = true;
+                }
+                t.open = reveal;
+                t.shown.clear();
+                t.hint = false;
+            }
+            // A second tap on "查看答案" must not grade a just-revealed card.
+            guardedUntil = SystemClock.uptimeMillis() + 260;
+            show(0, quizPast < 0, false);
+            if (quizPast < 0 && (reveal || !wasCloze)) FrameLight.illuminate(face.scroll.getChildAt(0), u, reveal);
+            if (before != null && face.termTitle != null) {
+                Practice.moveTerm(u, face.scroll, face.promptView, face.termTitle, before[1], oldSize);
+            }
+            if (!wasTerm) Practice.morphCardHeight(face.card, oldCardHeight);
+            if (reveal) {
+                if (ghost != null) ghost.discard();
+                Practice.cascadeIn(u, face.detailSection, 12, 290, 36, wasTerm ? 55 : 20);
+                if (face.actions.transferring && face.ratingGroup instanceof RatingBar && ValueAnimator.areAnimatorsEnabled()) {
+                    for (int i = 0; i < face.footer.getChildCount(); i++) {
+                        View child = face.footer.getChildAt(i);
+                        if (child == face.ratingGroup) ((RatingBar) child).revealLabels();
+                        else Practice.arrive(u, child, 0, 5, 200);
+                    }
+                } else {
+                    Practice.arrive(u, face.footer, 0, 8, 260);
+                }
+            } else {
+                if (ghost != null) ghost.playOn(face.card, wasTerm ? 8f : -6f);
+                Practice.cascadeIn(u, face.detailSection, wasTerm ? -4 : 6, 240, 28, 100);
+                Practice.arrive(u, face.footer, 0, 8, 260);
+                if (wasCloze && face.clozeHint != null && ValueAnimator.areAnimatorsEnabled()) {
+                    face.clozeHint.setAlpha(0f);
+                    face.clozeHint.animate().alpha(1f).setStartDelay(110).setDuration(240).setInterpolator(GLIDE).start();
+                }
+            }
+        }
+
+        private void flipBrowse(boolean reveal, boolean clozeCard) {
+            int oldCardHeight = face.card != null ? face.card.getHeight() : 0;
+            Practice.GhostOverlay ghost = (!clozeCard && !reveal)
+                    ? Practice.GhostOverlay.capture(face.card, face.detailSection, u.density) : null;
+            if (clozeCard) {
+                browseAnswerHidden = !reveal;
+                browseHiddenSlots.clear();
+            } else {
+                browseAnswerHidden = !reveal;
+            }
+            show(0, false, false);
+            Practice.morphCardHeight(face.card, oldCardHeight);
+            if (reveal || !clozeCard) FrameLight.illuminate(face.scroll.getChildAt(0), u, reveal);
+            if (!clozeCard) {
+                if (reveal) {
+                    if (ghost != null) ghost.discard();
+                    Practice.cascadeIn(u, face.detailSection, 10, 260, 32, 16);
+                } else {
+                    if (ghost != null) ghost.playOn(face.card, -6f);
+                    Practice.cascadeIn(u, face.detailSection, 6, 220, 24, 90);
+                }
             }
         }
 
@@ -736,11 +816,28 @@ final class Learn {
                 });
             }
             area.display(face);
+            if (direction == 0 && old != null && old.facePhase == face.facePhase
+                    && old.promptView instanceof ClozeText && face.promptView instanceof ClozeText
+                    && old.cardId != null && old.cardId.equals(face.cardId)) {
+                ((ClozeText) face.promptView).transitionFrom((ClozeText) old.promptView);
+            }
             bindFavorite();
             if (old == null && phase != PHASE_SUMMARY) FrameLight.illuminate(face.card, u, true);
-            if (direction != 0 && phase == PHASE_SUMMARY && direction > 0) {
-                FrameLight.illuminate(face.card, u, true, EdgeBeam.GREEN);
-                if (face.summaryMark != null) face.summaryMark.play(a.feedback.activeStyle() == AnswerFeedback.Style.GLOW);
+            if (direction != 0) {
+                if (phase == PHASE_SUMMARY) {
+                    Practice.arrive(u, face.card, 0, 10, 200);
+                    if (direction > 0) {
+                        FrameLight.illuminate(face.card, u, true, EdgeBeam.GREEN);
+                        if (face.summaryMark != null) face.summaryMark.play(a.feedback.activeStyle() == AnswerFeedback.Style.GLOW);
+                    }
+                } else if (!fromSwipe) {
+                    int dx = actions.transferring ? 14 : 22 * direction;
+                    Practice.arrive(u, face.promptView, dx, 0, 185);
+                    if (!actions.transferring) {
+                        Practice.arrive(u, face.optionGroup, dx, 0, 185);
+                        Practice.arrive(u, face.answerView, dx, 0, 185);
+                    }
+                }
             }
             if (persist && !previewMode) a.saveLearnDraft(draft());
         }
@@ -748,20 +845,35 @@ final class Learn {
         private final class Face extends QuestionPager.Panel {
             final GlassPress.Actions actions;
             final Practice.PracticeCard card;
-            View correctMark;
+            final int facePhase;
+            String cardId;
+            TextView promptView, answerView, clozeHint;
+            LinearLayout optionGroup, termTitle, detailSection;
+            View ratingGroup, pickedRow, correctRow, correctMark, verdictLabel;
             CompletionMark summaryMark;
             float progress;
 
             Face(GlassPress.Actions actions, float prevProgress) {
                 super(Session.this.u);
                 this.actions = actions;
+                this.facePhase = phase;
                 this.progress = prevProgress;
                 card = new Practice.PracticeCard(u);
                 scroll.addView(card, MATCH_PARENT, WRAP_CONTENT);
-                buildHeader();
-                if (phase == PHASE_BROWSE) buildBrowse(card);
-                else if (phase == PHASE_QUIZ) buildQuiz(card);
-                else buildSummary(card);
+                QuizTurn termTurn = phase == PHASE_QUIZ && quizPast < 0 ? currentQuizTurn() : null;
+                JSONObject termQ = termTurn == null ? null : a.lookup.get(termTurn.id);
+                if (termQ != null && "terms".equals(Planner.kind(termQ))) {
+                    scroll.setFillViewport(true);
+                    u.pad(scroll, 18, 12, 18, 30);
+                    u.pad(footer, 18, 0, 18, 14);
+                    u.pad(card, 19, 8, 19, 34);
+                    buildQuizTerm(card, termTurn, termQ);
+                } else {
+                    buildHeader();
+                    if (phase == PHASE_BROWSE) buildBrowse(card);
+                    else if (phase == PHASE_QUIZ) buildQuiz(card);
+                    else buildSummary(card);
+                }
                 if (footer.getChildCount() > 0) {
                     footer.setPadding(footer.getPaddingLeft(), u.dp(7), footer.getPaddingRight(), footer.getPaddingBottom());
                 }
@@ -793,6 +905,10 @@ final class Learn {
                 header.addView(top, MATCH_PARENT, WRAP_CONTENT);
 
                 if (phase == PHASE_SUMMARY) return;
+                addProgressRow(header);
+            }
+
+            private void addProgressRow(LinearLayout container) {
                 int n, total;
                 if (phase == PHASE_BROWSE) {
                     n = browseIndex + 1;
@@ -829,9 +945,13 @@ final class Learn {
                 TextView num = u.text(n + " / " + total, 14, u.muted, true);
                 u.pad(num, 0, 0, 12, 0);
                 line.addView(num);
-                line.addView(link(phase == PHASE_QUIZ && quizPast < 0 ? "跳过" : "下张",
-                        canMove(1) ? () -> move(1) : null));
-                header.addView(line, MATCH_PARENT, WRAP_CONTENT);
+                QuizTurn cur = phase == PHASE_QUIZ ? currentQuizTurn() : null;
+                boolean hideSkip = phase == PHASE_QUIZ && quizPast < 0 && cur != null && cur.grade >= 0;
+                if (!hideSkip) {
+                    line.addView(link(phase == PHASE_QUIZ && quizPast < 0 ? "跳过" : "下张",
+                            canMove(1) ? () -> move(1) : null));
+                }
+                container.addView(line, MATCH_PARENT, WRAP_CONTENT);
             }
 
             private int quizFinishedCount() {
@@ -846,6 +966,7 @@ final class Learn {
                     return;
                 }
                 String id = batchIds.get(browseIndex);
+                cardId = id;
                 JSONObject q = a.lookup.get(id);
                 if (q == null) return;
                 String type = Planner.kind(q);
@@ -882,6 +1003,8 @@ final class Learn {
                         }
                     }
                     ClozeText ct = new ClozeText(u, prompt, false, visibleSlots, slot -> {
+                        if (face != this || SystemClock.uptimeMillis() < turningUntil) return;
+                        int oldCardHeight = card.getHeight();
                         if (browseAnswerHidden) {
                             browseAnswerHidden = false;
                             for (int i = 1; i <= slotCount; i++) if (i != slot) browseHiddenSlots.add(i);
@@ -890,69 +1013,63 @@ final class Learn {
                             browseHiddenSlots.add(slot);
                         }
                         show(0, false, false);
+                        Practice.morphCardHeight(face.card, oldCardHeight);
                     });
+                    promptView = ct;
                     card.addView(ct, MATCH_PARENT, WRAP_CONTENT);
-                    TextView toggle = link(browseAnswerHidden || !browseHiddenSlots.isEmpty() ? "展开全部答案" : "遮住全部自测", () -> {
-                        if (browseAnswerHidden || !browseHiddenSlots.isEmpty()) {
-                            browseAnswerHidden = false;
-                            browseHiddenSlots.clear();
-                        } else {
-                            browseAnswerHidden = true;
-                            browseHiddenSlots.clear();
-                        }
-                        show(0, false, false);
-                    });
+                    TextView toggle = link(browseAnswerHidden || !browseHiddenSlots.isEmpty() ? "展开全部答案" : "遮住全部自测", () ->
+                            flipBrowse(browseAnswerHidden || !browseHiddenSlots.isEmpty(), true));
                     toggle.setTextSize(13);
                     card.addView(toggle, WRAP_CONTENT, WRAP_CONTENT);
-                    paragraph(card, "轻点蓝色词可临时遮住自测一眼", 12, u.muted, false, 2);
+                    clozeHint = paragraph(card, "轻点蓝色词可临时遮住自测一眼", 12, u.muted, false, 2);
                 } else {
-                    paragraph(card, prompt, term && prompt.length() < 22 ? 25 : prompt.length() < 75 ? 20 : 18, u.ink, true, 16);
+                    promptView = paragraph(card, prompt, term && prompt.length() < 22 ? 25 : prompt.length() < 75 ? 20 : 18, u.ink, true, 16);
                 }
 
                 if (quiz) {
                     addChoices(card, q, null, true, true, null);
                 }
 
+                detailSection = u.col();
+                card.addView(detailSection, MATCH_PARENT, WRAP_CONTENT);
                 if (!cloze && !quiz) {
                     String answer = q.optString("a").trim();
                     if (!answer.isEmpty()) {
                         LinearLayout row = u.row();
                         row.setGravity(Gravity.CENTER_VERTICAL);
-                        card.addView(u.gap(18));
+                        detailSection.addView(u.gap(18));
                         TextView label = u.text(math ? "解题步骤" : "参考答案", 14, u.blue, true);
                         u.weight(row, label);
-                        TextView toggle = link(browseAnswerHidden ? "显示答案" : "遮住试背", () -> {
-                            browseAnswerHidden = !browseAnswerHidden;
-                            show(0, false, false);
-                        });
+                        TextView toggle = link(browseAnswerHidden ? "显示答案" : "遮住试背", () ->
+                                flipBrowse(browseAnswerHidden, false));
                         toggle.setTextSize(13);
                         row.addView(toggle, WRAP_CONTENT, WRAP_CONTENT);
-                        card.addView(row, MATCH_PARENT, WRAP_CONTENT);
+                        detailSection.addView(row, MATCH_PARENT, WRAP_CONTENT);
                         if (!browseAnswerHidden) {
-                            paragraph(card, answer, math ? 17 : 18, u.ink, false, 6);
+                            answerView = paragraph(detailSection, answer, math ? 17 : 18, u.ink, false, 6);
                         } else {
-                            paragraph(card, "已遮住答案，试着复述后点击「显示答案」核对", 14, u.muted, false, 6);
+                            paragraph(detailSection, "已遮住答案，试着复述后点击「显示答案」核对", 14, u.muted, false, 6);
                         }
                     }
                 } else if (quiz) {
                     String why = q.optString("why").trim();
                     if (!why.isEmpty()) {
-                        paragraph(card, "解析", 14, u.blue, true, 18);
-                        paragraph(card, why, 16, u.ink, false, 6);
+                        paragraph(detailSection, "解析", 14, u.blue, true, 18);
+                        answerView = paragraph(detailSection, why, 16, u.ink, false, 6);
                     }
                 }
 
                 String tip = q.optString("tip").trim();
                 if (!tip.isEmpty() && !stem.replaceAll("\\s+", "").contains(tip.replaceAll("\\s+", ""))) {
-                    paragraph(card, tip, 15, u.muted, false, 14);
+                    paragraph(detailSection, tip, 15, u.muted, false, 14);
                 }
-                addPhotos(card, q, false);
+                addPhotos(detailSection, q, false);
                 if (!q.optString("note").isEmpty()) {
-                    paragraph(card, q.optString("noteTitle", "核对说明"), 15, u.amber, true, 16);
-                    paragraph(card, q.optString("note"), 14, u.muted, false, 5);
+                    paragraph(detailSection, q.optString("noteTitle", "核对说明"), 15, u.amber, true, 16);
+                    paragraph(detailSection, q.optString("note"), 14, u.muted, false, 5);
                 }
-                addPersonalNote(card, q, false, false, false);
-                addSiblingCompare(card, q, false, false);
+                addPersonalNote(detailSection, q, false, false, false);
+                addSiblingCompare(detailSection, q, false, false);
 
                 boolean isLast = browseIndex == batchIds.size() - 1;
                 if (previewMode) {
@@ -975,6 +1092,7 @@ final class Learn {
                 LinearLayout bar = u.row();
                 bar.setClipChildren(false);
                 TextView knownBtn = u.button(isKnown ? "撤销已会" : "本来就会", false, () -> {
+                    root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     if (isKnown) {
                         knownIds.remove(id);
                         show(0, true, false);
@@ -1000,9 +1118,150 @@ final class Learn {
                 });
                 nextBtn.setMinHeight(u.dp(50));
                 nextBtn.setTextSize(isLast ? 15 : 16);
+                actions.add(knownBtn, nextBtn, true);
                 actions.add(nextBtn, nextBtn, true);
                 bar.addView(nextBtn, new LinearLayout.LayoutParams(0, WRAP_CONTENT, isLast ? 1.45f : 1.1f));
                 footer.addView(bar, MATCH_PARENT, WRAP_CONTENT);
+            }
+
+            private void buildQuizTerm(LinearLayout card, QuizTurn t, JSONObject q) {
+                cardId = t.id;
+                LinearLayout bar = u.row();
+                u.pad(bar, 7, 0, 7, 0);
+                TextView exit = u.pill("‹  返回学习", () -> { if (!back()) a.endLearning(false); });
+                exit.setContentDescription("返回学习");
+                exit.setMinHeight(u.dp(40));
+                bar.addView(exit);
+                String stageTag = t.rollback
+                        ? (t.repeats > 0 ? "上批回马枪 · 重测" : "上批回马枪")
+                        : t.variantProbe
+                        ? (t.repeats > 0 ? "派生变式 · 重测" : "派生变式")
+                        : (t.repeats > 0 ? "重测巩固" : "第 " + chapter + " 章小测");
+                TextView topLabel = u.text("名词解释 · " + stageTag, 14, (t.repeats > 0 || t.rollback) ? u.amber : u.ink, true);
+                topLabel.setSingleLine();
+                topLabel.setEllipsize(TextUtils.TruncateAt.END);
+                topLabel.setGravity(Gravity.END);
+                u.pad(topLabel, 8, 0, 0, 0);
+                bar.addView(topLabel, weight());
+                header.addView(bar, MATCH_PARENT, u.dp(46));
+
+                addProgressRow(card);
+                card.addView(u.gap(6));
+                u.rule(card, 0);
+                JSONArray topics = a.bank.optJSONArray("topics");
+                int ch = q.optInt("ch", 1);
+                String chapterText = join("第 " + ch + " 章", topics == null ? "" : topics.optString(Math.max(0, ch - 1)));
+                if (q.optBoolean("key")) chapterText += "  ★ 重点";
+                TextView chapterLabel = u.text(chapterText, 13, u.muted, false);
+                chapterLabel.setMaxLines(2);
+                chapterLabel.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout tags = u.row();
+                tags.addView(chapterLabel, weight());
+                tags.setMinimumHeight(u.dp(42));
+                card.addView(tags, MATCH_PARENT, WRAP_CONTENT);
+
+                boolean reencode = t.grade == 0 || t.hadMiss || t.repeats > 0;
+                LinearLayout body = u.col();
+                body.setGravity(Gravity.CENTER);
+                body.setClipChildren(false);
+                u.pad(body, 0, 18, 0, 18);
+                card.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1f));
+                card.addView(body, MATCH_PARENT, WRAP_CONTENT);
+                card.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1f));
+
+                termTitle = u.col();
+                termTitle.setClipChildren(false);
+                termTitle.setGravity(Gravity.CENTER_HORIZONTAL);
+                body.addView(termTitle, MATCH_PARENT, WRAP_CONTENT);
+                String origin = join(q.optString("sourceType"), q.optString("ref"));
+                if (!origin.isEmpty()) paragraph(termTitle, origin, 13, u.muted, false, 0).setGravity(Gravity.CENTER);
+                if (!t.open && t.repeats > 0) {
+                    TextView tipBar = u.text("上次没记住 · 先回想关键区分点再作答", 12, u.amber, true);
+                    tipBar.setBackground(u.well(12, u.amber));
+                    u.pad(tipBar, 11, 6, 11, 6);
+                    LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+                    tp.topMargin = u.dp(8);
+                    tp.gravity = Gravity.CENTER_HORIZONTAL;
+                    termTitle.addView(tipBar, tp);
+                }
+                String stem = q.optString("stem");
+                if (!stem.isEmpty()) paragraph(termTitle, stem, 15, u.muted, false, 8).setGravity(Gravity.CENTER);
+                addPhotos(termTitle, q, true);
+                promptView = paragraph(termTitle, q.optString("q"), t.open ? 21 : 26, u.ink, true, 16);
+                promptView.setGravity(Gravity.CENTER);
+
+                detailSection = u.col();
+                detailSection.setGravity(Gravity.CENTER_HORIZONTAL);
+                body.addView(detailSection, MATCH_PARENT, WRAP_CONTENT);
+
+                if (!t.open) {
+                    paragraph(detailSection, "先试着复述定义和条件，再核对答案", 14, u.muted, false, 16).setGravity(Gravity.CENTER);
+                    String manualHint = q.optString("hint").trim();
+                    String answerText = q.optString("a").trim();
+                    String cue = !manualHint.isEmpty() ? manualHint
+                            : (answerText.length() >= 28 ? Practice.autoScaffold(answerText) : "");
+                    if (!cue.isEmpty()) {
+                        String openLabel = !manualHint.isEmpty() ? "给我提示" : "给我骨架提示";
+                        String closeLabel = !manualHint.isEmpty() ? "收起提示" : "收起骨架提示";
+                        detailSection.addView(link(t.hint ? closeLabel : openLabel, () -> {
+                            t.hint = !t.hint;
+                            if (t.hint) t.usedHint = true;
+                            show(0, true, false);
+                            Practice.cascadeIn(u, face.detailSection, 6, 220, 24, 0);
+                        }), WRAP_CONTENT, WRAP_CONTENT);
+                        if (t.hint) {
+                            TextView cueView = u.text(cue, 15, u.muted, false);
+                            cueView.setLineSpacing(u.dp(4), 1f);
+                            cueView.setGravity(Gravity.CENTER_HORIZONTAL);
+                            cueView.setBackground(u.well(14));
+                            u.pad(cueView, 14, 10, 14, 10);
+                            detailSection.addView(u.gap(4));
+                            detailSection.addView(cueView, MATCH_PARENT, WRAP_CONTENT);
+                        }
+                    }
+                    TextView reveal = u.clearButton("查看答案", () -> flipQuiz(t, true, false));
+                    reveal.setMinHeight(u.dp(52));
+                    reveal.setTextSize(17);
+                    actions.add(reveal, reveal, false);
+                    footer.addView(reveal, MATCH_PARENT, WRAP_CONTENT);
+                    return;
+                }
+
+                detailSection.addView(u.gap(16));
+                TextView cover = u.text("遮住答案", 14, u.blue, false);
+                cover.setGravity(Gravity.CENTER);
+                cover.setMinHeight(u.dp(40));
+                Liquid.installAccent(u, cover, 0, 18, () -> flipQuiz(t, false, false));
+                u.pad(cover, 16, 5, 16, 5);
+                detailSection.addView(cover, WRAP_CONTENT, WRAP_CONTENT);
+                answerView = paragraph(detailSection, q.optString("a"), 17, u.ink, false, 22);
+                answerView.setLineSpacing(0, 1.64f);
+                String tip = q.optString("tip");
+                if (!tip.isEmpty() && !stem.replaceAll("\\s+", "").contains(tip.replaceAll("\\s+", ""))) {
+                    paragraph(detailSection, tip, 15, u.muted, false, 12);
+                }
+                addPhotos(detailSection, q, false);
+                if (!q.optString("note").isEmpty()) {
+                    paragraph(detailSection, q.optString("noteTitle", "核对说明"), 15, u.amber, true, 18);
+                    paragraph(detailSection, q.optString("note"), 15, u.muted, false, 5);
+                }
+                boolean highlightRec = t.grade == 0 || t.grade == 1 || reencode;
+                addPersonalNote(detailSection, q, false, highlightRec, reencode);
+                addSiblingCompare(detailSection, q, highlightRec, reencode);
+                if (t.usedHint) {
+                    TextView notice = u.text("已参考提示 · 记住了也会提前复测", 12, u.muted, false);
+                    notice.setGravity(Gravity.CENTER);
+                    u.pad(notice, 0, 0, 0, 6);
+                    footer.addView(notice, MATCH_PARENT, WRAP_CONTENT);
+                }
+                int accent = u.mix(u.muted, u.ink, u.dark ? .36f : .26f);
+                View[] faces = new View[RATINGS.length];
+                for (int i = 0; i < faces.length; i++) faces[i] = emotion(i, accent);
+                RatingBar rBar = new RatingBar(u, actions, RATINGS, faces, rating -> {
+                    if (t.open) gradeQuiz(t, rating, -1);
+                });
+                ratingGroup = rBar;
+                footer.addView(rBar, MATCH_PARENT, WRAP_CONTENT);
             }
 
             private void buildQuiz(LinearLayout card) {
@@ -1011,6 +1270,7 @@ final class Learn {
                     completeBatch();
                     return;
                 }
+                cardId = t.id;
                 JSONObject q = a.lookup.get(t.id);
                 if (q == null) return;
                 String type = Planner.kind(q);
@@ -1051,7 +1311,7 @@ final class Learn {
                     Set<Integer> shown = review ? quizReviewGaps : t.shown;
                     card.addView(u.gap(10));
                     ClozeText ct = new ClozeText(u, prompt, open, shown, slot -> {
-                        if (SystemClock.uptimeMillis() < turningUntil) return;
+                        if (face != this || currentQuizTurn() != t || SystemClock.uptimeMillis() < turningUntil) return;
                         int count = ClozeText.count(prompt);
                         if (open) {
                             if (review) quizReviewOpen = false;
@@ -1062,47 +1322,51 @@ final class Learn {
                             if (!review) t.usedHint = true;
                         } else {
                             if (shown.size() == count - 1) {
-                                if (review) quizReviewOpen = true;
-                                else { t.open = true; t.hint = false; }
-                                shown.clear();
-                                show(0, true, false);
+                                flipQuiz(t, true, true);
                                 return;
                             }
                             shown.add(slot);
                         }
-                        show(0, true, false);
+                        int oldCardHeight = card.getHeight();
+                        Practice.GhostOverlay ghost = open ? Practice.GhostOverlay.capture(card, detailSection, u.density) : null;
+                        show(0, !review, false);
+                        if (ghost != null) ghost.playOn(face.card, -6f);
+                        Practice.morphCardHeight(face.card, oldCardHeight);
                     });
+                    promptView = ct;
                     card.addView(ct, MATCH_PARENT, WRAP_CONTENT);
-                    if (!open && !review) paragraph(card, "点数字揭晓，再点答案遮住", 13, u.muted, false, 7);
+                    if (!open && !review) clozeHint = paragraph(card, "点数字揭晓，再点答案遮住", 13, u.muted, false, 7);
                 } else {
-                    paragraph(card, prompt, term && prompt.length() < 22 ? 25 : prompt.length() < 75 ? 20 : 18, u.ink, true, 16);
+                    promptView = paragraph(card, prompt, term && prompt.length() < 22 ? 25 : prompt.length() < 75 ? 20 : 18, u.ink, true, 16);
                 }
 
                 if (quiz) {
                     addChoices(card, q, t, open, review, orig -> gradeQuiz(t, orig == q.optInt("answer") ? 2 : 0, orig));
                 }
 
+                detailSection = u.col();
+                card.addView(detailSection, MATCH_PARENT, WRAP_CONTENT);
                 if (open) {
                     String answer = quiz ? q.optString("why") : cloze ? "" : q.optString("a");
                     if (!answer.isEmpty()) {
-                        paragraph(card, math ? "解题步骤" : quiz ? "解析" : "参考答案", 14, u.blue, true, 20);
-                        paragraph(card, answer, math || quiz ? 17 : 18, u.ink, false, 6);
+                        paragraph(detailSection, math ? "解题步骤" : quiz ? "解析" : "参考答案", 14, u.blue, true, 20);
+                        answerView = paragraph(detailSection, answer, math || quiz ? 17 : 18, u.ink, false, 6);
                     }
                     String tip = q.optString("tip");
                     if (!tip.isEmpty() && !stem.replaceAll("\\s+", "").contains(tip.replaceAll("\\s+", ""))) {
-                        paragraph(card, tip, 15, u.muted, false, 14);
+                        paragraph(detailSection, tip, 15, u.muted, false, 14);
                     }
-                    if (!term && !q.optString("ref").isEmpty()) paragraph(card, q.optString("ref"), 13, u.muted, false, 12);
-                    addPhotos(card, q, false);
+                    if (!term && !q.optString("ref").isEmpty()) paragraph(detailSection, q.optString("ref"), 13, u.muted, false, 12);
+                    addPhotos(detailSection, q, false);
                     if (!q.optString("note").isEmpty()) {
-                        paragraph(card, q.optString("noteTitle", "核对说明"), 15, u.amber, true, 16);
-                        paragraph(card, q.optString("note"), 14, u.muted, false, 5);
+                        paragraph(detailSection, q.optString("noteTitle", "核对说明"), 15, u.amber, true, 16);
+                        paragraph(detailSection, q.optString("note"), 14, u.muted, false, 5);
                     }
                     boolean highlightRec = t.grade == 0 || t.grade == 1 || reencode;
-                    addPersonalNote(card, q, review, highlightRec, reencode);
-                    addSiblingCompare(card, q, highlightRec, reencode);
+                    addPersonalNote(detailSection, q, review, highlightRec, reencode);
+                    addSiblingCompare(detailSection, q, highlightRec, reencode);
                 } else if (!review) {
-                    if (term || math) paragraph(card, term ? "先试着复述，再核对答案。" : "写下公式、代入过程和单位。", 14, u.muted, false, 16);
+                    if (term || math) paragraph(detailSection, term ? "先试着复述，再核对答案。" : "写下公式、代入过程和单位。", 14, u.muted, false, 16);
                     String manualHint = q.optString("hint").trim();
                     String answerText = q.optString("a").trim();
                     String cue = "";
@@ -1113,18 +1377,21 @@ final class Learn {
                         cue = Practice.autoScaffold(answerText); openLabel = "给我骨架提示"; closeLabel = "收起骨架提示";
                     }
                     if (!cue.isEmpty()) {
-                        card.addView(link(t.hint ? closeLabel : openLabel, () -> {
+                        detailSection.addView(link(t.hint ? closeLabel : openLabel, () -> {
+                            int oldH = card.getHeight();
                             t.hint = !t.hint;
                             if (t.hint) t.usedHint = true;
                             show(0, true, false);
+                            Practice.morphCardHeight(face.card, oldH);
+                            Practice.cascadeIn(u, face.detailSection, 6, 220, 24, 0);
                         }), WRAP_CONTENT, WRAP_CONTENT);
                         if (t.hint) {
                             TextView cueView = u.text(cue, 15, u.muted, false);
                             cueView.setLineSpacing(u.dp(4), 1f);
                             cueView.setBackground(u.well(14));
                             u.pad(cueView, 14, 10, 14, 10);
-                            card.addView(u.gap(4));
-                            card.addView(cueView, MATCH_PARENT, WRAP_CONTENT);
+                            detailSection.addView(u.gap(4));
+                            detailSection.addView(cueView, MATCH_PARENT, WRAP_CONTENT);
                         }
                     }
                 }
@@ -1132,20 +1399,14 @@ final class Learn {
                 if (review) {
                     String g = t.grade < 0 ? "已跳过" : quiz ? (t.grade == 2 ? "答对了" : t.grade == 1 ? "有点模糊" : "答错了") : RATINGS[t.grade];
                     paragraph(card, "刚才作答  ·  " + g, 14, u.muted, false, 16);
-                    footer.addView(link(open ? "遮住答案" : "查看答案", () -> {
-                        quizReviewOpen = !quizReviewOpen;
-                        show(0, false, false);
-                    }), MATCH_PARENT, WRAP_CONTENT);
-                    footer.addView(u.clearButton("回到当前", Session.this::back), MATCH_PARENT, WRAP_CONTENT);
+                    footer.addView(link(open ? "遮住答案" : "查看答案", () -> flipQuiz(t, !open, false)), MATCH_PARENT, WRAP_CONTENT);
+                    TextView backNow = u.clearButton("回到当前", Session.this::back);
+                    actions.add(backNow, backNow, true);
+                    footer.addView(backNow, MATCH_PARENT, WRAP_CONTENT);
                 } else if (quiz) {
                     if (t.grade >= 0) buildVerdict(q, t);
                 } else if (open) {
-                    footer.addView(link(cloze ? "全部遮住" : "遮住答案", () -> {
-                        t.open = false;
-                        t.shown.clear();
-                        t.usedHint = true;
-                        show(0, true, false);
-                    }), MATCH_PARENT, WRAP_CONTENT);
+                    footer.addView(link(cloze ? "全部遮住" : "遮住答案", () -> flipQuiz(t, false, false)), MATCH_PARENT, WRAP_CONTENT);
                     if (t.usedHint) {
                         TextView notice = u.text("已参考提示 · 记住了也会提前复测", 12, u.muted, false);
                         notice.setGravity(Gravity.CENTER);
@@ -1158,14 +1419,11 @@ final class Learn {
                     RatingBar bar = new RatingBar(u, actions, RATINGS, faces, rating -> {
                         if (t.open) gradeQuiz(t, rating, -1);
                     });
+                    ratingGroup = bar;
                     footer.addView(bar, MATCH_PARENT, WRAP_CONTENT);
                 } else {
-                    TextView reveal = u.clearButton(cloze ? "核对全部" : math ? "核对步骤" : "查看答案", () -> {
-                        t.open = true;
-                        t.hint = false;
-                        t.shown.clear();
-                        show(0, true, false);
-                    });
+                    if (cloze && !t.shown.isEmpty()) footer.addView(link("全部遮住", () -> flipQuiz(t, false, false)), MATCH_PARENT, WRAP_CONTENT);
+                    TextView reveal = u.clearButton(cloze ? "核对全部" : math ? "核对步骤" : "查看答案", () -> flipQuiz(t, true, false));
                     reveal.setMinHeight(u.dp(52));
                     actions.add(reveal, reveal, false);
                     footer.addView(reveal, MATCH_PARENT, WRAP_CONTENT);
@@ -1181,6 +1439,7 @@ final class Learn {
                         if (t.rollback) a.commitRollbackCard(t.id, 1, t.usedHint, t.hadMiss);
                         else a.regradeLearnedCard(t.id, 1, t.usedHint, t.hadMiss);
                         show(0, true, false);
+                        Practice.arrive(u, face.verdictLabel, 0, 5, 180);
                     });
                     unsure.setTextSize(13);
                     unsure.setMinHeight(u.dp(34));
@@ -1199,6 +1458,8 @@ final class Learn {
                 String label = t.hesitant ? "已标为模糊 · 明日复测" : right ? "已过关" : "错题稍后重测 · 正解 " + letter;
                 int color = t.hesitant ? u.amber : right ? u.green : u.red;
                 TextView result = u.text(label, 15, color, true);
+                verdictLabel = result;
+                result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                 u.pad(result, 8, 0, 4, 0);
                 bar.addView(result, weight());
                 TextView next = u.clearButton(quizQueue.size() == 1 ? "完成本批" : "下一题", () -> {
@@ -1240,19 +1501,23 @@ final class Learn {
 
                 List<String> nextBatch = chapterDone ? new ArrayList<>() : Planner.nextLearnBatch(a.bank, a.records(), chapter, keyOnly, includeVariants);
                 if (!nextBatch.isEmpty()) {
-                    footer.addView(u.clearButton("继续下一批 · " + nextBatch.size() + " 题", () -> {
+                    TextView contBtn = u.clearButton("继续下一批 · " + nextBatch.size() + " 题", () -> {
                         startBatch(nextBatch);
                         show(1, true, false);
-                    }), MATCH_PARENT, WRAP_CONTENT);
+                    });
+                    actions.add(contBtn, contBtn, true);
+                    footer.addView(contBtn, MATCH_PARENT, WRAP_CONTENT);
                     footer.addView(u.gap(10));
                 } else if (nextChapter > 0 && nextChapter != chapter) {
                     List<String> otherBatch = Planner.nextLearnBatch(a.bank, a.records(), nextChapter, keyOnly, includeVariants);
                     if (!otherBatch.isEmpty()) {
-                        footer.addView(u.clearButton("学下一章 · 第 " + nextChapter + " 章", () -> {
+                        TextView contBtn = u.clearButton("学下一章 · 第 " + nextChapter + " 章", () -> {
                             chapter = nextChapter;
                             startBatch(otherBatch);
                             show(1, true, false);
-                        }), MATCH_PARENT, WRAP_CONTENT);
+                        });
+                        actions.add(contBtn, contBtn, true);
+                        footer.addView(contBtn, MATCH_PARENT, WRAP_CONTENT);
                         footer.addView(u.gap(10));
                     }
                 }
@@ -1280,6 +1545,7 @@ final class Learn {
                     t.order = order;
                 }
                 LinearLayout group = u.col();
+                optionGroup = group;
                 card.addView(group, MATCH_PARENT, WRAP_CONTENT);
                 for (int i = 0; i < order.length; i++) {
                     final int orig = order[i];
@@ -1301,7 +1567,9 @@ final class Learn {
                     }
                     u.pad(row, 12, 10, 12, 10);
                     String letter = String.valueOf((char) ('A' + i));
-                    TextView badge = u.text(letter, 14, (correct || wrong) ? ink : u.muted, true);
+                    int badgeText = (correct || wrong) && u.dark ? u.mix(ink, Color.WHITE, .36f)
+                            : (correct || wrong ? ink : u.muted);
+                    TextView badge = u.text(letter, 14, badgeText, true);
                     badge.setGravity(Gravity.CENTER);
                     if (u.glass) {
                         GradientDrawable chipBg = new GradientDrawable();
@@ -1321,10 +1589,12 @@ final class Learn {
                     TextView option = u.text(options.optString(orig), 17, ink, false);
                     u.pad(option, 10, 0, 6, 0);
                     row.addView(option, weight());
+                    if (!browse && t != null && orig == t.pick) pickedRow = row;
                     if (correct || wrong) {
                         View mark = u.icon(correct ? "check" : "close", ink, 19);
+                        mark.setContentDescription(correct ? "正确答案" : "你的错选");
                         row.addView(mark);
-                        if (correct) correctMark = mark;
+                        if (correct) { correctRow = row; correctMark = mark; }
                     }
                     group.addView(u.gap(i == 0 ? 18 : 10));
                     group.addView(row, MATCH_PARENT, WRAP_CONTENT);

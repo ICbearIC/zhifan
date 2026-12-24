@@ -28,11 +28,13 @@ final class DockRefraction {
         "}\n" +
         "half4 main(float2 xy) {\n" +
         "    float2 local = xy - float2(lens.x, rail.y);\n" +
-        "    float2 p = xy + bend(local, lens.yz, dp * (9.0 + 3.0 * lens.w),\n" +
+        "    float2 p = xy - bend(local, lens.yz, dp * (9.0 + 3.0 * lens.w),\n" +
         "                         dp * (6.1 + 2.1 * lens.w));\n" +
-        "    p += bend(p - rail.xy, rail.zw, dp * 6.6, dp * 3.25);\n" +
-        "    float2 limit = rail.xy * 2.0 - float2(0.5);\n" +
-        "    return backdrop.eval(clamp(p, float2(0.5), limit));\n" +
+        "    p -= bend(p - rail.xy, rail.zw, dp * 6.6, dp * 3.25);\n" +
+        "    float2 lo = rail.xy - rail.zw + float2(1.0);\n" +
+        "    float2 hi = rail.xy + rail.zw - float2(1.0);\n" +
+        "    half4 c = backdrop.eval(clamp(p, lo, hi));\n" +
+        "    return half4(clamp(c.rgb, half3(0.0), half3(1.0)), clamp(c.a, half(0.0), half(1.0)));\n" +
         "}\n";
 
     private final RuntimeShader shader = new RuntimeShader(PROGRAM);
@@ -60,7 +62,7 @@ final class DockRefraction {
             // RuntimeShader effects capture the uniforms at creation time.
             // Changes in the recorded backdrop alone reuse the entire chain.
             RenderEffect warp = RenderEffect.createRuntimeShaderEffect(shader, "backdrop");
-            effect = soften == null ? warp : RenderEffect.createChainEffect(warp, soften);
+            effect = soften == null ? warp : RenderEffect.createChainEffect(soften, warp);
             lastMargin = margin;
             width = w;
             height = h;

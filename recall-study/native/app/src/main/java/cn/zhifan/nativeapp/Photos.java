@@ -75,7 +75,9 @@ final class Photos {
     // Called on the worker. Avoid serializing all photos into a second large
     // JSON string. An imported bank's image values are already immutable strings.
     JSONObject exportBank() throws Exception {
-        JSONObject bank = a.bank;
+        return exportBank(a.bank);
+    }
+    JSONObject exportBank(JSONObject bank) throws Exception {
         JSONObject data = new JSONObject();
         for (Iterator<String> it = bank.keys(); it.hasNext();) {
             String k = it.next();

@@ -189,7 +189,7 @@ public final class Verify extends Instrumentation {
         check(a.courseId().equals("verify-photos")&&a.saved("t01")&&a.todayAnswers().getInt("t01")==2,"restore persisted");
         check(a.state.getJSONObject("completedDays").has(a.today()),"calendar restored");
         tap("我");tap("我的题库");tap(originalTitle);awaitWorker();
-        check(a.courseId().equals(builtin)&&a.lookup.size()==287,"switch back to built-in course");
+        check(a.courseId().equals(builtin)&&a.lookup.size()==348,"switch back to built-in course");
         check(Backup.export(a.state).toString().equals(progress),"original progress unchanged");
     }
     void checkSystemAppearance(String answer) throws Exception{
@@ -212,7 +212,7 @@ public final class Verify extends Instrumentation {
     void runTests()throws Exception{
         Context c=getTargetContext();
         check(c.getPackageName().endsWith(".tests"),"isolation");
-        BankIOChecks.check(c);PlannerChecks.check(c);BackupChecks.check(c);AiCancelChecks.check();NoticeChecks.check(c);
+        BankIOChecks.check(c);PlannerChecks.check(c);BackupChecks.check(c);AiCancelChecks.check();NoticeChecks.check(c);UpdateChecks.check(c);
         c.getSharedPreferences("app",0).edit().clear().putBoolean("confetti",false).commit();
         c.getSharedPreferences("course-energy-storage",0).edit().clear().commit();
         c.getSharedPreferences("course-verify-photos",0).edit().clear().commit();
@@ -223,20 +223,24 @@ public final class Verify extends Instrumentation {
         ui(()->a.replan(profile));
         check(Planner.stage(a.bank,a.profile(),a.today()).getInt("phase")==0,"relative first exam phase");
         check(a.feedback.choice()==AnswerFeedback.Style.OFF,"respect disabled legacy effect");
-        check(a.lookup.size()==287,"question count");
+        check(a.lookup.size()==348,"question count");
         check(a.hasPhotos(a.lookup.get("t01"),false),"source photo");
         check(!a.hasPhotos(a.lookup.get("t01"),true),"photo hidden");
         JSONObject export=new Photos(a).exportBank();
         check(export.getJSONObject("images").length()==74,"all pictures");
-        check(BankIO.parse(export.toString(),null).getJSONArray("cards").length()==226,"export/import");
+        check(BankIO.parse(export.toString(),null).getJSONArray("cards").length()==235,"export/import");
         snapshot("home");tap("名词解释");snapshot("fold");tap("名词解释");
         tap("我");snapshot("me");
-        for(String label:new String[]{"学习计划","考前安排","练习回顾","学习记录","明日预告","我的题库","考点卡库","我的收藏","外观","消息通知","练习偏好与备份"}){
+        for(String label:new String[]{"学习计划","考前安排","练习回顾","学习记录","明日预告","我的题库","考点卡库","我的收藏","外观","消息通知","练习偏好与备份","检查更新"}){
             if(find(root(),label)==null&&label.equals("考前安排"))continue;
             tap(label);
             if(label.equals("消息通知")){
                 check(find(root(),"开启消息通知")!=null,"notice master switch");
                 check(find(root(),"每日复习提醒")!=null,"notice daily row");
+            }
+            if(label.equals("检查更新")){
+                check(find(root(),"立即检查更新")!=null,"update check button");
+                check(find(root(),"保存更新源")!=null,"update save source button");
             }
             if(label.equals("练习偏好与备份")){
                 check(find(root(),"关闭").isSelected(),"off selected");
@@ -1737,7 +1741,7 @@ public final class Verify extends Instrumentation {
             if(unitOnly){
                 Context c=getTargetContext();
                 check(c.getPackageName().endsWith(".tests"),"isolation");
-                BankIOChecks.check(c);PlannerChecks.check(c);BackupChecks.check(c);AiCancelChecks.check();NoticeChecks.check(c);
+                BankIOChecks.check(c);PlannerChecks.check(c);BackupChecks.check(c);AiCancelChecks.check();NoticeChecks.check(c);UpdateChecks.check(c);
                 result.putString("stream","\nNative unit checks passed: "+count+"\n");
             }
             else if(lightOnly||lensOnly||buttonsOnly||auditOnly||rewardOnly||menuOnly||polishOnly||swipeOnly||showcaseOnly||glassOnly||dockOnly||thumbOnly)result.putString("stream","\n"+showcase());

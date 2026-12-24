@@ -254,7 +254,7 @@ public final class PlannerChecks {
             while ((len=in.read(buffer))!=-1) out.write(buffer,0,len);
             bank=new JSONObject(out.toString("UTF-8"));
         }
-        if ("energy-storage".equals(bank.optString("id")) && bank.getJSONArray("cards").length()==226) {
+        if ("energy-storage".equals(bank.optString("id")) && bank.getJSONArray("cards").length()==235 && bank.getJSONArray("quiz").length()==113) {
             JSONObject initial=new JSONObject();
             long day=at("2026-12-19");
             JSONObject emptyPlan=Planner.build(bank,initial,day,null);

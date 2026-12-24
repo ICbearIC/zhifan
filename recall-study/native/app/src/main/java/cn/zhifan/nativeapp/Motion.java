@@ -141,6 +141,8 @@ final class Motion {
         DockRefraction refraction;
         OpticalLayer(Ui u){
             margin=u.dp(20);
+            page.setClipToBounds(true);
+            strip.setClipToBounds(true);
             float softness=Math.max(1,u.density*2.50f);
             soft=RenderEffect.createBlurEffect(softness,softness,Shader.TileMode.CLAMP);
             strip.setRenderEffect(soft);
@@ -169,6 +171,7 @@ final class Motion {
                 strip.setPosition(-margin,-margin,w+margin,h+margin);
                 Canvas section=strip.beginRecording(w+2*margin,h+2*margin);
                 try{
+                    section.clipRect(0,0,w+2*margin,h+2*margin);
                     section.drawColor(color);section.translate(margin-v.getLeft(),margin-v.getTop());
                     section.drawRenderNode(page);
                 }finally{strip.endRecording();}
@@ -606,7 +609,7 @@ final class Motion {
         final int nx=84,ny=22;
         final float[] mesh=new float[2*(nx+1)*(ny+1)];
         final android.view.ViewTreeObserver.OnScrollChangedListener scrolled=this::scrolled;
-        void scrolled(){behind.invalidate();invalidate();}
+        void scrolled(){dirty=true;behind.invalidate();invalidate();}
         boolean dirty=true;
         void dirt(){dirty=true;invalidate();}
         @Override protected void onAttachedToWindow(){super.onAttachedToWindow();getViewTreeObserver().addOnScrollChangedListener(scrolled);}

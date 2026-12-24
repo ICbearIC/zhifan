@@ -27,6 +27,7 @@ final class FilesHub {
     private boolean appending;
     private int added;
     private String importNotice="";
+    private String exportTargetId;
     FilesHub(MainActivity a){this.a=a;images=new Photos(a);ai=new AiMaker(a);}
     List<String> photoIds(JSONObject q,boolean question){return images.ids(q,question);}
     void photos(JSONObject q,boolean question){images.show(q,question);}
@@ -71,30 +72,159 @@ final class FilesHub {
             });
         });
     }
+    static boolean isValidCourseId(String id){
+        return id!=null&&id.matches("[A-Za-z][a-zA-Z0-9_-]{0,127}");
+    }
+    static AtomicFile bankFile(Context ctx,String id){
+        if(!isValidCourseId(id))throw new IllegalArgumentException("课程 ID 无效");
+        return new AtomicFile(new File(ctx.getFilesDir(),"bank-"+id+".json"));
+    }
+    static String pickFallbackCourse(SharedPreferences appPrefs,String bundledId,String excludingId){
+        TreeMap<String,?> keys=new TreeMap<>(appPrefs.getAll());
+        for(String key:keys.keySet()){
+            if(!key.startsWith("course."))continue;
+            String cand=key.substring(7);
+            if(!cand.isEmpty()&&!cand.equals(excludingId)&&!cand.equals(bundledId))return cand;
+        }
+        return bundledId==null?"":bundledId;
+    }
+    static boolean deleteLocalBank(Context ctx,String id,String bundledId,boolean clearProgress){
+        if(!isValidCourseId(id)||id.equals(bundledId))return false;
+        bankFile(ctx,id).delete();
+        SharedPreferences appPrefs=ctx.getSharedPreferences("app",Context.MODE_PRIVATE);
+        appPrefs.edit().remove("course."+id).commit();
+        if(clearProgress){
+            ctx.getSharedPreferences("course-"+id,Context.MODE_PRIVATE).edit().clear().commit();
+            ctx.deleteSharedPreferences("course-"+id);
+        }
+        return true;
+    }
+    static boolean renameLocalBank(Context ctx,String id,String bundledId,String newTitle)throws Exception{
+        String trimmed=newTitle==null?"":newTitle.trim();
+        if(!isValidCourseId(id)||id.equals(bundledId)||trimmed.isEmpty())return false;
+        SharedPreferences appPrefs=ctx.getSharedPreferences("app",Context.MODE_PRIVATE);
+        if(!appPrefs.contains("course."+id))return false;
+        AtomicFile store=bankFile(ctx,id);
+        byte[] raw=read(store.openRead(),48);
+        String text=new String(raw,UTF_8);raw=null;
+        JSONObject data=new JSONObject(text);text=null;
+        data.put("title",trimmed);
+        FileOutputStream output=store.startWrite();
+        try{
+            BufferedWriter writer=new BufferedWriter(new OutputStreamWriter(output,UTF_8),65536);
+            writer.write(data.toString());
+            writer.flush();
+            store.finishWrite(output);
+        }catch(Exception e){
+            store.failWrite(output);
+            throw e;
+        }
+        appPrefs.edit().putString("course."+id,trimmed).commit();
+        return true;
+    }
     AtomicFile file(String id){
-        if(!id.matches("[A-Za-z][a-zA-Z0-9_-]{0,127}"))throw new IllegalArgumentException("课程 ID 无效");
-        return new AtomicFile(new File(a.getFilesDir(),"bank-"+id+".json"));
+        return bankFile(a,id);
     }
     JSONObject existing(String id)throws Exception{
-        if(!a.prefs.contains("course."+id))return null;
+        if(!isValidCourseId(id)||!a.prefs.contains("course."+id))return null;
         return new JSONObject(new String(read(file(id).openRead(),48),UTF_8));
+    }
+    static List<String> importExternalInbox(Context ctx,String bundledId){
+        File dir=ctx.getExternalFilesDir("inbox");
+        if(dir==null||!dir.isDirectory())return Collections.emptyList();
+        File[] files=dir.listFiles(f->f.isFile()&&f.getName().toLowerCase(Locale.ROOT).endsWith(".json"));
+        if(files==null||files.length==0){
+            File[] remain=dir.listFiles();
+            if(remain==null||remain.length==0)dir.delete();
+            return Collections.emptyList();
+        }
+        Arrays.sort(files,(x,y)->x.getName().compareTo(y.getName()));
+        SharedPreferences appPrefs=ctx.getSharedPreferences("app",Context.MODE_PRIVATE);
+        List<String> imported=new ArrayList<>();
+        for(File f:files){
+            try{
+                byte[] raw=read(new FileInputStream(f),48);
+                String text=new String(raw,UTF_8);raw=null;
+                JSONObject data=BankIO.parse(text,null);text=null;
+                data.remove("photoSet");
+                String id=data.optString("id");
+                if(!isValidCourseId(id)||id.equals(bundledId))continue;
+                String title=data.optString("title");
+                AtomicFile store=bankFile(ctx,id);
+                FileOutputStream output=store.startWrite();
+                try{
+                    BufferedWriter writer=new BufferedWriter(new OutputStreamWriter(output,UTF_8),65536);
+                    writer.write(data.toString());
+                    writer.flush();
+                    store.finishWrite(output);
+                }catch(Exception e){
+                    store.failWrite(output);
+                    throw e;
+                }
+                data=null;
+                appPrefs.edit().putString("course."+id,title).commit();
+                f.delete();
+                imported.add(id);
+            }catch(Exception|OutOfMemoryError ignored){}
+        }
+        File[] remain=dir.listFiles();
+        if(remain==null||remain.length==0)dir.delete();
+        return imported;
     }
     void load(String id){
         load(id,false);
     }
     void load(String id,boolean silent){
+        final String[] fallbackNotice={null};
+        final boolean[] inboxUpdated={false};
         work(silent?null:GlassSheet.busy(a),()->{
             JSONObject builtin=null;
             if(bundledId==null||id.equals(bundledId)||id.isEmpty()){
                 builtin=new JSONObject(asset("course.json"));bundledId=builtin.getString("id");bundledTitle=builtin.getString("title");
             }
-            if(id.isEmpty()||id.equals(bundledId))return builtin;
-            JSONObject data=existing(id);if(data==null)throw new IOException("这份题库没有保存在本机。");return data;
-        },b->{a.prefs.edit().putString("selected",b.optString("id")).apply();a.activate(b,false);});
+            String targetId=id;
+            List<String> inboxImported=importExternalInbox(a,bundledId);
+            if(!inboxImported.isEmpty()){
+                inboxUpdated[0]=true;
+                if(targetId.isEmpty()||targetId.equals(bundledId)){
+                    targetId=inboxImported.contains("energy-storage")?"energy-storage":inboxImported.get(0);
+                }
+                fallbackNotice[0]="已自动导入 "+inboxImported.size()+" 套题库";
+            }
+            if(targetId.isEmpty()||targetId.equals(bundledId))return builtin;
+            JSONObject data=null;
+            try{data=existing(targetId);}catch(Exception ignored){}
+            if(data!=null)return data;
+            if(a.bank==null){
+                TreeMap<String,?> keys=new TreeMap<>(a.prefs.getAll());
+                for(String key:keys.keySet()){
+                    if(!key.startsWith("course."))continue;
+                    String cand=key.substring(7);
+                    if(cand.equals(targetId)||cand.equals(bundledId))continue;
+                    try{
+                        JSONObject alt=existing(cand);
+                        if(alt!=null){
+                            fallbackNotice[0]="energy-storage".equals(targetId)?"储能题库已移出内置，可在「我的题库」导入使用":"原选题库已不存在，已自动切换";
+                            return alt;
+                        }
+                    }catch(Exception ignored){}
+                }
+                if(builtin==null){
+                    builtin=new JSONObject(asset("course.json"));bundledId=builtin.getString("id");bundledTitle=builtin.getString("title");
+                }
+                fallbackNotice[0]="energy-storage".equals(targetId)?"储能题库已移出内置，可在「我的题库」导入使用":"原选题库已不存在，已自动切换";
+                return builtin;
+            }
+            throw new IOException("这份题库没有保存在本机。");
+        },b->{
+            a.prefs.edit().putString("selected",b.optString("id")).apply();
+            a.activate(b,inboxUpdated[0]);
+            if(fallbackNotice[0]!=null)a.toast(fallbackNotice[0]);
+        });
     }
     void install(JSONObject data){
         String id=data.optString("id");
-        if(id.equals(bundledId)){a.toast("请使用独立的课程 ID，内置题库保持原样");return;}
+        if(id.equals(bundledId)){a.toast("请使用独立的课程 ID，内置示例保持原样");return;}
         work(()->{
             byte[] bytes=data.toString().getBytes(UTF_8);
             if(bytes.length>48*MB)throw new IOException("合并后超过 48 MiB，请压缩图片或拆分课程");
@@ -171,10 +301,15 @@ final class FilesHub {
     }
     View banks(){
         Ui u=a.u;LinearLayout l=a.page("我的题库"),s=u.card();
-        LinearLayout list=u.col();s.addView(list);courseRow(list,bundledId,bundledTitle,true);
+        LinearLayout list=u.col();s.addView(list);
         TreeMap<String,?> keys=new TreeMap<>(a.prefs.getAll());
         for(String key:keys.keySet())if(key.startsWith("course."))courseRow(list,key.substring(7),a.prefs.getString(key,""),false);
-        l.addView(s);l.addView(u.gap(17));s=u.card();
+        courseRow(list,bundledId,bundledTitle,true);
+        l.addView(s);
+        TextView tip=u.text("长按题库可重命名、导出或删除",12,u.muted,false);
+        u.pad(tip,6,8,6,0);
+        l.addView(tip);
+        l.addView(u.gap(14));s=u.card();
         s.addView(u.text("用 AI 整理题库",19,u.ink,true));s.addView(u.gap(9));
         s.addView(u.text("可直接接入通用 API（豆包方舟、DeepSeek、OpenAI 等）一键制题，也可复制提示词发给豆包后粘贴结果。",15,u.muted,false));s.addView(u.gap(17));
         s.addView(u.clearButton("AI 直接制题（API）",()->a.open(ai::makerPage)));s.addView(u.gap(10));
@@ -187,13 +322,15 @@ final class FilesHub {
             if(value==null||value.length()==0){a.toast("请先复制 AI 返回的完整题库");return;}
             parse(value::toString);
         }));row.addView(u.space(10));u.weight(row,u.button("导入文件",false,()->pick(IMPORT)));s.addView(row);
-        l.addView(s);l.addView(u.gap(17));l.addView(u.button("导出当前题库（含图）",false,()->pick(EXPORT)));l.addView(u.gap(8));
+        l.addView(s);l.addView(u.gap(17));l.addView(u.button("导出当前题库（含图）",false,()->{exportTargetId=null;pick(EXPORT);}));l.addView(u.gap(8));
         l.addView(u.button("下载标准 JSON 模板",false,()->pick(TEMPLATE)));return a.pageScroll(l);
     }
     void courseRow(LinearLayout list,String id,String title,boolean builtin){
-        Ui u=a.u;if(list.getChildCount()>0)u.rule(list,0);LinearLayout r=u.row();u.pad(r,8,12,8,12);
+        Ui u=a.u;if(list.getChildCount()>0)u.rule(list,0);
+        LinearLayout r=u.row();r.setGravity(Gravity.CENTER_VERTICAL);
+        u.pad(r,8,12,8,12);
         boolean active=id.equals(a.courseId());LinearLayout t=u.col();
-        t.addView(u.text(title,17,u.ink,true));t.addView(u.gap(5));t.addView(u.text(builtin?"内置题库":"本机题库",13,u.muted,false));
+        t.addView(u.text(title,17,u.ink,true));t.addView(u.gap(5));t.addView(u.text(builtin?"内置示例":"本机题库",13,u.muted,false));
         u.weight(r,t);
         if(active){
             TextView badge=u.text("使用中",12,u.blue,true);
@@ -203,10 +340,100 @@ final class FilesHub {
             r.addView(u.space(8));
         }
         r.addView(u.icon(active?"check":"right",active?u.blue:u.muted,18));
-        if(!active)Liquid.installGhost(u,r,16,0,2,()->load(id));
+        Liquid.installGhost(u,r,16,0,2,()->{if(!active)load(id);});
+        r.setLongClickable(true);
+        r.setOnLongClickListener(v->{
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            showCourseMenu(id,title,builtin);
+            return true;
+        });
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin=-u.dp(8);lp.rightMargin=-u.dp(8);
         list.addView(r,lp);
+    }
+    void showCourseMenu(String id,String title,boolean builtin){
+        boolean active=id.equals(a.courseId());
+        List<String> labels=new ArrayList<>();
+        List<Runnable> actions=new ArrayList<>();
+        if(!active){labels.add("切换至此题库");actions.add(()->load(id));}
+        if(!builtin){labels.add("重命名");actions.add(()->promptRename(id,title));}
+        labels.add("导出题库（含图）");actions.add(()->{exportTargetId=id;pick(EXPORT);});
+        if(!builtin){labels.add("删除题库");actions.add(()->confirmDelete(id,title));}
+        new GlassSheet(a).setTitle(title)
+                .setItems(labels.toArray(new String[0]),(d,w)->actions.get(w).run())
+                .show();
+    }
+    void promptRename(String id,String currentTitle){
+        if(!isValidCourseId(id)||id.equals(bundledId))return;
+        Ui u=a.u;
+        LinearLayout box=u.col();u.pad(box,4,6,4,6);
+        EditText input=new EditText(a);
+        input.setText(currentTitle);
+        input.setSelection(currentTitle.length());
+        input.setSingleLine(true);
+        input.setTextSize(16);
+        input.setTextColor(u.ink);
+        input.setHint("输入新的题库名称");
+        input.setHintTextColor(u.muted);
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
+        input.setBackground(u.well(14));
+        u.pad(input,14,12,14,12);
+        box.addView(input,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+        new GlassSheet(a).setTitle("重命名题库").setView(box)
+                .setNegativeButton("取消",null)
+                .setPositiveButton("保存",(d,w)->{
+                    String next=input.getText().toString().trim();
+                    if(next.isEmpty()){a.toast("名称不能为空");return;}
+                    if(next.equals(currentTitle))return;
+                    renameCourse(id,next);
+                })
+                .show();
+    }
+    void renameCourse(String id,String newTitle){
+        work(()->renameLocalBank(a,id,bundledId,newTitle),ok->{
+            if(!ok){a.toast("重命名未完成");return;}
+            if(id.equals(a.courseId())&&a.bank!=null){
+                set(a.bank,"title",newTitle);
+                a.invalidateTabs();
+            }
+            a.refreshTopPage();
+            a.toast("已重命名为「"+newTitle+"」");
+        });
+    }
+    void confirmDelete(String id,String title){
+        if(id==null||id.isEmpty()||id.equals(bundledId))return;
+        Ui u=a.u;
+        boolean active=id.equals(a.courseId());
+        LinearLayout box=u.col();u.pad(box,4,4,4,8);
+        String msg="确定删除「"+title+"」吗？删除后需重新导入题库文件才能使用。"
+                +(active?"\n当前正在使用该题库，删除后将自动切换至其他可用题库。":"");
+        box.addView(u.text(msg,15,u.muted,false));
+        box.addView(u.gap(14));
+        CheckBox clearBox=new CheckBox(a);
+        clearBox.setText("同时清除本机学习记录、收藏与计划");
+        clearBox.setTextSize(14);
+        clearBox.setTextColor(u.ink);
+        clearBox.setChecked(true);
+        clearBox.setButtonTintList(android.content.res.ColorStateList.valueOf(u.blue));
+        box.addView(clearBox);
+        new GlassSheet(a).setTitle("删除题库").setView(box)
+                .setNegativeButton("取消",null)
+                .setPositiveButton("确认删除",(d,w)->deleteCourse(id,title,clearBox.isChecked()))
+                .show();
+    }
+    void deleteCourse(String id,String title,boolean clearProgress){
+        if(!isValidCourseId(id)||id.equals(bundledId)){a.toast("内置示例不可删除");return;}
+        final boolean wasActive=id.equals(a.courseId());
+        work(()->deleteLocalBank(a,id,bundledId,clearProgress),ok->{
+            if(!ok)return;
+            a.toast("已删除「"+title+"」");
+            if(wasActive){
+                String next=pickFallbackCourse(a.prefs,bundledId,id);
+                load(next);
+            }else{
+                a.refreshTopPage();
+            }
+        });
     }
     View backups(){
         Ui u=a.u;LinearLayout l=a.page("练习偏好与备份"),card=u.card();
@@ -220,7 +447,7 @@ final class FilesHub {
         card.addView(u.text(a.bank.optString("title")+"  ·  已练 "+a.records().length()+" 题",15,u.blue,false));card.addView(u.gap(11));
         card.addView(u.text("记录保存在本机，包含进度、计划、收藏和回顾日历。旧版用户可先在原应用导出记录，再在这里导入。同一门课只需迁移一次。",15,u.muted,false));card.addView(u.gap(18));
         LinearLayout row=u.row();u.weight(row,u.clearButton("导出记录",()->pick(PROGRESS)));row.addView(u.space(10));u.weight(row,u.button("导入记录",false,()->pick(RECORDS)));
-        card.addView(row);l.addView(card);l.addView(u.gap(18));l.addView(u.text("知返·原生   2.1.6   ·   离线使用",14,u.muted,false));return a.pageScroll(l);
+        card.addView(row);l.addView(card);l.addView(u.gap(18));l.addView(u.text("知返·原生   "+Updater.currentVersionName(a)+"   ·   离线使用",14,u.muted,false));return a.pageScroll(l);
     }
     private View feedbackOptions(){
         return new SegmentedGlass(a.u,AnswerFeedback.Style.values());
@@ -474,7 +701,8 @@ final class FilesHub {
         boolean create=code>=EXPORT;
         Intent i=new Intent(create?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);
         i.setType(create?"application/json":code==BIND?"image/*":"*/*");i.addCategory(Intent.CATEGORY_OPENABLE);
-        if(create)i.putExtra(Intent.EXTRA_TITLE,code==TEMPLATE?"题库模板.json":(code==EXPORT?"知返-题库-":"知返-记录-")+a.courseId()+"-"+a.today()+".json");
+        String cid=(code==EXPORT&&exportTargetId!=null)?exportTargetId:a.courseId();
+        if(create)i.putExtra(Intent.EXTRA_TITLE,code==TEMPLATE?"题库模板.json":(code==EXPORT?"知返-题库-":"知返-记录-")+cid+"-"+a.today()+".json");
         if(code==BIND)i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
         try{a.startActivityForResult(i,code);}catch(ActivityNotFoundException e){a.toast("未找到系统文件选择器");}
     }
@@ -490,8 +718,8 @@ final class FilesHub {
     }
     void result(int code,int result,Intent data){
         if(code==AI_TEXT||code==AI_IMAGES||code==AI_PDF||code==AI_EXPORT_PDF){ai.onActivityResult(code,result,data);return;}
-        if(result!=Activity.RESULT_OK||data==null){if(code==BIND)showImport();return;}
-        if(a.state==null){a.toast("请重新选择文件");return;}
+        if(result!=Activity.RESULT_OK||data==null){if(code==BIND)showImport();if(code==EXPORT)exportTargetId=null;return;}
+        if(a.state==null){if(code==EXPORT)exportTargetId=null;a.toast("请重新选择文件");return;}
         Uri uri=data.getData();
         if(code==BIND){
             if(preview==null){a.toast("请重新导入题库再匹配图片");return;}
@@ -518,8 +746,19 @@ final class FilesHub {
                 .setMessage("这会替换本课程的进度、学习计划和收藏。其他课程不受影响。")
                 .setNegativeButton("取消",null).setPositiveButton("确认导入",(d,w)->a.restore(b)).show());
         }else if(uri!=null&&(code==EXPORT||code==TEMPLATE||code==PROGRESS)){
+            final String target=code==EXPORT?exportTargetId:null;
+            if(code==EXPORT)exportTargetId=null;
             work(()->{
-                String s=code==TEMPLATE?asset("template.json"):code==PROGRESS?Backup.export(a.state).toString():images.exportBank().toString();
+                String s;
+                if(code==TEMPLATE)s=asset("template.json");
+                else if(code==PROGRESS)s=Backup.export(a.state).toString();
+                else if(target==null||target.equals(a.courseId()))s=images.exportBank().toString();
+                else if(target.equals(bundledId))s=images.exportBank(new JSONObject(asset("course.json"))).toString();
+                else{
+                    JSONObject tb=existing(target);
+                    if(tb==null)throw new IOException("这份题库没有保存在本机。");
+                    s=images.exportBank(tb).toString();
+                }
                 if(!"content".equals(uri.getScheme()))throw new IOException("请使用系统文件选择器");
                 try(OutputStream out=a.getContentResolver().openOutputStream(uri,"wt")){
                     if(out==null)throw new IOException("文件无法写入");out.write(s.getBytes(UTF_8));

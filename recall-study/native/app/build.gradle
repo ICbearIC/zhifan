@@ -2,10 +2,15 @@ apply plugin: 'com.android.application'
 
 def shared = rootProject.file('../content')
 def generated = layout.buildDirectory.dir('generated/zhifanAssets')
-def hasCustomCourse = new File(shared, 'course.json').exists()
+def customCourseProp = project.findProperty('courseFile')?.toString()?.trim()
+def customCourse = customCourseProp ? file(customCourseProp) : null
 def prepareBank = tasks.register('prepareBank', Sync) {
-    if (hasCustomCourse) {
-        from(shared) { include 'course.json', 'photos/slide_*.jpg' }
+    if (customCourse != null && customCourse.exists()) {
+        from(customCourse.parentFile) { include customCourse.name; rename { 'course.json' } }
+        def photoDir = new File(customCourse.parentFile, 'photos')
+        if (photoDir.isDirectory()) {
+            from(customCourse.parentFile) { include 'photos/slide_*.jpg' }
+        }
     } else {
         from(shared) { include 'example.json'; rename { 'course.json' } }
     }
@@ -21,8 +26,8 @@ android {
         applicationId 'cn.zhifan.nativeapp'
         minSdk 26
         targetSdk 34
-        versionCode 35
-        versionName '2.2.0'
+        versionCode 38
+        versionName '2.2.3'
     }
     buildTypes {
         debug { applicationIdSuffix '.debug' }

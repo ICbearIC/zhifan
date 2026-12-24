@@ -1,10 +1,12 @@
-# 知返 · 原生 Android 2.2.0
+# 知返 · 原生 Android 2.2.3
 
-应用包名 `cn.zhifan.nativeapp`，最低 Android 8.0。界面使用 Java、Android View 和 Canvas。核心复习完全离线，Android 系统文件选择器负责读写；`INTERNET` 权限仅在你主动使用「AI 直接制题（API）」调用所配置的 HTTPS 接口时使用，API Key 仅保存在本机应用私有存储且不会随备份导出。
+应用包名 `cn.zhifan.nativeapp`，最低 Android 8.0。界面使用 Java、Android View 和 Canvas。核心复习完全离线，Android 系统文件选择器负责读写；`INTERNET` 权限仅在你主动使用「AI 直接制题（API）」调用所配置的 HTTPS 接口或手动「检查更新」时使用，API Key 仅保存在本机应用私有存储且不会随备份导出。
 
 ## 开始复习
 
-版本 `2.2.0`（`versionCode 35`）与 `2.1.6` 同签名，可直接覆盖升级。完整版本变化见 [CHANGELOG.md](../../CHANGELOG.md#220)；公开仓库不托管大型 `.apk` 与本地演示录屏，按下方「构建」即可使用自带示例题库 `example.json` 或个人课程 JSON 自行打包。
+版本 `2.2.3`（`versionCode 38`）与 `2.2.0–2.2.2` 同签名，可直接覆盖升级。完整版本变化见 [CHANGELOG.md](../../CHANGELOG.md#223)；公开仓库不托管大型 `.apk` 与本地演示录屏，按下方「构建」即可使用自带示例题库 `example.json` 或个人课程 JSON 自行打包。
+
+- `2.2.1–2.2.3` 核心升级：默认打包回退至 `example.json`（零内置原图，安装包瘦身至 `369 KB`），新增本地题库删除、长按题库操作菜单（切换 / 重命名 / 含图导出 / 删除）、一次性 `inbox/` 自动导入与手动「检查更新」；学习模式全面复用 `Practice` 动效反馈链与原生 `GlassSheet.preference` 开关并修复 `AnswerFeedback` 时序与 `TabHost` 漏判；`DockRefraction` 改为先模糊后折射、向内偏移并严格钳制采样与输出，消除 Mali Vulkan 设备滑动底栏偶现红色闪斑；开源协议切换为 MIT-NC。
 
 - 新增「按章学习（先看后测）+ 到期复习」双模式（`Learn` / `Planner` / `Pages`）：未学新题不再混入每日复习，首页采用动态上下双卡；章节支持 `仅学重点`、`浏览包含派生变式`、考前速览与断点续学，批内「本来就会」防误触可撤销，小测过关后才写入 FSRS（屏蔽初学秒答跳级）。
 - 落地 4 项学习记忆提效（本批考点地图、跨批滚雪球回马枪、小测答错自动再编码与同考点对照展开、睡前巩固优先今日新学并提供「今日新学全刷」），升级通用制题提示词支持派生分支变式（`"来源":"变式"`）及 `BankIO.extractPage()` 自动提取出处页码。

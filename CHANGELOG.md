@@ -1,6 +1,6 @@
 # 知返 · 版本改动历史（CHANGELOG）
 
-本文件基于工作区内实际留存的 **23 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.2.0`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
+本文件基于工作区内实际留存的 **26 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.2.3`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
 
 > **归档说明**
 > 1. **`1.2.0` → `1.6.3` 无中间归档**：`1.2.0`（`versionCode 5`）至 `1.6.3`（`versionCode 14`）之间未留存中间版本包，`1.6.3` 条目汇总了相对 `1.2.0` 的累积变更。
@@ -13,6 +13,9 @@
 
 | 版本 | versionCode | 时间（本地文件） | 形态与包名 | 核心主题 | 归档产物 |
 | :--- | :---: | :--- | :--- | :--- | :--- |
+| [2.2.3](#223) | 38 | 2026-12-24 19:14 | 原生 Android (`cn.zhifan.nativeapp`) | 学习模式全套交互反馈与原生开关统一、宿主底栏/收藏键适配与 MIT-NC 许可切换 | [APK](知返-原生版-2.2.3.apk)（无 ZIP） |
+| [2.2.2](#222) | 37 | 2026-12-24 18:49 | 原生 Android (`cn.zhifan.nativeapp`) | 学习填空点击光幕动画补齐、题库长按菜单清爽化与底栏滑动偶现红色修复 | [APK](知返-原生版-2.2.2.apk)（无 ZIP） |
+| [2.2.1](#221) | 36 | 2026-12-24 17:11 | 原生 Android (`cn.zhifan.nativeapp`) | 移出储能内置瘦身至 361 KB、新增删除本地题库、应用内手动检查更新与一次性 `inbox/` 自动导入 | [APK](知返-原生版-2.2.1.apk)（无 ZIP） |
 | [2.2.0](#220) | 35 | 2026-12-24 15:25 | 原生 Android (`cn.zhifan.nativeapp`) | 按章学习（先看后测）与复习双模式、4 项记忆提效、派生分支变式联动与制题/页码升级 | [APK](知返-原生版-2.2.0.apk)（无 ZIP） |
 | [2.1.6](#216) | 34 | 2026-12-23 17:21 | 原生 Android (`cn.zhifan.nativeapp`) | 离线定时消息通知、全应用统一液态按压与动态呼吸光效、3D 玻璃柱/去雾语义玻璃与双层翡翠完成徽章 | [APK](知返-原生版-2.1.6.apk)（无 ZIP） |
 | [2.1.5](#215) | 33 | 2026-12-22 18:05 | 原生 Android (`cn.zhifan.nativeapp`) | 冷启动液态玻璃流光开屏动画、统一色板与分层进主页过渡 | [APK](知返-原生版-2.1.5.apk)（无 ZIP） |
@@ -40,6 +43,37 @@
 ---
 
 ## 原生 Android 版（`cn.zhifan.nativeapp`）
+
+## [2.2.3]
+
+- [知返-原生版-2.2.3.apk](知返-原生版-2.2.3.apk)（`versionCode 38`，2026-12-24 19:14，377,788 字节，0 张内置原图）。通过 APK v2、v3 签名验证，与 `2.2.0–2.2.2` 使用同一证书（`7764fdb43a33b5778df3fa9520263c54223daea9eed557d9bb08b27719ef70ca`），可直接覆盖升级。
+- **SHA-256** `F360F8BE38A262325A84E818108DB89BFBBA943DA547932E7095B3005EDBBA63`
+- **学习模式反馈链全面对齐 `Practice`**（`Practice.java`、`Learn.java`、`MainActivity.java`）：
+  - 将 `animateCorrectOption`、`animateWrongOption`、`cascadeIn`、`GhostOverlay`、`morphCardHeight`、`moveTerm`、`arrive` 提升为包内 `static` 共享，消除两套独立实现漂移。
+  - 修复非选择题自评「记住了」先调 `a.feedback.play(null)` 再调 `move(1)` 被 `show(1)` 的 `feedback.stop()` 当场掐灭的时序 Bug，严格对齐为 `show()` / `move()` 之后再播放触感、辉光/礼花与 `pulseDockEmerald()`。
+  - 补齐选择/判断题作答反馈（`OptionRipple` 流光、正确行膨胀、对勾弹入、错选抖动、`verdictLabel` 浮入、`detailSection` 级联进场、`morphCardHeight`、深色圆标文字对比度及无障碍播报）；补齐 `flipQuiz` 与 `flipBrowse` 全套翻卡动效（`FrameLight`、`GhostOverlay` 残影溶解、`RatingBar.revealLabels()` 与 `260 ms` 防误触保护期）；补齐非回看态名词解释居中卡 `buildQuizTerm` 与 `moveTerm` 位移缩放、非滑动切题 `arrive`、跳过提示、已评分隐藏「跳过」以及 `GlassPress.Actions` 冲量接力。
+  - 移除 `Learn.java` 中自绘无动画开关，统一复用 `GlassSheet.preference`（原生 `android.widget.Switch`）并改为原地局部刷新（保留滑块过渡、滚动位置与顶部胶囊状态，切换时叠加 `FrameLight` 蓝光）。
+  - 修复 `MainActivity` 中 `tabRoot`、`TabHost.onMeasure` 与 `warmTabs` 漏判 `learning` / `parkedLearn` 的底栏宽度与横屏避让问题。
+- **开源协议变更**：仓库根目录 [LICENSE](LICENSE) 切换为 **MIT Non-Commercial License (MIT-NC)**（仅限非商业用途；第三方 MIT 致谢保留在 `recall-study/native/THIRD_PARTY_NOTICES.txt`）。
+- **验证**：`:app:assembleDebug`、`build.ps1` 正式包、`build.ps1 -TestBuild` 均通过；`cn.zhifan.nativeapp.tests` 通过 `-e unitOnly true` 全部设备端单测；MuMu「测试用」完成按章学习开关原地切换与小测全反馈录屏验收（零崩溃），并已覆盖安装至真机 `V2509A`（`versionCode 38`）。
+
+## [2.2.2]
+
+- [知返-原生版-2.2.2.apk](知返-原生版-2.2.2.apk)（`versionCode 37`，2026-12-24 18:49，373,693 字节，0 张内置原图）。通过 APK v2、v3 签名验证，与 `2.2.0–2.2.1` 使用同一证书（`7764fdb43a33b5778df3fa9520263c54223daea9eed557d9bb08b27719ef70ca`），可直接覆盖升级。
+- **SHA-256** `18CB9B80F900C0A30330EED0374EE674A12254B7B71FB42B49F53061BF9FEAB1`
+- **学习填空点击光幕动画补齐**（`Learn.java`）：在 `Learn.Session.Face` 记录 `facePhase`、`clozeView` 与 `clozeCardId`，于同卡片 `show(0, ...)` 重绘时调用 `ClozeText.transitionFrom(old)`，恢复蓝光幕揭示（`ClozeFlame`）与冰青色溶解遮罩（`drawCoverGhosts`）。
+- **题库列表清爽化与长按操作菜单**（`FilesHub.java`、`Photos.java`、`MainActivity.java`、`BankIOChecks.java`）：移除行末红色删除图标，恢复全宽清爽排版并在底部补充提示；长按题库弹出 `GlassSheet` 菜单（切换至此题库 / 重命名 / 导出题库（含图） / 删除题库），新增流式 `renameLocalBank` 与 `exportTargetId` 直接导出未激活题库，同步补齐重命名单测。
+- **底栏上下滑动偶现红色闪斑修复**（`DockRefraction.java`、`Motion.java`）：针对 Android 16 / `mt6993` + ARM `Mali` Vulkan HWUI 环境，将折射链反转回「先模糊后折射」`createChainEffect(soften, warp)`，改为向内折射并将采样点严格钳制在底栏内界、输出 `half4` 钳制至 `[0.0, 1.0]`；`OpticalLayer` 的 `page` 与 `strip` 开启 `setClipToBounds(true)` 且 `frost()` 补 `section.clipRect(...)`；`Dock.scrolled()` 补置 `dirty = true`。
+- **验证**：`:app:assembleDebug`、`build.ps1` 正式包、`build.ps1 -TestBuild` 均通过；设备端 `-e unitOnly true` 单测全绿（含重命名校验）；MuMu「测试用」完成题库清爽列表/长按菜单/重命名截图与学习填空动画录屏验收，并已覆盖安装至真机 `V2509A`。
+
+## [2.2.1]
+
+- [知返-原生版-2.2.1.apk](知返-原生版-2.2.1.apk)（`versionCode 36`，2026-12-24 17:11，369,596 字节，0 张内置原图）。通过 APK v2、v3 签名验证，与 `2.2.0` 使用同一证书（`7764fdb43a33b5778df3fa9520263c54223daea9eed557d9bb08b27719ef70ca`），可直接覆盖升级。
+- **SHA-256** `25113F1793FDF905564A1432B39579CB1356AB2EF9843C2E813EC206F0FED3AF`
+- **移出储能默认内置并大幅瘦身**（`build.gradle`、`build.ps1`）：默认打包回退至 `content/example.json`（`id: "example-deck"`，零内置 `slide_*.jpg`），安装包由 `9.85 MB` 瘦身至 `369 KB`（约 -96%）。
+- **本地题库删除与一次性 `inbox/` 自动导入**（`FilesHub.java`、`Notifier.java`、`BankIOChecks.java`）：支持删除应用沙盒内本地题库副本（可选同时清除学习记录，不影响外部原文件），升级缺库时自动平滑回退；启动时自动扫描私有目录 `files/inbox/*.json` 校验并 64 KB 流式导入后清理临时文件。
+- **应用内手动检查更新**（`Updater.java`、`Pages.java`、`Ui.java`、`UpdateChecks.java`、`version.json`）：仅在用户主动点击「我 → 检查更新」时请求 HTTPS（jsDelivr / Fastly CDN 静态 `version.json`，兜底 GitHub Releases API，支持自定义 HTTPS 更新源），版本对比、URL 安全校验与缓存展示齐全，并同步完善单测。
+- **验证**：`build.ps1` 正式包、`:app:assembleDebug`、`build.ps1 -TestBuild` 均通过；设备端 `-e unitOnly true` 全部 6 套单测通过；MuMu「测试用」实测双大题库（14.19 MB + 31.72 MB）`inbox/` 自动导入成功，并已覆盖安装至真机 `V2509A`。
 
 ## [2.2.0]
 

@@ -255,6 +255,14 @@ final class Ui {
                 case "dot":p.setStyle(Paint.Style.FILL);g.drawCircle(12,12,4.8f,p);p.setStyle(Paint.Style.STROKE);break;
                 case "ring":g.drawCircle(12,12,6.2f,p);break;
                 case "chevronDown":lines(g,6.5f,9.5f,12,15,17.5f,9.5f);break;
+                case "update":g.drawCircle(12,12,9,p);lines(g,12,16.5f,12,7.5f);lines(g,8.5f,11,12,7.5f,15.5f,11);break;
+                case "trash":
+                    lines(g,4.5f,6.5f,19.5f,6.5f);
+                    lines(g,9,6.5f,9,4.2f,15,4.2f,15,6.5f);
+                    lines(g,6.5f,6.5f,7.5f,19.5f,16.5f,19.5f,17.5f,6.5f);
+                    lines(g,10,10.2f,10,16.2f);
+                    lines(g,14,10.2f,14,16.2f);
+                    break;
                 default:g.drawCircle(12,12,8,p);g.drawCircle(12,12,3,p);
             }
         }

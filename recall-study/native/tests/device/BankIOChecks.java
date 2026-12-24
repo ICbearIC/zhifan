@@ -43,6 +43,7 @@ public final class BankIOChecks {
         check(sample.has("cards") && sample.has("quiz"), "题库模板");
         JSONObject course = BankIO.parse(asset(c,"course.json"), null);
         check(course.getJSONArray("cards").length() + course.getJSONArray("quiz").length() > 0, "内置题库");
+        check("example-deck".equals(course.optString("id")), "内置默认为示例课程（储能已移出内置）");
         String prompt = asset(c, "prompt.txt");
         String demoText = prompt.substring(prompt.indexOf("{\n  \"课程\"") >= 0 ?
             prompt.indexOf("{\n  \"课程\"") : prompt.indexOf("{\r\n  \"课程\""));
@@ -129,6 +130,71 @@ public final class BankIOChecks {
         reject(bank.toString().replace("\"answer\":1","\"answer\":5"), null, "答案超出范围");
         old.remove("images");
         reject(old.toString(), null, "题图 ID 缺失");
+
+        // Local bank deletion & fallback checks (isolated temporary IDs)
+        String tmpA = "del-test-es", tmpB = "del-test-other";
+        android.content.SharedPreferences appPrefs = c.getSharedPreferences("app", android.content.Context.MODE_PRIVATE);
+        try {
+            check(!FilesHub.deleteLocalBank(c, "example-deck", "example-deck", true), "内置示例不可删除");
+            check(!FilesHub.deleteLocalBank(c, "../bad", "example-deck", true), "拒绝非法课程 ID 删除");
+            appPrefs.edit().putString("course." + tmpA, "测试A").putString("course." + tmpB, "测试B").commit();
+            try (java.io.FileOutputStream outA = FilesHub.bankFile(c, tmpA).startWrite()) {
+                outA.write("{}".getBytes("UTF-8"));
+                FilesHub.bankFile(c, tmpA).finishWrite(outA);
+            }
+            try (java.io.FileOutputStream outB = FilesHub.bankFile(c, tmpB).startWrite()) {
+                outB.write("{}".getBytes("UTF-8"));
+                FilesHub.bankFile(c, tmpB).finishWrite(outB);
+            }
+            c.getSharedPreferences("course-" + tmpA, android.content.Context.MODE_PRIVATE).edit().putString("state", "{\"k\":1}").commit();
+            c.getSharedPreferences("course-" + tmpB, android.content.Context.MODE_PRIVATE).edit().putString("state", "{\"k\":2}").commit();
+
+            check(tmpB.equals(FilesHub.pickFallbackCourse(appPrefs, "example-deck", tmpA)), "删除时优先回退至其他本机题库");
+            check(!FilesHub.renameLocalBank(c, "example-deck", "example-deck", "改名"), "内置示例不可重命名");
+            check(!FilesHub.renameLocalBank(c, tmpA, "example-deck", "   "), "拒绝空名称重命名");
+            check(FilesHub.renameLocalBank(c, tmpA, "example-deck", "测试A-重命名"), "本机题库重命名成功");
+            check("测试A-重命名".equals(appPrefs.getString("course." + tmpA, "")), "题库索引名称已更新");
+            check("测试A-重命名".equals(new JSONObject(new String(FilesHub.read(FilesHub.bankFile(c, tmpA).openRead(), 4), "UTF-8")).optString("title")), "题库文件 title 已更新");
+            check(FilesHub.deleteLocalBank(c, tmpA, "example-deck", false), "删除题库并保留学习记录");
+            check(!FilesHub.bankFile(c, tmpA).getBaseFile().exists(), "题库文件已删除（保留记录）");
+            check(!appPrefs.contains("course." + tmpA), "题库索引已移除（保留记录）");
+            check("{\"k\":1}".equals(c.getSharedPreferences("course-" + tmpA, android.content.Context.MODE_PRIVATE).getString("state", "")), "保留学习记录有效");
+
+            check(FilesHub.deleteLocalBank(c, tmpB, "example-deck", true), "删除题库并清除学习记录");
+            check(!FilesHub.bankFile(c, tmpB).getBaseFile().exists(), "题库文件已删除（清除记录）");
+            check(!appPrefs.contains("course." + tmpB), "题库索引已移除（清除记录）");
+            check(c.getSharedPreferences("course-" + tmpB, android.content.Context.MODE_PRIVATE).getAll().isEmpty(), "学习记录已清空");
+            check("example-deck".equals(FilesHub.pickFallbackCourse(appPrefs, "example-deck", tmpB)), "无本机题库时回退至内置示例");
+        } finally {
+            FilesHub.bankFile(c, tmpA).delete();
+            FilesHub.bankFile(c, tmpB).delete();
+            appPrefs.edit().remove("course." + tmpA).remove("course." + tmpB).commit();
+            c.deleteSharedPreferences("course-" + tmpA);
+            c.deleteSharedPreferences("course-" + tmpB);
+        }
+
+        // External inbox one-shot auto-import check
+        String inboxId = "inbox-test-deck";
+        java.io.File inboxDir = c.getExternalFilesDir("inbox");
+        java.io.File inboxFile = inboxDir == null ? null : new java.io.File(inboxDir, "01-test.json");
+        try {
+            if (inboxDir != null) {
+                inboxDir.mkdirs();
+                String sampleBank = "{\"id\":\"" + inboxId + "\",\"title\":\"收件箱测试\",\"topics\":[\"第1章\"],\"cards\":[{\"id\":\"ic1\",\"ch\":1,\"q\":\"问\",\"a\":\"答\"}],\"quiz\":[]}";
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(inboxFile)) {
+                    fos.write(sampleBank.getBytes("UTF-8"));
+                }
+                java.util.List<String> imported = FilesHub.importExternalInbox(c, "example-deck");
+                check(imported.size() == 1 && inboxId.equals(imported.get(0)), "收件箱自动导入题库");
+                check(!inboxFile.exists(), "收件箱导入后删除源文件");
+                check(FilesHub.bankFile(c, inboxId).getBaseFile().exists(), "收件箱题库已写入沙盒");
+                check(appPrefs.contains("course." + inboxId), "收件箱题库已注册索引");
+            }
+        } finally {
+            if (inboxFile != null && inboxFile.exists()) inboxFile.delete();
+            if (inboxDir != null && inboxDir.isDirectory() && (inboxDir.listFiles() == null || inboxDir.listFiles().length == 0)) inboxDir.delete();
+            FilesHub.deleteLocalBank(c, inboxId, "example-deck", true);
+        }
         System.out.println("BankIOChecks: " + count + " passed");
     }
 }

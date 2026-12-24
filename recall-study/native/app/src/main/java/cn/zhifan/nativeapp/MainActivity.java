@@ -607,6 +607,7 @@ public final class MainActivity extends Activity {
         if(stack.isEmpty())return;
         display(stack.peek().get(),0);
     }
+    void invalidateTabs(){tabs=null;}
     void begin(List<String> ids,String title,boolean isDaily,JSONObject d){
         if(ids.isEmpty()){toast("暂时没有可练习的题目");return;}
         hideKeyboard();
@@ -642,7 +643,7 @@ public final class MainActivity extends Activity {
         v.animate().cancel();v.setAlpha(1);v.setVisibility(View.VISIBLE);v.setTranslationX(0);
         body.addView(v);
         attachDock(host,tab);
-        if(parked==null)warmTabs(host);
+        if(parked==null&&parkedLearn==null)warmTabs(host);
         return host;
     }
     // Resolve against the real window (rotation, split-screen), before the
@@ -653,13 +654,13 @@ public final class MainActivity extends Activity {
             int w=MeasureSpec.getSize(widthSpec), h=MeasureSpec.getSize(heightSpec);
             if(dock!=null && dock.getParent()==this){
                 LayoutParams lp=(LayoutParams)dock.getLayoutParams();
-                boolean round=practice!=null||parked!=null;
+                boolean round=practice!=null||parked!=null||learning!=null||parkedLearn!=null;
                 int width=Practice.Page.dockWidth(u,w,round);
                 // Only very narrow layouts need to shift the dock left.
                 int left=(w-width)/2;
                 lp.leftMargin=round?Math.min(left,w-Practice.Page.sideSpace(u)-width):left;
                 lp.width=width;
-                dock.setVisibility(practice!=null && Practice.Page.wide(u,w,h)?GONE:VISIBLE);
+                dock.setVisibility((practice!=null||learning!=null) && Practice.Page.wide(u,w,h)?GONE:VISIBLE);
             }
             super.onMeasure(widthSpec,heightSpec);
         }
@@ -676,7 +677,7 @@ public final class MainActivity extends Activity {
         // Pre-layout the second tab while idle so first contact has no view creation.
         FrameLayout owner=body;View[] pool=tabs;
         host.postOnAnimation(()->{
-            if(body!=owner||tabs!=pool||practice!=null||!owner.isAttachedToWindow())return;
+            if(body!=owner||tabs!=pool||practice!=null||learning!=null||!owner.isAttachedToWindow())return;
             int other=1-tab;
             if(pool[other]!=null)return;
             View v=other==0?pages.home():pages.me();pool[other]=v;

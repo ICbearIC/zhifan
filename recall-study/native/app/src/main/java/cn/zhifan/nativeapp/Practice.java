@@ -389,18 +389,18 @@ final class Practice {
             t.open = true;
             show(0);
             morphCardHeight(face.card, oldCardHeight);
-            cascadeIn(face.detailSection, 10, 260, 32, 20);
-            arrive(face.footer, 0, 8, 240);
+            cascadeIn(u, face.detailSection, 10, 260, 32, 20);
+            arrive(u, face.footer, 0, 8, 240);
             if (rating == 2) {
                 if (a.feedback.activeStyle() != AnswerFeedback.Style.OFF) {
                     FrameLight.illuminate(face.scroll.getChildAt(0), u, true, EdgeBeam.GREEN);
-                    animateCorrectOption(face.correctRow, face.correctMark);
+                    animateCorrectOption(u, face.correctRow, face.correctMark);
                 }
-                arrive(face.verdictLabel, 0, 5, 180);
+                arrive(u, face.verdictLabel, 0, 5, 180);
             } else {
                 FrameLight.illuminate(face.scroll.getChildAt(0), u, true, EdgeBeam.RED);
-                arrive(face.verdictLabel, 0, 5, 180);
-                animateWrongOption(face.pickedRow);
+                arrive(u, face.verdictLabel, 0, 5, 180);
+                animateWrongOption(u, face.pickedRow);
             }
         } else {
             move(1);
@@ -414,7 +414,7 @@ final class Practice {
         }
     }
 
-    private void animateCorrectOption(View row, View mark) {
+    static void animateCorrectOption(Ui u, View row, View mark) {
         if (!ValueAnimator.areAnimatorsEnabled()) return;
         if (row != null) {
             OptionRipple.launch(row, u);
@@ -457,7 +457,7 @@ final class Practice {
         }
     }
 
-    private void animateWrongOption(View row) {
+    static void animateWrongOption(Ui u, View row) {
         if (row == null || !ValueAnimator.areAnimatorsEnabled()) return;
         float amp = u.dp(3.5f);
         ValueAnimator shake = ValueAnimator.ofFloat(0f, 1f);
@@ -557,19 +557,19 @@ final class Practice {
         if (!wasTerm) morphCardHeight(face.card, oldCardHeight);
         if (reveal) {
             if (ghost != null) ghost.discard();
-            cascadeIn(face.detailSection, 12, 290, 36, wasTerm ? 55 : 20);
+            cascadeIn(u, face.detailSection, 12, 290, 36, wasTerm ? 55 : 20);
             if (face.actions.transferring && face.ratingGroup instanceof RatingBar && ValueAnimator.areAnimatorsEnabled()) {
                 // The surface stays at the same height while only its labels change.
                 for (int i = 0; i < face.footer.getChildCount(); i++) {
                     View child = face.footer.getChildAt(i);
                     if (child == face.ratingGroup) ((RatingBar)child).revealLabels();
-                    else arrive(child, 0, 5, 200);
+                    else arrive(u, child, 0, 5, 200);
                 }
-            } else arrive(face.footer, 0, 8, 260);
+            } else arrive(u, face.footer, 0, 8, 260);
         } else {
             if (ghost != null) ghost.playOn(face.card, wasTerm ? 8f : -6f);
-            cascadeIn(face.detailSection, wasTerm ? -4 : 6, 240, 28, 100);
-            arrive(face.footer, 0, 8, 260);
+            cascadeIn(u, face.detailSection, wasTerm ? -4 : 6, 240, 28, 100);
+            arrive(u, face.footer, 0, 8, 260);
             if (wasCloze && face.clozeHint != null && ValueAnimator.areAnimatorsEnabled()) {
                 face.clozeHint.setAlpha(0f);
                 face.clozeHint.animate().alpha(1f).setStartDelay(110).setDuration(240).setInterpolator(GLIDE).start();
@@ -577,7 +577,7 @@ final class Practice {
         }
     }
 
-    private void cascadeIn(LinearLayout container, int riseDp, int durationMs, int staggerMs, int delayMs) {
+    static void cascadeIn(Ui u, LinearLayout container, int riseDp, int durationMs, int staggerMs, int delayMs) {
         if (container == null || !ValueAnimator.areAnimatorsEnabled()) return;
         int count = 0;
         for (int i = 0; i < container.getChildCount(); i++) {
@@ -600,7 +600,7 @@ final class Practice {
         }
     }
 
-    private static final class GhostOverlay extends Drawable implements View.OnAttachStateChangeListener {
+    static final class GhostOverlay extends Drawable implements View.OnAttachStateChangeListener {
         private Bitmap bmp;
         private View host;
         private ValueAnimator anim;
@@ -710,7 +710,7 @@ final class Practice {
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
-    private void morphCardHeight(PracticeCard card, int fromHeight) {
+    static void morphCardHeight(PracticeCard card, int fromHeight) {
         if (card == null || fromHeight <= 0 || !ValueAnimator.areAnimatorsEnabled()) return;
         card.fromHeight = fromHeight;
         card.requestLayout();
@@ -771,10 +771,9 @@ final class Practice {
         }
     }
 
-    private void moveTerm(int oldCenter, float oldSize, boolean reveal) {
-        TextView prompt = face.promptView;
-        LinearLayout block = face.termTitle;
-        face.scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+    static void moveTerm(Ui u, View scroll, TextView prompt, LinearLayout block, int oldCenter, float oldSize) {
+        if (scroll == null || prompt == null || block == null) return;
+        scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 v.removeOnLayoutChangeListener(this);
                 int[] pos = new int[2];
@@ -790,6 +789,10 @@ final class Practice {
                 prompt.animate().scaleX(1).scaleY(1).setDuration(340).setInterpolator(GLIDE).start();
             }
         });
+    }
+
+    private void moveTerm(int oldCenter, float oldSize, boolean reveal) {
+        moveTerm(u, face.scroll, face.promptView, face.termTitle, oldCenter, oldSize);
     }
 
     void refreshAppearance() { styleFavorite(); show(0, false); }
@@ -824,17 +827,17 @@ final class Practice {
         if (old == null && t != null) FrameLight.illuminate(face.card, u, true);
         if (direction != 0) {
             if (t == null) {
-                arrive(face.card, 0, 10, 200);
+                arrive(u, face.card, 0, 10, 200);
                 if (direction > 0) {
                     FrameLight.illuminate(face.card, u, true, EdgeBeam.GREEN);
                     face.summaryMark.play(a.feedback.activeStyle() == AnswerFeedback.Style.GLOW);
                 }
             } else if (!fromSwipe) {
                 int dx = actions.transferring ? 14 : 22 * direction;
-                arrive(face.promptView, dx, 0, 185);
+                arrive(u, face.promptView, dx, 0, 185);
                 if (!actions.transferring) {
-                    arrive(face.optionGroup, dx, 0, 185);
-                    arrive(face.answerView, dx, 0, 185);
+                    arrive(u, face.optionGroup, dx, 0, 185);
+                    arrive(u, face.answerView, dx, 0, 185);
                 }
             }
         }
@@ -845,7 +848,7 @@ final class Practice {
         return new LinearLayout.LayoutParams(0, WRAP, 1f);
     }
 
-    private void arrive(View v, int x, int y, int duration) {
+    static void arrive(Ui u, View v, int x, int y, int duration) {
         if (v == null || !ValueAnimator.areAnimatorsEnabled()) return;
         v.setTranslationX(u.dp(x));
         v.setTranslationY(u.dp(y));
@@ -1175,7 +1178,7 @@ final class Practice {
                         t.hint = !t.hint;
                         if (t.hint) t.usedHint = true;
                         show(0);
-                        cascadeIn(face.detailSection, 6, 220, 24, 0);
+                        cascadeIn(u, face.detailSection, 6, 220, 24, 0);
                     }));
                     if (t.hint) {
                         TextView cueView = u.text(cue, 15, u.muted, false);
@@ -1332,7 +1335,7 @@ final class Practice {
                         if (t.hint) t.usedHint = true;
                         show(0);
                         morphCardHeight(face.card, oldH);
-                        cascadeIn(face.detailSection, 6, 220, 24, 0);
+                        cascadeIn(u, face.detailSection, 6, 220, 24, 0);
                     }));
                     if (t.hint) {
                         TextView cueView = u.text(cue, 15, u.muted, false);

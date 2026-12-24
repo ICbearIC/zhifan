@@ -526,15 +526,28 @@ final class Notifier {
 
     private static JSONObject loadSelectedBank(Context app, String selectedId) {
         JSONObject builtin = loadBuiltinBank(app);
-        if (selectedId == null || selectedId.isEmpty()) return builtin;
-        if (builtin != null && selectedId.equals(builtin.optString("id"))) return builtin;
-        if (!selectedId.matches("[A-Za-z][a-zA-Z0-9_-]{0,127}")) return builtin;
+        String bundledId = builtin == null ? "" : builtin.optString("id");
+        if (selectedId == null || selectedId.isEmpty() || selectedId.equals(bundledId)) return builtin;
+        SharedPreferences appPrefs = prefs(app);
+        if (FilesHub.isValidCourseId(selectedId) && appPrefs.contains("course." + selectedId)) {
+            JSONObject data = readLocalBank(app, selectedId);
+            if (data != null) return data;
+        }
+        String fallback = FilesHub.pickFallbackCourse(appPrefs, bundledId, selectedId);
+        if (!fallback.isEmpty() && !fallback.equals(bundledId)) {
+            JSONObject alt = readLocalBank(app, fallback);
+            if (alt != null) return alt;
+        }
+        return builtin;
+    }
+
+    private static JSONObject readLocalBank(Context app, String courseId) {
         try {
-            AtomicFile store = new AtomicFile(new File(app.getFilesDir(), "bank-" + selectedId + ".json"));
+            AtomicFile store = FilesHub.bankFile(app, courseId);
             byte[] raw = FilesHub.read(store.openRead(), 48);
             return new JSONObject(new String(raw, StandardCharsets.UTF_8));
         } catch (Exception ignored) {
-            return builtin;
+            return null;
         }
     }
 

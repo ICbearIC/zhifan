@@ -28,8 +28,7 @@ function Invoke-StudyBuildTool {
 }
 if (!(Test-Path -LiteralPath $platform)) {throw "Missing $platform"}
 if (!$Course) {
-    $defaultCourse = Join-Path $root 'content/course.json'
-    $Course = if (Test-Path -LiteralPath $defaultCourse) { $defaultCourse } else { Join-Path $root 'content/example.json' }
+    $Course = Join-Path $root 'content/example.json'
 }
 $Course=(Resolve-Path -LiteralPath $Course).Path
 $bank=Get-Content -Raw -Encoding UTF8 -LiteralPath $Course | ConvertFrom-Json

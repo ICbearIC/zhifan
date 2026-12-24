@@ -378,6 +378,7 @@ final class Pages {
         menu(s,"theme","外观",modeName(u.mode),()->a.open(this::themes));
         menu(s,"bell","消息通知",Notifier.summary(a),()->a.open(this::notifications));
         menu(s,"settings","练习偏好与备份","",()->a.open(a.files::backups));
+        menu(s,"update","检查更新",Updater.menuSummary(a),()->a.open(this::updates));
         return a.scroll(l);
     }
     private String modeName(int mode){
@@ -798,6 +799,183 @@ final class Pages {
             JSONArray nums=new JSONArray();for(String n:chapters)nums.put(Integer.parseInt(n));
             set(p,"chapters",nums);set(p,"types",new JSONArray(kinds));a.replan(p);
         }));
+        return a.pageScroll(l);
+    }
+    View updates(){
+        String curName=Updater.currentVersionName(a);
+        int curCode=Updater.currentVersionCode(a);
+        LinearLayout l=a.page("检查更新");
+
+        LinearLayout statusCard=u.card();
+        LinearLayout head=u.row();
+        u.weight(head,u.text("知返·原生",19,u.ink,true));
+        TextView badge=u.text("v"+curName+" ("+curCode+")",12,u.blue,true);
+        badge.setBackground(u.well(12,u.blue));
+        u.pad(badge,9,4,9,4);
+        head.addView(badge);
+        statusCard.addView(head);
+        statusCard.addView(u.gap(10));
+        TextView statusLine=u.text(Updater.lastStatusText(a),14,Updater.hasCachedUpdate(a)?u.green:u.muted,false);
+        statusCard.addView(statusLine);
+        statusCard.addView(u.gap(16));
+
+        boolean[] checking={false};
+        TextView[] checkBtnRef=new TextView[1];
+        Runnable[] runCheck=new Runnable[1];
+        runCheck[0]=()->{
+            if(checking[0])return;
+            checking[0]=true;
+            TextView btn=checkBtnRef[0];
+            if(btn!=null)btn.setText("正在检查…");
+            Thread thread=new Thread(()->{
+                Updater.ReleaseInfo result=null;
+                Throwable error=null;
+                try{
+                    result=Updater.checkNow(a);
+                }catch(Exception ex){
+                    error=ex;
+                }
+                final Updater.ReleaseInfo info=result;
+                final Throwable failure=error;
+                a.runOnUiThread(()->{
+                    checking[0]=false;
+                    TextView b=checkBtnRef[0];
+                    if(b!=null&&b.isAttachedToWindow())b.setText("立即检查更新");
+                    if(a.isFinishing()||a.isDestroyed())return;
+                    if(failure!=null){
+                        String detail=failure.getMessage();
+                        if(detail==null||detail.trim().isEmpty())detail="无法连接更新源，请检查网络后重试。";
+                        GlassSheet sheet=new GlassSheet(a)
+                                .setTitle("检查更新失败")
+                                .setMessage(detail)
+                                .setNegativeButton("知道了",null)
+                                .setPositiveButton("重试",(d,w)->runCheck[0].run());
+                        if(Updater.customUrl(a).isEmpty()){
+                            sheet.setNeutralButton("打开发布页",(d,w)->{
+                                if(!Updater.openUrl(a,Updater.DEFAULT_RELEASE_PAGE)){
+                                    a.files.copy(Updater.DEFAULT_RELEASE_PAGE);
+                                    a.toast("未找到浏览器，已复制链接");
+                                }
+                            });
+                        }
+                        sheet.show();
+                        return;
+                    }
+                    Updater.saveResult(a,info);
+                    a.tabs=null;
+                    if(statusLine.isAttachedToWindow()){
+                        statusLine.setText(Updater.lastStatusText(a));
+                        statusLine.setTextColor(info.hasUpdate?u.green:u.muted);
+                    }
+                    if(info.hasUpdate){
+                        LinearLayout body=u.col();
+                        u.pad(body,6,4,6,8);
+                        body.addView(u.text("当前 v"+info.currentVersionName+"  →  新版 v"+info.versionName,15,u.blue,true));
+                        String meta=(info.publishedAt.isEmpty()?"":info.publishedAt+"  ·  ")+"来源："+info.sourceLabel;
+                        body.addView(u.gap(4));
+                        body.addView(u.text(meta,13,u.muted,false));
+                        body.addView(u.gap(12));
+                        String notes=info.changelog.isEmpty()?"本次更新未附带详细说明。":info.changelog;
+                        TextView notesView=u.text(notes,15,u.ink,false);
+                        notesView.setLineSpacing(u.dp(4),1f);
+                        body.addView(notesView);
+                        body.addView(u.gap(12));
+                        body.addView(u.text("建议覆盖安装前在「练习偏好与备份」导出学习记录；相同签名的安装包可直接升级并保留数据。",13,u.muted,false));
+                        ScrollView scroller=new ScrollView(a);
+                        scroller.addView(body,MATCH_PARENT,WRAP_CONTENT);
+                        GlassSheet sheet=new GlassSheet(a)
+                                .setTitle("发现新版本 v"+info.versionName)
+                                .setView(scroller)
+                                .setNegativeButton("暂不更新",null)
+                                .setPositiveButton("前往下载",(d,w)->{
+                                    if(!Updater.openUrl(a,info.downloadUrl)){
+                                        a.files.copy(info.downloadUrl);
+                                        a.toast("未找到浏览器，已复制下载链接");
+                                    }
+                                });
+                        if(!info.releaseUrl.isEmpty()&&!info.releaseUrl.equals(info.downloadUrl)){
+                            sheet.setNeutralButton("发布页",(d,w)->{
+                                if(!Updater.openUrl(a,info.releaseUrl)){
+                                    a.files.copy(info.releaseUrl);
+                                    a.toast("未找到浏览器，已复制链接");
+                                }
+                            });
+                        }
+                        sheet.show();
+                    }else{
+                        if(u.glass&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+                            FrameLight.illuminate(statusCard,u,true,EdgeBeam.BLUE);
+                        }
+                        String msg="当前版本 v"+info.currentVersionName+" 已是最新。\n远端版本：v"+info.versionName+"\n检查源："+info.sourceLabel;
+                        new GlassSheet(a)
+                                .setTitle("已是最新版本")
+                                .setMessage(msg)
+                                .setPositiveButton("知道了",null)
+                                .show();
+                    }
+                });
+            },"zhifan-update");
+            thread.setDaemon(true);
+            thread.start();
+        };
+        TextView checkBtn=u.clearButton("立即检查更新",()->runCheck[0].run());
+        checkBtnRef[0]=checkBtn;
+        statusCard.addView(checkBtn);
+        l.addView(statusCard);
+        l.addView(u.gap(16));
+
+        LinearLayout sourceCard=u.card();
+        sourceCard.addView(u.text("更新源",17,u.ink,true));
+        sourceCard.addView(u.gap(6));
+        sourceCard.addView(u.text("默认按「jsDelivr CDN → Fastly CDN → GitHub Releases」顺序回退，兼顾国内直连与兜底；也可填写自建的 HTTPS version.json 地址。",13,u.muted,false));
+        sourceCard.addView(u.gap(10));
+        TextView activeSource=u.text("",13,u.blue,false);
+        Runnable syncActive=()->{
+            String custom=Updater.customUrl(a);
+            activeSource.setText(custom.isEmpty()?"当前：默认多源回退（jsDelivr / Fastly / GitHub）":"当前自定义："+Updater.hostOf(custom));
+        };
+        syncActive.run();
+        sourceCard.addView(activeSource);
+        sourceCard.addView(u.gap(10));
+
+        EditText urlInput=new EditText(a);
+        urlInput.setText(Updater.customUrl(a));
+        urlInput.setHint("留空使用默认源，或填 https://.../version.json");
+        urlInput.setTextSize(14);
+        urlInput.setTextColor(u.ink);
+        urlInput.setHintTextColor(u.muted);
+        urlInput.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+        urlInput.setSingleLine();
+        urlInput.setBackground(u.well(16));
+        u.pad(urlInput,14,11,14,11);
+        sourceCard.addView(urlInput,MATCH_PARENT,WRAP_CONTENT);
+        sourceCard.addView(u.gap(12));
+
+        LinearLayout sourceActions=u.row();
+        u.weight(sourceActions,u.button("恢复默认",false,()->{
+            Updater.setCustomUrl(a,"");
+            urlInput.setText("");
+            syncActive.run();
+            a.toast("已恢复默认更新源");
+        }));
+        sourceActions.addView(u.space(10));
+        u.weight(sourceActions,u.clearButton("保存更新源",()->{
+            String normalized;
+            try{
+                normalized=Updater.normalizeSourceUrl(urlInput.getText().toString());
+            }catch(IllegalArgumentException ex){
+                a.toast(ex.getMessage());
+                return;
+            }
+            Updater.setCustomUrl(a,normalized);
+            urlInput.setText(normalized);
+            syncActive.run();
+            a.toast(normalized.isEmpty()?"已恢复默认更新源":"已保存自定义更新源");
+        }));
+        sourceCard.addView(sourceActions);
+        l.addView(sourceCard);
+        l.addView(u.gap(14));
+        l.addView(u.text("不会在后台自动联网，也不申请安装未知来源权限；发现新版后由系统浏览器下载安装包。",13,u.muted,false));
         return a.pageScroll(l);
     }
 }
