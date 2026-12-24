@@ -69,7 +69,7 @@ final class Ui {
     LinearLayout row(){LinearLayout v=new LinearLayout(c);v.setGravity(Gravity.CENTER_VERTICAL);v.setClipChildren(false);v.setClipToPadding(false);return v;}
     TextView text(String s,float sp,int color,boolean bold){
         TextView t=new TextView(c);
-        t.setText(s);t.setTextSize(sp);t.setTextColor(color);
+        t.setText(FormulaText.format(s));t.setTextSize(sp);t.setTextColor(color);
         t.setIncludeFontPadding(false);t.setLineSpacing(dp(1),1.08f);
         t.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));
         t.setHighlightColor(Color.TRANSPARENT);

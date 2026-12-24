@@ -45,7 +45,7 @@ final class ClozeText extends TextView {
     private final Paint white = new Paint(Paint.ANTI_ALIAS_FLAG);
     private ClozeFlame flame;
     private final Paint number = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint ghostPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint ghostPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private long flashStart, coverStart;
     private boolean flashing, covering;
     private int coverCount;
@@ -94,18 +94,19 @@ final class ClozeText extends TextView {
         Matcher m = GAP.matcher(source);
         int after = 0;
         while (m.find()) {
-            text.append(source, after, m.start());
+            FormulaText.append(text, source, after, m.start());
             int slot = gaps.size() + 1, start = text.length();
             boolean visible = open || shown.contains(slot);
             String answerText = m.group(1);
-            text.append(visible ? answerText : "  " + slot + "  ");
+            if (visible) FormulaText.append(text, answerText, 0, answerText.length());
+            else text.append("  ").append(Integer.toString(slot)).append("  ");
             Gap gap = new Gap(slot, start, text.length(), visible, answerText);
             gaps.add(gap);
             if (!visible) text.setSpan(new Space(slot), start, text.length(), SPAN);
             text.setSpan(gap, start, text.length(), SPAN);
             after = m.end();
         }
-        text.append(source, after, source.length());
+        FormulaText.append(text, source, after, source.length());
         setText(text, BufferType.SPANNABLE);
         setMovementMethod(LinkMovementMethod.getInstance());
         setLongClickable(false);
@@ -117,6 +118,7 @@ final class ClozeText extends TextView {
         final int slot, start, end;
         final boolean visible;
         final String answer;
+        final CharSequence formattedAnswer;
         boolean flash, cover;
         int coverOrder;
         float x, baseline, half;
@@ -126,6 +128,7 @@ final class ClozeText extends TextView {
             this.end = end;
             this.visible = visible;
             this.answer = answer;
+            this.formattedAnswer = FormulaText.format(answer);
         }
         @Override public void updateDrawState(TextPaint p) {
             p.setUnderlineText(false);
@@ -374,27 +377,36 @@ final class ClozeText extends TextView {
             float dissolve = WindowWave.ramp(t, .0f, .40f);
             float alpha = 1f - dissolve;
             if (alpha <= .01f) continue;
-            float tw = ghostPaint.measureText(g.answer);
             float slotSpan = Math.max(24f * d, g.half * 2f - 4f * d);
-            float fit = tw > slotSpan ? (slotSpan / tw) : 1f;
-            float s = fit * (1f - .24f * dissolve);
             float cx = g.x;
             float cy = g.baseline - (2.4f + 2.8f * dissolve) * d;
             int meltColor = ui.mix(ui.blue, ui.dark ? 0xffc6f6ff : 0xff54c4ff, dissolve);
+            float shrink = 1f - .24f * dissolve;
 
-            c.save();
-            c.translate(cx, cy - .6f * d);
-            c.scale(s * 1.04f, s * 1.04f);
-            ghostPaint.setColor(Ui.alpha(ui.dark ? 0xff8ceaff : 0xff3cb4ff, Math.round(255f * alpha * .38f)));
-            c.drawText(g.answer, 0f, 0f, ghostPaint);
-            c.restore();
+            if (g.formattedAnswer instanceof String) {
+                float tw = ghostPaint.measureText(g.answer);
+                float fit = tw > slotSpan ? (slotSpan / tw) : 1f;
+                float s = fit * shrink;
 
-            c.save();
-            c.translate(cx, cy);
-            c.scale(s, s);
-            ghostPaint.setColor(Ui.alpha(meltColor, Math.round(255f * alpha)));
-            c.drawText(g.answer, 0f, 0f, ghostPaint);
-            c.restore();
+                c.save();
+                c.translate(cx, cy - .6f * d);
+                c.scale(s * 1.04f, s * 1.04f);
+                ghostPaint.setColor(Ui.alpha(ui.dark ? 0xff8ceaff : 0xff3cb4ff, Math.round(255f * alpha * .38f)));
+                c.drawText(g.answer, 0f, 0f, ghostPaint);
+                c.restore();
+
+                c.save();
+                c.translate(cx, cy);
+                c.scale(s, s);
+                ghostPaint.setColor(Ui.alpha(meltColor, Math.round(255f * alpha)));
+                c.drawText(g.answer, 0f, 0f, ghostPaint);
+                c.restore();
+            } else {
+                ghostPaint.setColor(Ui.alpha(ui.dark ? 0xff8ceaff : 0xff3cb4ff, Math.round(255f * alpha * .38f)));
+                FormulaText.drawCentered(c, g.formattedAnswer, cx, cy - .6f * d, ghostPaint, slotSpan, shrink * 1.04f);
+                ghostPaint.setColor(Ui.alpha(meltColor, Math.round(255f * alpha)));
+                FormulaText.drawCentered(c, g.formattedAnswer, cx, cy, ghostPaint, slotSpan, shrink);
+            }
         }
         c.restore();
     }

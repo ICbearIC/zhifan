@@ -30,6 +30,8 @@
 
 ---
 
+> **使用声明**：本项目**不可商用，仅供个人学习与研究交流使用**。未经版权人书面许可，禁止用于任何商业用途或盈利行为（详情见 [LICENSE](LICENSE)）。
+
 ## 下载与安装（推荐，无需编译）
 
 普通用户**不需要下载工程源码，也不用装任何开发工具**，直接拿现成安装包即可：
@@ -141,7 +143,7 @@ cd recall-study\native
 | :--- | :--- | :--- |
 | 调度与练习 | `Planner.java` `Learn.java` `Practice.java` `Library.java` `Recap.java` | FSRS-4.5 调度、按章先看后测、派生变式、共享答题反馈链与留存仪表 |
 | 光学与动效 | `GlassLight.java` `ButtonLens.java` `Liquid.java` `Surface.java` `GlassRail.java` `DockRefraction.java` | 全局呼吸追踪高光、液态按压形变、语义玻璃与底栏 AGSL 折射 |
-| 转场与反馈 | `LaunchSplash.java` `SwipeEdge.java` `QuestionPager.java` `ClozeText.java` `CompletionMark.java` `AnswerFeedback.java` | 开屏流光、海浪切题、挖空光幕、完成徽章与答对辉光/礼花 |
+| 转场与反馈 | `LaunchSplash.java` `SwipeEdge.java` `QuestionPager.java` `ClozeText.java` `FormulaText.java` `CompletionMark.java` `AnswerFeedback.java` | 开屏流光、海浪切题、挖空光幕、矢量公式/组合符号排版、完成徽章与答对辉光/礼花 |
 | 通知与更新 | `Notifier.java` `ReminderReceiver.java` `TimeSheet.java` `DateSheet.java` `Updater.java` | 离线定时提醒、滚轮选择器与手动检查更新 |
 | 题库与 AI | `AiMaker.java` `BankIO.java` `FilesHub.java` `Backup.java` `Photos.java` | OpenAI 兼容 API、PDF/图片分批制题、导入导出与长按题库管理 |
 
@@ -181,5 +183,5 @@ cd recall-study\native
 
 ## 许可协议与致谢
 
-- 本项目源码基于 [MITNC-1.0 + NC License](LICENSE) 发布（禁止 Anthropic / Claude 及其关联爬取与训练，且仅限非商业用途；商业使用需事先获得书面授权）。
+- **不可商用，仅供学习**：本项目源码基于 [MITNC-1.0 + NC License](LICENSE) 发布，**仅供个人学习与非商业研究交流使用，严禁任何形式的商业使用或盈利行为**（商业使用需事先获得版权人书面授权；同时禁止 Anthropic / Claude 及其关联方爬取、训练或使用）。
 - 液态玻璃引擎与交互参考致谢见 [THIRD_PARTY_NOTICES.txt](recall-study/native/THIRD_PARTY_NOTICES.txt)。
