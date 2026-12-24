@@ -338,11 +338,25 @@ final class Notifier {
         if (completedDays.has(today)) return null;
 
         JSONObject plan = state.optJSONObject("today");
-        if (plan == null || !today.equals(plan.optString("date"))) {
+        if (plan == null || !today.equals(plan.optString("date")) || plan.optInt("v") < 2) {
             plan = Planner.build(bank, state, nowMs, new JSONArray());
         }
         JSONArray items = MainActivity.arr(plan, "items");
-        if (items.length() == 0) return null;
+        if (items.length() == 0) {
+            if (plan.optInt("unlearned", 0) > 0) {
+                String course = bank.optString("title", "当前课程");
+                JSONObject stage = Planner.stage(bank, state.optJSONObject("profile"), today);
+                boolean isExam = "exam".equals(stage.optString("goal"));
+                int daysLeft = isExam ? stage.optInt("left", -1) : -1;
+                String title = (isExam && daysLeft == 0) ? "今天考试 · 还有新考点未学"
+                        : (isExam && daysLeft > 0) ? "距考试还有 " + daysLeft + " 天 · 今日学习"
+                        : "今日学习 · " + course;
+                return new Message(title,
+                        "今日暂无到期复习，按章学完 1 批新考点即可保持节奏。",
+                        ACTION_DAILY, ID_DAILY, CHANNEL_STUDY);
+            }
+            return null;
+        }
 
         Map<String, JSONObject> lookup = buildLookup(bank);
         JSONObject answers = MainActivity.obj(MainActivity.obj(state, "days"), today);

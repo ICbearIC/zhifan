@@ -143,7 +143,8 @@ public final class PlannerChecks {
         List<String> tasks=ids(plan);
         test(tasks.size()==5 && tasks.get(0).equals("x6") && tasks.get(1).equals("x7"),"弱项优先");
         test(plan.getInt("waiting")==15 && plan.getInt("postponed")>=10,"到期与延期计数");
-        test(tasks.stream().anyMatch(id->!records.has(id)),"保留新题");
+        test(tasks.stream().allMatch(id->records.has(id)),"每日复习只排已学到期题");
+        test(plan.getInt("unlearned")==10 && plan.getInt("learnedSize")==15,"统计已学与未学数量");
         test(tasks.equals(ids(Planner.build(bank,state,next+10_000,null))),"同日稳定排序");
         state.put("days",new JSONObject().put("2027-01-01",new JSONObject().put("x6",2).put("x7",2)));
         state.put("date","2027-01-01").put("todayMinutes",10);
@@ -156,6 +157,97 @@ public final class PlannerChecks {
         test(Planner.stage(bank,profile,"2027-01-05").getBoolean("endgame"),"考前冲刺");
         test(Planner.stage(bank,profile,"2027-01-07").getString("goal").equals("memory"),"考后换回记忆目标");
 
+        // Learn-mode FSRS entry (no Easy jump after immediate quiz, longer interval for mark-known).
+        JSONObject learnedClean=Planner.answerLearned(2,now,null,null,false,false);
+        JSONObject learnedAssisted=Planner.answerLearned(2,now,null,null,true,false);
+        JSONObject learnedAfterMiss=Planner.answerLearned(2,now,null,null,false,true);
+        test(Planner.day(learnedClean.getLong("due")).equals("2027-01-01"),"新学过关次日首次复测");
+        test(learnedClean.getDouble("s")<2.0 && learnedAssisted.getDouble("s")<learnedClean.getDouble("s"),"屏蔽秒答跳级且提示折算");
+        test(learnedAfterMiss.getInt("clean")==0 && learnedAfterMiss.getInt("misses")==1,"小测曾错保留低稳次日复测");
+        JSONObject knownNormal=Planner.answerKnown(now,null,null);
+        JSONObject knownExam=Planner.answerKnown(now,examBank,examProfile);
+        test(knownNormal.getDouble("s")>learnedClean.getDouble("s") && knownNormal.getLong("due")>learnedClean.getLong("due"),"本来就会给更长间隔");
+        test(knownExam.getLong("due")<knownNormal.getLong("due") && knownExam.getLong("due")<at("2027-01-04"),"本来就会受考前截断");
+
+        // Chapter ordering, concept clustering, key-only filter and elastic batching (4-7).
+        JSONArray chCards=new JSONArray()
+                .put(new JSONObject().put("id","c1").put("ch",1).put("page",1).put("concept","A").put("key",true))
+                .put(new JSONObject().put("id","c2").put("ch",1).put("page",2).put("concept","B").put("key",false))
+                .put(new JSONObject().put("id","c3").put("ch",1).put("page",3).put("concept","A").put("key",true))
+                .put(new JSONObject().put("id","c4").put("ch",1).put("page",4).put("concept","C").put("key",false))
+                .put(new JSONObject().put("id","c5").put("ch",1).put("page",5).put("concept","C").put("key",true))
+                .put(new JSONObject().put("id","c6").put("ch",1).put("page",6).put("concept","D").put("key",false));
+        JSONObject chBank=new JSONObject().put("topics",new JSONArray().put("第一章")).put("cards",chCards);
+        List<JSONObject> ordered=Planner.chapterCards(chBank,1,false);
+        test(ordered.size()==6 && ordered.get(0).getString("id").equals("c1") && ordered.get(1).getString("id").equals("c3"),"同考点聚簇排序");
+        test(Planner.chapterCards(chBank,1,true).size()==3,"仅学重点过滤");
+        List<List<JSONObject>> batches=Planner.chapterBatches(ordered);
+        test(batches.size()==1 && batches.get(0).size()==6,"尾批平滑并入 4-7 弹性批");
+        JSONObject prog=Planner.learnProgress(chBank,new JSONObject().put("c1",learnedClean),false);
+        test(prog.getInt("learned")==1 && prog.getInt("unlearned")==5 && prog.getInt("nextChapter")==1,"学习进度汇总");
+        test(Planner.nextLearnBatch(chBank,new JSONObject().put("c1",learnedClean),1,false).size()==5,"下一批仅取未学卡");
+
+        // Cross-batch rollback prefers missed/weak recently learned cards in the same chapter, excluding current batch.
+        JSONObject rbState=new JSONObject()
+                .put("date","2026-12-31")
+                .put("todayLearned",new JSONArray().put("c1").put("c2").put("c3"))
+                .put("records",new JSONObject()
+                        .put("c1",Planner.answerLearned(2,now-600_000L,null,null,false,false))
+                        .put("c2",Planner.answerLearned(2,now-300_000L,null,null,false,true))
+                        .put("c3",Planner.answerLearned(1,now-120_000L,null,null,false,false))
+                        .put("c4",Planner.answerLearned(2,now-60_000L,null,null,false,false)));
+        List<String> rollbacks=Planner.chapterRollbackCards(chBank,rbState,1,java.util.Arrays.asList("c4","c5","c6"),2,now);
+        test(rollbacks.size()==2 && rollbacks.contains("c2") && rollbacks.contains("c3") && !rollbacks.contains("c4"),"跨批回马枪优先曾错/模糊且排除当前批");
+
+        // todayLearned returns all new cards (no 8-cap) and bedtime prioritizes newly learned weak items first.
+        JSONArray manyCards=new JSONArray();
+        JSONArray manyToday=new JSONArray();
+        JSONObject manyRecs=new JSONObject();
+        JSONObject manyDays=new JSONObject();
+        for (int i=1;i<=10;i++) {
+            String cid="n"+i;
+            manyCards.put(new JSONObject().put("id",cid).put("ch",1).put("seconds",30));
+            manyToday.put(cid);
+            manyRecs.put(cid,Planner.answerLearned(2,now-i*10_000L,null,null,false,i==9));
+            manyDays.put(cid,i==9?1:2);
+        }
+        JSONObject manyBank=new JSONObject().put("topics",new JSONArray().put("一")).put("cards",manyCards);
+        JSONObject manyState=new JSONObject()
+                .put("date","2026-12-31")
+                .put("todayLearned",manyToday)
+                .put("records",manyRecs)
+                .put("days",new JSONObject().put("2026-12-31",manyDays));
+        List<String> newAll=Planner.todayLearned(manyBank,manyState,now);
+        test(newAll.size()==10 && "n9".equals(newAll.get(0)),"今日新学全刷不截断且薄弱置顶");
+        List<String> bedNew=Planner.bedtime(manyBank,manyState,now);
+        test(!bedNew.isEmpty() && "n9".equals(bedNew.get(0)),"睡前巩固优先今日新学薄弱卡");
+
+        // Derived variant cards: core-first chapter filtering, quiz probing, and post-learned review unlocking.
+        JSONObject varBank=new JSONObject()
+                .put("topics",new JSONArray().put("第一章"))
+                .put("cards",new JSONArray()
+                        .put(new JSONObject().put("id","core1").put("ch",1).put("concept","概念X").put("seconds",30))
+                        .put(new JSONObject().put("id","var1").put("ch",1).put("concept","概念X").put("sourceType","课件变式").put("kind","cloze").put("q","A={{B}}").put("seconds",30))
+                        .put(new JSONObject().put("id","var2").put("ch",1).put("concept","概念Y").put("variant",true).put("seconds",30)))
+                .put("quiz",new JSONArray());
+        test(Planner.hasVariants(varBank) && Planner.isVariant(varBank.getJSONArray("cards").getJSONObject(1)),"识别变式标记");
+        test(Planner.chapterCards(varBank,1,false,false).size()==1 && Planner.chapterCards(varBank,1,false,true).size()==3,"主干优先与全量切换");
+        test(Planner.batchConceptVariants(varBank,new JSONObject(),1,java.util.Collections.singletonList("core1"),2).equals(java.util.Collections.singletonList("var1")),"小测自动抽取同考点未学变式");
+        test(Planner.build(varBank,new JSONObject(),now,null).getJSONArray("items").length()==0,"零记录不解锁变式复习");
+        JSONObject varWeakState=new JSONObject()
+                .put("date","2026-12-31")
+                .put("records",new JSONObject().put("core1",Planner.answer(null,0,now-86400_000L)));
+        List<String> varRevIds=ids(Planner.build(varBank,varWeakState,now,null));
+        test(varRevIds.contains("core1") && !varRevIds.contains("var2"),"仅解锁同考点变式不乱拉无关变式");
+        JSONObject varOnlyWeakDone=new JSONObject()
+                .put("date","2026-12-31")
+                .put("records",new JSONObject().put("core1",new JSONObject()
+                        .put("rating",2).put("stage",3).put("clean",3).put("misses",0).put("lastMiss",0)
+                        .put("time",at("2026-12-20")).put("due",at("2027-01-10")).put("d",5.0).put("s",15.0)));
+        JSONObject varUnlockPlan=Planner.build(varBank,varOnlyWeakDone,now,null);
+        List<String> unlockIds=ids(varUnlockPlan);
+        test(unlockIds.contains("var1") && "variant".equals(varUnlockPlan.getJSONArray("items").getJSONObject(0).getString("section")),"熟卡考点解锁派生变式防背题面");
+
         try (InputStream in=c.getAssets().open("course.json")) {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] buffer=new byte[8192]; int len;
@@ -163,14 +255,10 @@ public final class PlannerChecks {
             bank=new JSONObject(out.toString("UTF-8"));
         }
         if ("energy-storage".equals(bank.optString("id")) && bank.getJSONArray("cards").length()==226) {
-            // Exact order generated by src/planner.js, including its tie-breaker and section order.
             JSONObject initial=new JSONObject();
             long day=at("2026-12-19");
-            String full=String.join(",",ids(Planner.build(bank,initial,day,null)));
-            test(full.equals("p27a,p27b,p29a,p29b,p45a,p45b,p53a,t14,t15,t16,t17,t26,math01,math03"),"储能 15 分钟与网页版一致");
-            initial.put("profile",new JSONObject().put("minutes",5));
-            String shortPlan=String.join(",",ids(Planner.build(bank,initial,day,null)));
-            test(shortPlan.equals("g002,g004,g003,g012,g014"),"储能 5 分钟与网页版一致");
+            JSONObject emptyPlan=Planner.build(bank,initial,day,null);
+            test(emptyPlan.getJSONArray("items").length()==0 && emptyPlan.getInt("unlearned")>0,"零记录时不向复习队列塞未学题");
             JSONObject shifted=Planner.stage(bank,new JSONObject().put("date","2027-01-09"),"2026-12-23");
             test(shifted.getInt("phase")==0 && shifted.getJSONArray("timeline").getJSONObject(0)
                     .getString("end").equals("2026-12-25"),"考试改期同步调整阶段");

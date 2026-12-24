@@ -355,7 +355,90 @@ public final class Planner {
         return count;
     }
 
-    /** Short bedtime review targeting today's weak cards and tomorrow's highest-risk items. */
+    /** Picks 1-2 recently learned cards from the same chapter for cross-batch interleaved rollback. */
+    public static List<String> chapterRollbackCards(JSONObject bank, JSONObject state, int chapter,
+            Collection<String> excludeIds, int limit, long now) {
+        if (bank == null || state == null || chapter <= 0 || limit <= 0) return Collections.emptyList();
+        LocalDate today = local(now);
+        String date = today.toString();
+        JSONObject records = obj(state, "records");
+        Set<String> excluded = excludeIds == null ? Collections.emptySet() : new HashSet<>(excludeIds);
+        Set<String> todayNew = new HashSet<>();
+        if (date.equals(state.optString("date"))) {
+            JSONArray arr = state.optJSONArray("todayLearned");
+            if (arr != null) for (int i = 0; i < arr.length(); i++) todayNew.add(arr.optString(i));
+        }
+        List<String> candidates = new ArrayList<>();
+        Map<String, JSONObject> recMap = new HashMap<>();
+        for (String part : new String[]{"cards", "quiz"}) {
+            JSONArray data = arr(bank, part);
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject q = data.optJSONObject(i);
+                if (q == null || q.optBoolean("extra") || q.optInt("ch") != chapter) continue;
+                String id = q.optString("id");
+                if (id.isEmpty() || excluded.contains(id) || recMap.containsKey(id)) continue;
+                JSONObject r = records.optJSONObject(id);
+                if (r == null) continue;
+                long ageMs = now - r.optLong("time");
+                if (ageMs < 0 || ageMs > MS_PER_DAY) continue;
+                if (r.optInt("clean") > 1) continue;
+                recMap.put(id, r);
+                candidates.add(id);
+            }
+        }
+        candidates.sort((aId, bId) -> {
+            JSONObject ra = recMap.get(aId), rb = recMap.get(bId);
+            boolean wa = ra.optInt("rating") < 2 || ra.optInt("misses") > 0;
+            boolean wb = rb.optInt("rating") < 2 || rb.optInt("misses") > 0;
+            if (wa != wb) return Boolean.compare(wb, wa);
+            boolean ta = todayNew.contains(aId) || today.equals(local(ra.optLong("time")));
+            boolean tb = todayNew.contains(bId) || today.equals(local(rb.optLong("time")));
+            if (ta != tb) return Boolean.compare(tb, ta);
+            int cmpS = Double.compare(stability(ra), stability(rb));
+            if (cmpS != 0) return cmpS;
+            int cmpT = Long.compare(ra.optLong("time"), rb.optLong("time"));
+            if (cmpT != 0) return cmpT;
+            return aId.compareTo(bId);
+        });
+        return candidates.size() > limit ? new ArrayList<>(candidates.subList(0, limit)) : candidates;
+    }
+
+    /** Returns all valid cards newly learned today (weak/missed first, no 8-card cap). */
+    public static List<String> todayLearned(JSONObject bank, JSONObject state, long now) {
+        if (bank == null || state == null) return Collections.emptyList();
+        String date = local(now).toString();
+        if (!date.equals(state.optString("date"))) return Collections.emptyList();
+        JSONArray raw = state.optJSONArray("todayLearned");
+        if (raw == null || raw.length() == 0) return Collections.emptyList();
+        Map<String, JSONObject> lookup = new HashMap<>();
+        for (String part : new String[]{"cards", "quiz"}) {
+            JSONArray data = arr(bank, part);
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject q = data.optJSONObject(i);
+                if (q != null && !q.optBoolean("extra") && !q.optString("id").isEmpty()) {
+                    lookup.put(q.optString("id"), q);
+                }
+            }
+        }
+        JSONObject records = obj(state, "records"), done = obj(obj(state, "days"), date);
+        List<String> ids = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < raw.length(); i++) {
+            String id = raw.optString(i);
+            if (!id.isEmpty() && lookup.containsKey(id) && seen.add(id)) ids.add(id);
+        }
+        List<String> weakNew = new ArrayList<>(), solidNew = new ArrayList<>();
+        for (String id : ids) {
+            JSONObject r = records.optJSONObject(id);
+            boolean isWeak = done.optInt(id, 2) < 2 || (r != null && (r.optInt("rating") < 2 || r.optInt("misses") > 0));
+            if (isWeak) weakNew.add(id);
+            else solidNew.add(id);
+        }
+        weakNew.addAll(solidNew);
+        return weakNew;
+    }
+
+    /** Short bedtime review prioritizing today's newly learned weak cards, other weak cards, today's new cards, then high-risk items. */
     public static List<String> bedtime(JSONObject bank, JSONObject state, long now) {
         if (bank == null || state == null) return Collections.emptyList();
         LocalDate today = local(now);
@@ -365,17 +448,39 @@ public final class Planner {
         JSONObject records = obj(state, "records"), done = obj(obj(state, "days"), date);
         JSONObject timing = state.optJSONObject("timing");
         long tomorrowEnd = today.plusDays(2).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        List<String> todayNewList = todayLearned(bank, state, now);
+        Set<String> todayNewSet = new HashSet<>(todayNewList);
+
+        List<String> todayNewWeak = new ArrayList<>(), todayNewSolid = new ArrayList<>();
+        for (String id : todayNewList) {
+            if (!pool.containsKey(id)) continue;
+            JSONObject r = records.optJSONObject(id);
+            boolean isWeak = done.optInt(id, 2) < 2 || (r != null && (r.optInt("rating") < 2 || r.optInt("misses") > 0));
+            if (isWeak) todayNewWeak.add(id);
+            else todayNewSolid.add(id);
+        }
+
         List<String> todayWeak = new ArrayList<>();
         for (String id : (Iterable<String>) done::keys) {
-            if (pool.containsKey(id) && done.optInt(id, 2) < 2) todayWeak.add(id);
+            if (pool.containsKey(id) && done.optInt(id, 2) < 2 && !todayNewSet.contains(id)) todayWeak.add(id);
         }
         todayWeak.sort(Comparator.comparingInt((String id) -> done.optInt(id, 2)).thenComparing(id -> id));
+
         LinkedHashSet<String> picked = new LinkedHashSet<>();
         int spent = 0;
-        for (String id : todayWeak) {
+        for (String id : todayNewWeak) {
             if (picked.size() >= 8) break;
             picked.add(id);
             spent += cost(pool.get(id), timing, true);
+        }
+        for (String id : todayWeak) {
+            if (picked.size() >= 8) break;
+            if (picked.add(id)) spent += cost(pool.get(id), timing, true);
+        }
+        for (String id : todayNewSolid) {
+            if (picked.size() >= 8) break;
+            if (picked.size() >= 5 && spent >= 300) break;
+            if (picked.add(id)) spent += cost(pool.get(id), timing, true);
         }
         List<String> candidates = new ArrayList<>();
         Map<String, Double> risk = new HashMap<>();
@@ -536,6 +641,290 @@ public final class Planner {
                 "d",round2(newD), "s",round2(newS));
     }
 
+    /** First-time entry into FSRS after passing a learn-batch quiz (no Easy-jump on immediate recall). */
+    public static JSONObject answerLearned(int rating, long now,
+            JSONObject bank, JSONObject profile, boolean assisted, boolean hadMiss) {
+        if (rating < 0 || rating > 2) throw new IllegalArgumentException("评分应为 0、1 或 2");
+        if (rating < 2) {
+            return answer(null, rating, now, bank, profile, assisted, -1, 0);
+        }
+        LocalDate today = local(now);
+        long tomorrow = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        if (hadMiss) {
+            return json("stage",0, "due",tomorrow, "rating",2, "time",now,
+                    "lastMiss",now, "misses",1, "clean",0,
+                    "d",round2(initDifficulty(2)), "s",0.9);
+        }
+        double newD = initDifficulty(assisted ? 2 : 3);
+        double newS = assisted ? 1.0 : FSRS_W[1];
+        return json("stage",1, "due",tomorrow, "rating",2, "time",now,
+                "lastMiss",0L, "misses",0, "clean",1,
+                "d",round2(newD), "s",round2(newS));
+    }
+
+    /** Card explicitly marked as already known during chapter learning (longer initial interval, exam-capped). */
+    public static JSONObject answerKnown(long now, JSONObject bank, JSONObject profile) {
+        LocalDate today = local(now);
+        boolean exam = false;
+        long daysLeft = -1;
+        if (bank != null) {
+            JSONObject active = stage(bank, profile, today.toString());
+            if ("exam".equals(active.optString("goal")) && !active.isNull("left")) {
+                exam = true;
+                daysLeft = active.optLong("left", -1);
+            }
+        }
+        double targetR = exam ? (daysLeft <= 5 ? 0.95 : 0.93) : 0.90;
+        double newD = initDifficulty(4);
+        double newS = 6.5;
+        int ivl = applyExamCap(intervalDays(newS, targetR), newS, exam, daysLeft);
+        long due = today.plusDays(ivl).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        return json("stage",stageFromStability(newS, true, false), "due",due, "rating",2, "time",now,
+                "lastMiss",0L, "misses",0, "clean",1,
+                "d",round2(newD), "s",round2(newS));
+    }
+
+    private static int firstPage(JSONObject q) {
+        int page = q.optInt("page", 0);
+        if (page > 0) return page;
+        JSONArray pages = q.optJSONArray("pages");
+        if (pages != null) {
+            for (int i = 0; i < pages.length(); i++) {
+                int p = pages.optInt(i, 0);
+                if (p > 0) return p;
+            }
+        }
+        int fromRef = BankIO.extractPage(q.optString("ref"));
+        return fromRef > 0 ? fromRef : Integer.MAX_VALUE;
+    }
+
+    public static boolean isVariant(JSONObject q) {
+        return q != null && (q.optBoolean("variant") || q.optString("sourceType").contains("变式"));
+    }
+
+    public static boolean hasVariants(JSONObject bank) {
+        if (bank == null) return false;
+        for (String part : new String[]{"cards", "quiz"}) {
+            JSONArray data = arr(bank, part);
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject q = data.optJSONObject(i);
+                if (q != null && !q.optBoolean("extra") && isVariant(q)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Chapter cards ordered by slide page / original order with same-concept items grouped together. */
+    public static List<JSONObject> chapterCards(JSONObject bank, int chapter, boolean keyOnly) {
+        return chapterCards(bank, chapter, keyOnly, true);
+    }
+
+    public static List<JSONObject> chapterCards(JSONObject bank, int chapter, boolean keyOnly, boolean includeVariants) {
+        if (bank == null || chapter <= 0) return Collections.emptyList();
+        List<JSONObject> allRaw = new ArrayList<>();
+        Map<JSONObject, Integer> origIndex = new HashMap<>();
+        int idx = 0;
+        for (String part : new String[]{"cards", "quiz"}) {
+            JSONArray data = arr(bank, part);
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject q = data.optJSONObject(i);
+                if (q == null || q.optBoolean("extra") || q.optString("id").isEmpty()) continue;
+                if (q.optInt("ch") != chapter) continue;
+                if (keyOnly && !q.optBoolean("key")) continue;
+                allRaw.add(q);
+                origIndex.put(q, idx++);
+            }
+        }
+        List<JSONObject> raw = allRaw;
+        if (!includeVariants) {
+            List<JSONObject> coreOnly = new ArrayList<>();
+            for (JSONObject q : allRaw) if (!isVariant(q)) coreOnly.add(q);
+            if (!coreOnly.isEmpty()) raw = coreOnly;
+        }
+        raw.sort((x, y) -> {
+            int px = firstPage(x), py = firstPage(y);
+            if (px != py) return Integer.compare(px, py);
+            return Integer.compare(origIndex.get(x), origIndex.get(y));
+        });
+        Map<String, List<JSONObject>> byConcept = new HashMap<>();
+        for (JSONObject q : raw) {
+            String concept = q.optString("concept").trim();
+            if (!concept.isEmpty()) {
+                byConcept.computeIfAbsent(concept, k -> new ArrayList<>()).add(q);
+            }
+        }
+        List<JSONObject> ordered = new ArrayList<>(raw.size());
+        Set<String> emittedConcepts = new HashSet<>();
+        for (JSONObject q : raw) {
+            String concept = q.optString("concept").trim();
+            if (concept.isEmpty()) {
+                ordered.add(q);
+            } else if (emittedConcepts.add(concept)) {
+                ordered.addAll(byConcept.get(concept));
+            }
+        }
+        return ordered;
+    }
+
+    /** Packs ordered cards into ~5-card elastic batches (4-7) without splitting concepts unnecessarily. */
+    public static List<List<JSONObject>> chapterBatches(List<JSONObject> orderedCards) {
+        if (orderedCards == null || orderedCards.isEmpty()) return Collections.emptyList();
+        List<List<JSONObject>> units = new ArrayList<>();
+        int i = 0;
+        while (i < orderedCards.size()) {
+            JSONObject first = orderedCards.get(i);
+            String concept = first.optString("concept").trim();
+            if (concept.isEmpty()) {
+                List<JSONObject> single = new ArrayList<>(1);
+                single.add(first);
+                units.add(single);
+                i++;
+                continue;
+            }
+            List<JSONObject> cluster = new ArrayList<>();
+            while (i < orderedCards.size() && concept.equals(orderedCards.get(i).optString("concept").trim())) {
+                cluster.add(orderedCards.get(i));
+                i++;
+            }
+            if (cluster.size() <= 7) {
+                units.add(cluster);
+            } else {
+                for (int j = 0; j < cluster.size(); j += 5) {
+                    units.add(new ArrayList<>(cluster.subList(j, Math.min(cluster.size(), j + 5))));
+                }
+            }
+        }
+        List<List<JSONObject>> batches = new ArrayList<>();
+        List<JSONObject> current = new ArrayList<>();
+        for (List<JSONObject> unit : units) {
+            int combined = current.size() + unit.size();
+            if (current.isEmpty() || combined <= 5 || (current.size() < 4 && combined <= 7)) {
+                current.addAll(unit);
+            } else {
+                batches.add(current);
+                current = new ArrayList<>(unit);
+            }
+        }
+        if (!current.isEmpty()) batches.add(current);
+        if (batches.size() >= 2) {
+            List<JSONObject> last = batches.get(batches.size() - 1);
+            List<JSONObject> prev = batches.get(batches.size() - 2);
+            if (last.size() <= 2 && prev.size() + last.size() <= 7) {
+                prev.addAll(last);
+                batches.remove(batches.size() - 1);
+            }
+        }
+        return batches;
+    }
+
+    /** Returns the next unlearned batch of IDs for a chapter. */
+    public static List<String> nextLearnBatch(JSONObject bank, JSONObject records, int chapter, boolean keyOnly) {
+        return nextLearnBatch(bank, records, chapter, keyOnly, true);
+    }
+
+    public static List<String> nextLearnBatch(JSONObject bank, JSONObject records, int chapter, boolean keyOnly, boolean includeVariants) {
+        List<JSONObject> all = chapterCards(bank, chapter, keyOnly, includeVariants);
+        List<JSONObject> unlearned = new ArrayList<>();
+        for (JSONObject q : all) {
+            String id = q.optString("id");
+            if (records == null || !records.has(id)) unlearned.add(q);
+        }
+        List<List<JSONObject>> batches = chapterBatches(unlearned);
+        if (batches.isEmpty()) return Collections.emptyList();
+        List<String> ids = new ArrayList<>(batches.get(0).size());
+        for (JSONObject q : batches.get(0)) ids.add(q.optString("id"));
+        return ids;
+    }
+
+    /** Picks up to limit unlearned variant cards sharing a concept with the current learn batch. */
+    public static List<String> batchConceptVariants(JSONObject bank, JSONObject records, int chapter,
+            Collection<String> batchIds, int limit) {
+        if (bank == null || chapter <= 0 || batchIds == null || batchIds.isEmpty() || limit <= 0) {
+            return Collections.emptyList();
+        }
+        Set<String> excluded = new HashSet<>(batchIds);
+        Set<String> concepts = new HashSet<>();
+        List<JSONObject> candidates = new ArrayList<>();
+        for (String part : new String[]{"cards", "quiz"}) {
+            JSONArray data = arr(bank, part);
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject q = data.optJSONObject(i);
+                if (q == null || q.optBoolean("extra")) continue;
+                String id = q.optString("id");
+                if (excluded.contains(id) && !q.optString("concept").trim().isEmpty()) {
+                    concepts.add(q.optString("concept").trim());
+                }
+            }
+        }
+        if (concepts.isEmpty()) return Collections.emptyList();
+        for (String part : new String[]{"cards", "quiz"}) {
+            JSONArray data = arr(bank, part);
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject q = data.optJSONObject(i);
+                if (q == null || q.optBoolean("extra") || q.optInt("ch") != chapter) continue;
+                String id = q.optString("id");
+                if (id.isEmpty() || excluded.contains(id) || !isVariant(q)) continue;
+                if (records != null && records.has(id)) continue;
+                if (!concepts.contains(q.optString("concept").trim())) continue;
+                candidates.add(q);
+            }
+        }
+        candidates.sort((x, y) -> {
+            String kx = kind(x), ky = kind(y);
+            int rx = (kx.equals("quiz") || kx.equals("judge")) ? 0 : kx.equals("cloze") ? 1 : 2;
+            int ry = (ky.equals("quiz") || ky.equals("judge")) ? 0 : ky.equals("cloze") ? 1 : 2;
+            if (rx != ry) return Integer.compare(rx, ry);
+            int px = x.optInt("priority", x.optBoolean("key") ? 2 : 1);
+            int py = y.optInt("priority", y.optBoolean("key") ? 2 : 1);
+            if (px != py) return Integer.compare(py, px);
+            return x.optString("id").compareTo(y.optString("id"));
+        });
+        List<String> out = new ArrayList<>();
+        Set<String> usedConcepts = new HashSet<>();
+        for (JSONObject q : candidates) {
+            if (out.size() >= limit) break;
+            String c = q.optString("concept").trim();
+            if (usedConcepts.add(c)) out.add(q.optString("id"));
+        }
+        for (JSONObject q : candidates) {
+            if (out.size() >= limit) break;
+            String id = q.optString("id");
+            if (!out.contains(id)) out.add(id);
+        }
+        return out;
+    }
+
+    /** Aggregates per-chapter and course-wide learning progress. */
+    public static JSONObject learnProgress(JSONObject bank, JSONObject records, boolean keyOnly) {
+        return learnProgress(bank, records, keyOnly, true);
+    }
+
+    public static JSONObject learnProgress(JSONObject bank, JSONObject records, boolean keyOnly, boolean includeVariants) {
+        JSONArray topics = arr(bank, "topics");
+        JSONArray chapterList = new JSONArray();
+        int totalAll = 0, learnedAll = 0, unlearnedAll = 0, nextChapter = 0;
+        for (int ch = 1; ch <= topics.length(); ch++) {
+            List<JSONObject> cards = chapterCards(bank, ch, keyOnly, includeVariants);
+            List<JSONObject> unlearnedCards = new ArrayList<>();
+            int learned = 0;
+            for (JSONObject q : cards) {
+                if (records != null && records.has(q.optString("id"))) learned++;
+                else unlearnedCards.add(q);
+            }
+            int total = cards.size();
+            int unlearned = unlearnedCards.size();
+            int batchesLeft = unlearned == 0 ? 0 : chapterBatches(unlearnedCards).size();
+            totalAll += total;
+            learnedAll += learned;
+            unlearnedAll += unlearned;
+            if (nextChapter == 0 && unlearned > 0) nextChapter = ch;
+            chapterList.put(json("ch",ch, "title",topics.optString(ch - 1),
+                    "total",total, "learned",learned, "unlearned",unlearned, "batchesLeft",batchesLeft));
+        }
+        return json("total",totalAll, "learned",learnedAll, "unlearned",unlearnedAll,
+                "nextChapter",nextChapter, "chapters",chapterList);
+    }
+
     // Keep the browser's stable per-day tiebreaker so migrating progress doesn't reshuffle plans.
     private static double tie(String key) {
         int n = 17;
@@ -680,8 +1069,9 @@ public final class Planner {
                 chosen.add(new Candidate(q,0,k.optString("why"),k.optString("section",kind(q)),cost(q,timing,true)));
             }
         }
-        boolean brief = minutes <= 5, quickStart = brief, recentMath = false, anyDone = false;
-        Set<String> weakConcepts = new HashSet<>(), knownConcepts = new HashSet<>(), practicedTodayConcepts = new HashSet<>();
+        boolean brief = minutes <= 5, anyDone = false;
+        int learnedSize = 0, unlearned = 0;
+        Set<String> practicedTodayConcepts = new HashSet<>();
         for (String id : (Iterable<String>) done::keys) {
             JSONObject q = pool.get(id);
             if (q == null) continue;
@@ -691,104 +1081,87 @@ public final class Planner {
         for (JSONObject q : pool.values()) {
             String id = q.optString("id");
             if (done.has(id)) anyDone = true;
-            JSONObject r = records.optJSONObject(id);
-            if (r == null) continue;
-            if (brief) {
-                long ago = ChronoUnit.DAYS.between(local(r.optLong("time")),today);
-                if (ago != 0) quickStart = false;
-                if (ago <= 2 && kind(q).equals("math")) recentMath = true;
-            }
-            String concept = q.optString("concept");
-            if (concept.isEmpty()) continue;
-            if (weak(r)) weakConcepts.add(concept);
-            else if (r.optInt("rating") == 2 && r.optLong("due") > now) knownConcepts.add(concept);
+            if (records.optJSONObject(id) != null) learnedSize++;
+            else unlearned++;
         }
 
-        List<Candidate> due = new ArrayList<>(), fresh = new ArrayList<>(), fallback = new ArrayList<>();
-        boolean untried = false;
+        // Daily review strictly schedules already-learned cards only, plus same-concept derived variants once learned.
+        Set<String> weakLearnedConcepts = new HashSet<>(), matureLearnedConcepts = new HashSet<>();
+        for (JSONObject q : pool.values()) {
+            JSONObject r = records.optJSONObject(q.optString("id"));
+            if (r == null) continue;
+            String c = q.optString("concept").trim();
+            if (c.isEmpty()) continue;
+            if (weak(r)) weakLearnedConcepts.add(c);
+            else if (r.optInt("rating") == 2 && r.optInt("clean") >= 2) matureLearnedConcepts.add(c);
+        }
+        List<Candidate> due = new ArrayList<>(), variantPool = new ArrayList<>();
         for (JSONObject q : pool.values()) {
             String id = q.optString("id");
             if (done.has(id)) continue;
-            String type = kind(q), concept = q.optString("concept");
-            boolean target = focus.containsKey(id), phase = chapters.contains(q.optInt("ch"));
+            String concept = q.optString("concept");
+            String conceptKey = concept.trim();
+            JSONObject r = records.optJSONObject(id);
+            if (r == null) {
+                if (isVariant(q) && !conceptKey.isEmpty() && !practicedTodayConcepts.contains(conceptKey)) {
+                    boolean weakMatch = weakLearnedConcepts.contains(conceptKey);
+                    boolean matureMatch = matureLearnedConcepts.contains(conceptKey);
+                    if (weakMatch || matureMatch) {
+                        int tier = q.optInt("priority", q.optBoolean("key") ? 2 : 1);
+                        double jitter = tie(date + "|v|" + id);
+                        double vScore = (weakMatch ? 300 : 100) + tier * 20 + jitter;
+                        String vWhy = weakMatch ? "同考点薄弱 · 换问法巩固" : "防背题面 · 派生变式";
+                        variantPool.add(new Candidate(q, vScore, vWhy, "variant", cost(q, timing, false)));
+                    }
+                }
+                continue;
+            }
+            boolean phase = chapters.contains(q.optInt("ch"));
             boolean key = q.optBoolean("key"), inClass = classroom.contains(id);
             int tier = q.optInt("priority");
             if (tier <= 0) tier = key ? 2 : 1;
             boolean high = tier == 3 || key || inClass;
             int priority = exam ? tier * 45 + (key ? 24 : 0) : tier * 8;
             double jitter = tie(date + "|" + id);
-            JSONObject r = records.optJSONObject(id);
-            if (r != null) {
-                boolean finalReview = endgame && high &&
-                        (inClass || ChronoUnit.DAYS.between(local(r.optLong("time")),today) >= 2);
-                long review = r.optLong("due");
-                if (review > now && !finalReview) continue;
-                boolean weak = weak(r);
-                // Sibling burying: avoid testing a healthy card on the same concept twice in one day.
-                if (!endgame && !weak && !concept.isEmpty() && practicedTodayConcepts.contains(concept.trim())) continue;
-                int rating = r.optInt("rating");
-                long over = Math.max(0,Math.min(14,ChronoUnit.DAYS.between(local(review),today)));
-                String why = rating == 0 ? "上次没记住" : rating == 1 ? "上次有点模糊"
-                        : weak ? "错后再测" : review <= now ? "到期复习" : "考前回看";
-                double elapsedDays = Math.max(0.0, (now - r.optLong("time")) / MS_PER_DAY);
-                double rNow = retrievability(elapsedDays, stability(r));
-                double score = (weak ? 500 : 0) + (2-rating)*75 + Math.min(r.optInt("misses"),6)*12
-                        + over*30 + priority + (phase ? 35 : 0) + (endgame && inClass ? 270 : 0)
-                        + (1.0 - rNow) * 260.0 + jitter;
-                due.add(new Candidate(q,score,why,weak ? "weak" : "due",cost(q,timing,true)));
-                continue;
-            }
-            boolean related = weakConcepts.contains(concept);
-            double score = priority + WEIGHTS[GOALS.indexOf(goal)][KINDS.indexOf(type)] + jitter*12;
-            if (first.contains(id)) score += 15;
-            if (phase) score += 200;
-            if (related) score += 155;
-            else if (knownConcepts.contains(concept)) score -= 85;
-            if (target) score = 1100 - focus.get(id);
-            if (quickStart && type.equals("cloze") && !apply) score += exam && !endgame ? 1000 : 60;
-            if (brief && exam && inClass && !quickStart) score += 1200;
-            if (near && high) score += 80;
-            if (endgame && inClass) score += 500;
-            String why = target ? (inClass ? "课堂原题" : "阶段必练") : related ? "同考点换问法"
-                    : endgame ? "考前重点" : phase ? "本阶段新题" : key ? "重点新题"
-                    : apply ? "解题训练" : "尚未练过";
-            Candidate candidate = new Candidate(q,score,why,inClass ? "classroom" : type,cost(q,timing,false));
-            if (endgame && !high && !related && !target) fallback.add(candidate);
-            else fresh.add(candidate);
-            if (exam && inClass) untried = true;
+            boolean finalReview = endgame && high &&
+                    (inClass || ChronoUnit.DAYS.between(local(r.optLong("time")),today) >= 2);
+            long review = r.optLong("due");
+            if (review > now && !finalReview) continue;
+            boolean weak = weak(r);
+            // Sibling burying: avoid testing a healthy card on the same concept twice in one day.
+            if (!endgame && !weak && !conceptKey.isEmpty() && practicedTodayConcepts.contains(conceptKey)) continue;
+            int rating = r.optInt("rating");
+            long over = Math.max(0,Math.min(14,ChronoUnit.DAYS.between(local(review),today)));
+            String why = rating == 0 ? "上次没记住" : rating == 1 ? "上次有点模糊"
+                    : weak ? "错后再测" : review <= now ? "到期复习" : "考前回看";
+            double elapsedDays = Math.max(0.0, (now - r.optLong("time")) / MS_PER_DAY);
+            double rNow = retrievability(elapsedDays, stability(r));
+            double score = (weak ? 500 : 0) + (2-rating)*75 + Math.min(r.optInt("misses"),6)*12
+                    + over*30 + priority + (phase ? 35 : 0) + (endgame && inClass ? 270 : 0)
+                    + (1.0 - rNow) * 260.0 + jitter;
+            due.add(new Candidate(q,score,why,weak ? "weak" : "due",cost(q,timing,true)));
         }
         int minSec = Integer.MAX_VALUE;
         Comparator<Candidate> rank = Comparator.comparingDouble((Candidate c) -> c.score).reversed()
                 .thenComparing(c -> c.id);
-        for (List<Candidate> bucket : Arrays.asList(due,fresh,fallback)) {
-            bucket.sort(rank);
-            for (Candidate c : bucket) minSec = Math.min(minSec,c.seconds);
-        }
+        due.sort(rank);
+        variantPool.sort(rank);
+        for (Candidate c : due) minSec = Math.min(minSec,c.seconds);
 
-        // Reserve time for overdue work, even when the first item is a long written exercise.
-        double share = endgame && !untried ? 1 : goal.equals("memory") ? 0.7 : 0.52;
-        Candidate top = null;
-        for (Candidate c : due) if (c.seconds <= chosen.remaining) { top = c; break; }
-        double reserved = Math.max(Math.max(0,chosen.remaining)*share, top == null ? 0 : top.seconds);
-        if (brief && exam && !endgame && !untried && !quickStart && !recentMath) {
-            for (Candidate c : fresh) {
-                if (!c.math || !focus.containsKey(c.id) || c.seconds > chosen.remaining) continue;
-                if (top != null && top.section.equals("weak")) chosen.add(top);
-                if (c.seconds <= chosen.remaining) chosen.add(c);
-                break;
-            }
-        }
-        chosen.fill(due,reserved,false,Integer.MAX_VALUE);
-        int limit = apply ? Math.max(1,minutes/6) : exam && focus.size() > 5 ? 2 : 1;
-        chosen.fill(fresh,chosen.remaining,true,limit);
         chosen.fill(due,chosen.remaining,false,Integer.MAX_VALUE);
-        chosen.fill(fresh,chosen.remaining,false,Integer.MAX_VALUE);
-        if (chosen.ids.isEmpty() && !anyDone) chosen.fill(fallback,chosen.remaining,true,Integer.MAX_VALUE);
+        int variantAdded = 0;
+        for (Candidate vc : variantPool) {
+            if (variantAdded >= 3 || chosen.remaining <= 0) break;
+            if (chosen.ids.contains(vc.id) || vc.seconds > chosen.remaining) continue;
+            if (chosen.concepts.contains(vc.concept)) continue;
+            chosen.add(vc);
+            variantAdded++;
+        }
         int postponed = 0;
         for (Candidate c : due) if (!chosen.ids.contains(c.id)) postponed++;
-        return json("date",date, "minutes",minutes, "items",chosen.items(), "waiting",due.size(),
+        return json("v",2, "date",date, "minutes",minutes, "items",chosen.items(), "waiting",due.size(),
                 "postponed",postponed, "minSec",minSec == Integer.MAX_VALUE ? JSONObject.NULL : minSec,
-                "poolSize",pool.size());
+                "poolSize",pool.size(), "learnedSize",learnedSize, "unlearned",unlearned);
     }
 
     /** Short optional drills prioritize due questions while leaving one slot for an unseen card. */

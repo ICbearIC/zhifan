@@ -40,7 +40,7 @@ final class Pages {
         return topics.length()+" 章  ·  "+a.lookup.size()+" 题     "+info;
     }
     String section(String k){
-        return "classroom".equals(k)?"课堂选择":"weak".equals(k)?"薄弱题复测":"due".equals(k)?"到期复习":Planner.label(k);
+        return "classroom".equals(k)?"课堂选择":"weak".equals(k)?"薄弱题复测":"due".equals(k)?"到期复习":"variant".equals(k)?"派生变式巩固":Planner.label(k);
     }
 
     /** The glyph rides the existing press spring. Its advance stays fixed so the label never shifts. */
@@ -113,47 +113,49 @@ final class Pages {
         boolean extra=draft!=null&&draft.optBoolean("extraPractice")&&pending>0;
         boolean finished=left.isEmpty()&&(pending==0||extra);
         int remaining=Math.max(left.size(),pending);
-        LinearLayout hero=u.card(),top=u.row(),copy=u.col();u.pad(hero,20,16,20,16);
-        // The pressed lens expands into the padding. Clip only to the outer card.
-        hero.setClipToPadding(false);hero.setClipChildren(false);
-        copy.addView(u.text(finished&&!all.isEmpty()?"今日已完成":"今日练习",22,u.ink,true));copy.addView(u.gap(8));
-        String caption=all.isEmpty()?"当前计划内暂无待练题":
-                extra?"加练还剩 "+remaining+" 次 · 约 "+mins+" 分钟":
-                finished?"已练 "+done+" 题，明天继续":
-                "还剩 "+remaining+" 次练习 · 约 "+mins+" 分钟"+(repeats>0?"，含重练":"");
-        copy.addView(u.text(caption,15,u.muted,false));u.weight(top,copy);
-        if(!all.isEmpty())top.addView(new Motion.Ring(u,done,all.size(),true),u.dp(72),u.dp(72));
-        hero.addView(top);hero.addView(u.gap(15));
-        String action=all.isEmpty()?"自由练习":explanation?"查看本轮解析":extra?"继续加练":
-                finished?"再练一遍":draft!=null||done>0?"继续练习":"开始练习";
-        TextView begin=u.clearButton(action,()->{
-            if(all.isEmpty())a.open(this::free);
-            else if(draft!=null)a.resume(true);
-            else if(finished)a.start(all,"今日重练");
-            else a.begin(left,"今日练习",true,null);
-        });
-        begin.setMinHeight(u.dp(50));begin.setTextSize(17);begin.setContentDescription(action);
-        SpannableStringBuilder play=new SpannableStringBuilder("▶  ").append(action);
-        Object mark=begin.getBackground() instanceof Liquid?new PlayMark((Liquid)begin.getBackground())
-                :new android.text.style.RelativeSizeSpan(.74f);
-        play.setSpan(mark,0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        begin.setText(play);hero.addView(begin);
-        l.addView(hero);
+        boolean reviewActive=!all.isEmpty()&&(!finished||explanation||extra);
+        boolean keyOnly=a.learnKeyOnly();
+        boolean includeVariants=a.learnIncludeVariants();
+        JSONObject learnProg=Planner.learnProgress(bank,a.records(),keyOnly,includeVariants);
+        JSONObject learnDraft=a.state.optJSONObject("learnDraft");
+        boolean hasLearnDraft=Learn.isDraftValid(a,learnDraft);
+
+        LinearLayout reviewCard=buildReviewCard(all,left,done,remaining,mins,repeats,explanation,extra,finished,draft,reviewActive,learnProg.optInt("unlearned"));
+        LinearLayout learnCard=buildLearnCard(learnProg,learnDraft,hasLearnDraft,keyOnly,includeVariants,!reviewActive);
+
+        if(reviewActive){
+            l.addView(reviewCard);
+            l.addView(u.gap(14));
+            l.addView(learnCard);
+        }else{
+            l.addView(learnCard);
+            l.addView(u.gap(14));
+            l.addView(reviewCard);
+        }
         boolean hasTodayWeak=false;
         for(String k:(Iterable<String>)answers::keys)if(answers.optInt(k,2)<2){hasTodayWeak=true;break;}
-        if(finished||hasTodayWeak){
-            List<String> bedtime=Planner.bedtime(bank,a.state,System.currentTimeMillis());
+        long nowMs=System.currentTimeMillis();
+        List<String> todayNew=Planner.todayLearned(bank,a.state,nowMs);
+        if(finished||hasTodayWeak||!todayNew.isEmpty()){
+            List<String> bedtime=Planner.bedtime(bank,a.state,nowMs);
             if(!bedtime.isEmpty()){
                 l.addView(u.gap(14));
                 LinearLayout bed=u.card(),bedRow=u.row(),bedCopy=u.col();
                 u.pad(bed,18,14,18,14);
                 bedCopy.addView(u.text("睡前 5 分钟巩固",16,u.ink,true));
                 bedCopy.addView(u.gap(4));
-                bedCopy.addView(u.text("今日薄弱与明日最易忘 · "+bedtime.size()+" 题",13,u.muted,false));
+                String bedSub=!todayNew.isEmpty()
+                        ?"优先今日新学 "+todayNew.size()+" 题与明日易忘 · 精选 "+bedtime.size()+" 题"
+                        :"今日薄弱与明日最易忘 · "+bedtime.size()+" 题";
+                bedCopy.addView(u.text(bedSub,13,u.muted,false));
                 u.weight(bedRow,bedCopy);
                 bedRow.addView(u.space(10));
                 bedRow.addView(u.pill("去巩固",()->{Notifier.cancelBedtimeReminder(a);a.start(bedtime,"睡前巩固");}));
                 bed.addView(bedRow);
+                if(!todayNew.isEmpty()){
+                    bed.addView(u.gap(10));
+                    bed.addView(u.button("今日新学全刷 · "+todayNew.size()+" 题",false,()->a.start(todayNew,"今日新学快刷")));
+                }
                 l.addView(bed);
             }
         }
@@ -170,6 +172,138 @@ final class Pages {
             menu(next,"history","继续上次练习",a.state.optJSONObject("draft").optString("title"),()->a.resume(false));l.addView(next);
         }
         return a.scroll(l);
+    }
+    private LinearLayout buildReviewCard(List<String> all,List<String> left,int done,int remaining,int mins,
+                                         int repeats,boolean explanation,boolean extra,boolean finished,
+                                         JSONObject draft,boolean primary,int unlearned){
+        if(!primary){
+            LinearLayout card=u.card(),row=u.row(),copy=u.col();
+            u.pad(card,18,14,18,14);
+            String title=all.isEmpty()?(unlearned>0?"今日暂无复习":"复习已清空"):"今日复习已完成";
+            String caption=all.isEmpty()?(unlearned>0?"学完的新考点会在次日进入复习":"已学内容均在记忆期内"):"今日已复习 "+done+" 题，明天继续";
+            copy.addView(u.text(title,16,u.ink,true));
+            copy.addView(u.gap(4));
+            copy.addView(u.text(caption,13,u.muted,false));
+            u.weight(row,copy);
+            if(!all.isEmpty()){
+                row.addView(u.space(10));
+                row.addView(u.pill("再练一遍",()->a.start(all,"今日重练")));
+            }
+            card.addView(row);
+            return card;
+        }
+        LinearLayout hero=u.card(),top=u.row(),copy=u.col();u.pad(hero,20,16,20,16);
+        hero.setClipToPadding(false);hero.setClipChildren(false);
+        copy.addView(u.text("今日复习",22,u.ink,true));copy.addView(u.gap(8));
+        String caption=extra?"加练还剩 "+remaining+" 次 · 约 "+mins+" 分钟":
+                "还剩 "+remaining+" 次复习 · 约 "+mins+" 分钟"+(repeats>0?"，含重练":"");
+        copy.addView(u.text(caption,15,u.muted,false));u.weight(top,copy);
+        top.addView(new Motion.Ring(u,done,all.size(),true),u.dp(72),u.dp(72));
+        hero.addView(top);hero.addView(u.gap(15));
+        String action=explanation?"查看本轮解析":extra?"继续加练":draft!=null||done>0?"继续复习":"开始复习";
+        TextView begin=u.clearButton(action,()->{
+            if(draft!=null)a.resume(true);
+            else a.begin(left,"今日复习",true,null);
+        });
+        begin.setMinHeight(u.dp(50));begin.setTextSize(17);begin.setContentDescription(action);
+        SpannableStringBuilder play=new SpannableStringBuilder("▶  ").append(action);
+        Object mark=begin.getBackground() instanceof Liquid?new PlayMark((Liquid)begin.getBackground())
+                :new android.text.style.RelativeSizeSpan(.74f);
+        play.setSpan(mark,0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        begin.setText(play);hero.addView(begin);
+        return hero;
+    }
+    private LinearLayout buildLearnCard(JSONObject learnProg,JSONObject learnDraft,boolean hasDraft,boolean keyOnly,boolean includeVariants,boolean primary){
+        int total=learnProg.optInt("total");
+        int learned=learnProg.optInt("learned");
+        int unlearned=learnProg.optInt("unlearned");
+        JSONArray chapters=arr(learnProg,"chapters");
+        int recCh=0;
+        if(hasDraft){
+            recCh=learnDraft.optInt("chapter",0);
+        }else{
+            int lastCh=a.lastLearnChapter();
+            if(lastCh>0){
+                for(int i=0;i<chapters.length();i++){
+                    JSONObject item=chapters.optJSONObject(i);
+                    if(item!=null&&item.optInt("ch")==lastCh&&item.optInt("unlearned")>0){recCh=lastCh;break;}
+                }
+            }
+            if(recCh==0)recCh=learnProg.optInt("nextChapter",0);
+            if(recCh==0&&chapters.length()>0)recCh=1;
+        }
+        final int targetCh=recCh;
+        String chTitle="";
+        int chLeft=0;
+        for(int i=0;i<chapters.length();i++){
+            JSONObject item=chapters.optJSONObject(i);
+            if(item!=null&&item.optInt("ch")==targetCh){
+                chTitle=item.optString("title");
+                chLeft=item.optInt("unlearned");
+                break;
+            }
+        }
+        final int targetLeft=chLeft;
+        final boolean allDone=unlearned==0;
+        Runnable openLearn=()->{
+            if(hasDraft){
+                a.startLearnBatch(learnDraft.optInt("chapter",targetCh),learnDraft.optBoolean("keyOnly"),
+                        learnDraft.optBoolean("includeVariants",includeVariants),
+                        strings(arr(learnDraft,"batchIds")),learnDraft);
+                return;
+            }
+            if(targetCh<=0){a.open(()->Learn.chaptersPage(a));return;}
+            if(allDone||targetLeft==0){a.startLearnPreview(targetCh,keyOnly);return;}
+            List<String> batch=Planner.nextLearnBatch(bank,a.records(),targetCh,keyOnly,includeVariants);
+            if(batch.isEmpty())a.startLearnPreview(targetCh,keyOnly);
+            else a.startLearnBatch(targetCh,keyOnly,includeVariants,batch,null);
+        };
+        if(!primary){
+            LinearLayout card=u.card(),row=u.row(),copy=u.col();
+            u.pad(card,18,14,18,14);
+            copy.addView(u.text("按章学习",16,u.ink,true));
+            copy.addView(u.gap(4));
+            String cap=allDone?"已学完 "+learned+" / "+total+" 题 · 可速览全章"
+                    :"已学 "+learned+" / "+total+" 题"+(targetCh>0?" · 第 "+targetCh+" 章":"");
+            copy.addView(u.text(cap,13,u.muted,false));
+            u.weight(row,copy);
+            row.addView(u.space(8));
+            if(!allDone&&targetCh>0){
+                row.addView(u.pill(hasDraft?"续学":"第"+targetCh+"章",openLearn));
+                row.addView(u.space(6));
+            }
+            row.addView(u.pill("选章 ›",()->a.open(()->Learn.chaptersPage(a))));
+            card.addView(row);
+            return card;
+        }
+        LinearLayout hero=u.card(),top=u.row(),copy=u.col();u.pad(hero,20,16,20,16);
+        hero.setClipToPadding(false);hero.setClipChildren(false);
+        LinearLayout titleRow=u.row();
+        u.weight(titleRow,u.text("按章学习",22,u.ink,true));
+        titleRow.addView(u.pill("选择章节 ›",()->a.open(()->Learn.chaptersPage(a))));
+        hero.addView(titleRow);
+        hero.addView(u.gap(10));
+        String caption=total==0?"暂无符合条件的题目":
+                allDone?"已学完 "+learned+" / "+total+" 题 · 点击进入考前速览":
+                hasDraft?"上次停在第 "+targetCh+" 章（"+Learn.draftPhaseLabel(learnDraft)+"）":
+                "已学 "+learned+" / "+total+" 题"+(targetCh>0&&!chTitle.isEmpty()?" · 第 "+targetCh+" 章 "+chTitle:"");
+        TextView capView=u.text(caption,14,u.muted,false);
+        capView.setMaxLines(2);capView.setEllipsize(TextUtils.TruncateAt.END);
+        copy.addView(capView);
+        copy.addView(u.gap(6));
+        if(unlearned>0)copy.addView(u.text("先看答案建立印象，小测过关后自动入复习",13,u.blue,false));
+        u.weight(top,copy);
+        if(total>0){top.addView(u.space(10));top.addView(new Motion.Ring(u,learned,total,true),u.dp(68),u.dp(68));}
+        hero.addView(top);hero.addView(u.gap(15));
+        String action=total==0?"选择章节":allDone?"进入考前速览":hasDraft?"继续学习 · 第 "+targetCh+" 章":"开始学习 · 第 "+targetCh+" 章";
+        TextView begin=u.clearButton(action,openLearn);
+        begin.setMinHeight(u.dp(50));begin.setTextSize(17);begin.setContentDescription(action);
+        SpannableStringBuilder play=new SpannableStringBuilder("▶  ").append(action);
+        Object mark=begin.getBackground() instanceof Liquid?new PlayMark((Liquid)begin.getBackground())
+                :new android.text.style.RelativeSizeSpan(.74f);
+        play.setSpan(mark,0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        begin.setText(play);hero.addView(begin);
+        return hero;
     }
     void task(LinearLayout card,String section,List<JSONObject> items,JSONObject answers){
         LinearLayout row=u.row();u.pad(row,18,12,18,12);row.setMinimumHeight(u.dp(69));
@@ -654,7 +788,7 @@ final class Pages {
         }));
         List<String> chapters=strings(arr(profile,"chapters")),kinds=strings(arr(profile,"types"));
         scope(card,chapters,kinds);l.addView(card);l.addView(u.gap(14));
-        l.addView(u.text("调整后会保留已答记录，重新安排今天剩余的题。每天按到期时间、薄弱考点和学习目标选题。",14,u.muted,false));l.addView(u.gap(23));
+        l.addView(u.text("调整后会保留已答记录，重新安排今天到期的复习题。未学新题在首页「按章学习」先看再小测过关后，才会进入每日复习。",14,u.muted,false));l.addView(u.gap(23));
         l.addView(u.clearButton("保存并调整计划",()->{
             if(goal[0]==0&&date[0].compareTo(a.today())<0){a.toast("请先选择今天或未来的考试日期");return;}
             List<JSONObject> pool=select(chapters,kinds,0);

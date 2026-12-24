@@ -1,10 +1,13 @@
-# 知返 · 原生 Android 2.1.6
+# 知返 · 原生 Android 2.2.0
 
 应用包名 `cn.zhifan.nativeapp`，最低 Android 8.0。界面使用 Java、Android View 和 Canvas。核心复习完全离线，Android 系统文件选择器负责读写；`INTERNET` 权限仅在你主动使用「AI 直接制题（API）」调用所配置的 HTTPS 接口时使用，API Key 仅保存在本机应用私有存储且不会随备份导出。
 
 ## 开始复习
 
-版本 `2.1.6`（`versionCode 34`）与 `2.1.5` 同签名，可直接覆盖升级。完整版本变化见 [CHANGELOG.md](../../CHANGELOG.md#216)；公开仓库不托管大型 `.apk` 与本地演示录屏，按下方「构建」即可使用自带示例题库 `example.json` 或个人课程 JSON 自行打包。
+版本 `2.2.0`（`versionCode 35`）与 `2.1.6` 同签名，可直接覆盖升级。完整版本变化见 [CHANGELOG.md](../../CHANGELOG.md#220)；公开仓库不托管大型 `.apk` 与本地演示录屏，按下方「构建」即可使用自带示例题库 `example.json` 或个人课程 JSON 自行打包。
+
+- 新增「按章学习（先看后测）+ 到期复习」双模式（`Learn` / `Planner` / `Pages`）：未学新题不再混入每日复习，首页采用动态上下双卡；章节支持 `仅学重点`、`浏览包含派生变式`、考前速览与断点续学，批内「本来就会」防误触可撤销，小测过关后才写入 FSRS（屏蔽初学秒答跳级）。
+- 落地 4 项学习记忆提效（本批考点地图、跨批滚雪球回马枪、小测答错自动再编码与同考点对照展开、睡前巩固优先今日新学并提供「今日新学全刷」），升级通用制题提示词支持派生分支变式（`"来源":"变式"`）及 `BankIO.extractPage()` 自动提取出处页码。
 
 - 新增离线定时消息通知系统（`Notifier` / `ReminderReceiver` / `ReminderBootReceiver` / `TimeSheet`）：每日复习、睡前 5 分钟巩固、考前与断签保护、AI 制题完成通知。
 - 全应用按压交互统一为 `ButtonLens + Liquid + GlassPress.swell`，并新增 `GlassLight` 动态呼吸追踪光效；无边框列表行普及悬浮液态外框并修复窄圆角网格折痕。

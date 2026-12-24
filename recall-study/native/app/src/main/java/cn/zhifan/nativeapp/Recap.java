@@ -1498,7 +1498,7 @@ final class Recap {
             JSONObject item=items.optJSONObject(i), q=a.lookup.get(item.optString("id"));
             if (q!=null) rows.add(new Entry(q,Planner.label(Planner.kind(q))+"  ·  "+item.optString("why"),0));
         }
-        if (rows.isEmpty()) p.addView(centered("明天暂时没有待练题目",15,u.muted,false));
+        if (rows.isEmpty()) p.addView(centered("明天暂时没有到期复习题，按章学完新题后会自动排入",15,u.muted,false));
         else list(p,rows,false);
         return a.pageScroll(p);
     }

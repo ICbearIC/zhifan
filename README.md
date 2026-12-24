@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/ICbearIC/zhifan/actions/workflows/android-ci.yml"><img src="https://github.com/ICbearIC/zhifan/actions/workflows/android-ci.yml/badge.svg" alt="Android CI" /></a>
-  <img src="https://img.shields.io/badge/version-v2.1.6-0062CC?style=flat" alt="Version v2.1.6" />
+  <img src="https://img.shields.io/badge/version-v2.2.0-0062CC?style=flat" alt="Version v2.2.0" />
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-34A853?style=flat" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Java-8-E76F00?style=flat" alt="Java 8" />
   <img src="https://img.shields.io/badge/UI%20Deps-Zero-5B6B82?style=flat" alt="Zero UI Dependencies" />
@@ -86,7 +86,7 @@
 
 | 模块 | 核心文件 | 职责 |
 | :--- | :--- | :--- |
-| 记忆调度与练习 | `Planner.java` `Practice.java` `Library.java` `Recap.java` | FSRS-4.5 调度、队列与草稿、防假熟练、搜索卡库、日历回顾与留存仪表 |
+| 记忆调度与练习 | `Planner.java` `Learn.java` `Practice.java` `Library.java` `Recap.java` | FSRS-4.5 调度、按章先看后测与派生变式联动、防假熟练、搜索卡库、日历回顾与留存仪表 |
 | 光学与动效引擎 | `GlassLight.java` `ButtonLens.java` `Liquid.java` `Surface.java` `GlassFinish.java` `GlassRail.java` `DockRefraction.java` | 全局呼吸光、按压网格形变、语义薄片玻璃、底栏 AGSL 折射 |
 | 转场与仪式反馈 | `LaunchSplash.java` `SwipeEdge.java` `QuestionPager.java` `ClozeText.java` `ClozeFlame.java` `CompletionMark.java` `Confetti.java` | 开屏动画、斜向海浪切题、填空光幕、完成徽章与答对反馈 |
 | 通知与时间弹层 | `Notifier.java` `ReminderReceiver.java` `ReminderBootReceiver.java` `TimeSheet.java` `DateSheet.java` | 离线闹钟调度、开机/升级恢复、滚轮时间与日期选择器 |
@@ -151,7 +151,7 @@ adb -s <设备序列号> shell am instrument -w cn.zhifan.nativeapp.tests/cn.zhi
 .
 ├── LICENSE                    # MIT 开源协议
 ├── CONTRIBUTING.md            # 贡献指南与工程约定
-├── CHANGELOG.md               # 1.2.0 → 2.1.6 完整 22 版演进记录
+├── CHANGELOG.md               # 1.2.0 → 2.2.0 完整 23 版演进记录
 ├── .github/                   # Android CI 工作流、Issue 与 PR 模板
 ├── docs/screenshots/          # README 展示用实机截图
 ├── 图标/                      # 应用图标 SVG/PNG 及新旧对比图
@@ -173,10 +173,11 @@ adb -s <设备序列号> shell am instrument -w cn.zhifan.nativeapp.tests/cn.zhi
 
 ## 近期版本演进
 
-> 完整 22 个版本归档记录（`1.2.0 → 2.1.6`）见 [CHANGELOG.md](CHANGELOG.md)。大型 `.apk`、工程 `.zip`、私人题库与原图已通过 `.gitignore` 排除，不在 Git 仓库中托管。
+> 完整 23 个版本归档记录（`1.2.0 → 2.2.0`）见 [CHANGELOG.md](CHANGELOG.md)。大型 `.apk`、工程 `.zip`、私人题库与原图已通过 `.gitignore` 排除，不在 Git 仓库中托管。
 
 | 版本 | versionCode | 核心变更摘要 |
 | :--- | :---: | :--- |
+| **2.2.0** | 35 | 新增「按章学习（先看后测）+ 到期复习」双模式与首页动态双卡；落地考点地图、跨批回马枪、答错再编码与睡前新学全刷；支持派生分支变式联动、制题提示词升级与 `ref` 页码自动提取 |
 | **2.1.6** | 34 | 新增离线定时消息通知系统；统一全应用液态按压与动态呼吸追踪光效，无边框行普及悬浮液态外框并修复窄圆角折痕；升级 3D 玻璃管液柱、去雾语义玻璃与双层翡翠「本轮完成」徽章 |
 | **2.1.5** | 33 | 冷启动液态玻璃流光开屏动画；统一背景渐变真源与浅色 `colorAccent`（`#0062CC`）；双 Pass 轮廓裁剪与分层上浮进主页 |
 | **2.1.4** | 32 | 新版书页与回环箭头图标（含 Android 13+ 单色主题图层）；玻璃按钮触点局部形变与随机方向反光 |

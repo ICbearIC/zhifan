@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
     private final Deque<Supplier<View>> stack=new ArrayDeque<>();
     private final Deque<Integer> offsets=new ArrayDeque<>();
     private Practice practice,parked;
+    private Learn.Session learning,parkedLearn;
     private volatile boolean resumed;
     private boolean daily;
     private Pages pages;
@@ -191,7 +192,19 @@ public final class MainActivity extends Activity {
             tabs=null;
             return;
         }
+        if(learning!=null){
+            learning.refreshAppearance();
+            if(dock!=null&&dock.getParent() instanceof FrameLayout){
+                FrameLayout host=(FrameLayout)dock.getParent();
+                int visibility=dock.getVisibility();
+                host.removeView(dock);attachDock(host,0);dock.setVisibility(visibility);
+                learning.syncFavoriteGlow();
+            }
+            tabs=null;
+            return;
+        }
         if(parked!=null)parked.refreshAppearance();
+        if(parkedLearn!=null)parkedLearn.refreshAppearance();
         int y=getOffset();
         tabs=null;
         View page=stack.isEmpty()?tabRoot():stack.peek().get();
@@ -248,6 +261,7 @@ public final class MainActivity extends Activity {
         resumed=false;
         if(u!=null&&u.light!=null)u.light.setResumed(false);
         if(practice!=null)practice.setActive(false);
+        if(learning!=null&&!learning.isPreview())saveLearnDraft(learning.draft());
         feedback.stop();handler.removeCallbacks(midnight);super.onPause();
     }
     private void checkDay(){
@@ -287,7 +301,7 @@ public final class MainActivity extends Activity {
         set(state,"course",courseId());set(state,"v",1);set(state,"revision",4);set(state,"goal",15);
         set(state,"profile",Planner.config(bank,state.optJSONObject("profile")));
         if(update){
-            for(String k:new String[]{"draft","dailyDraft","today"})state.remove(k);
+            for(String k:new String[]{"draft","dailyDraft","learnDraft","today","todayLearned"})state.remove(k);
             Iterator<String> keys=records().keys();while(keys.hasNext())if(!lookup.containsKey(keys.next()))keys.remove();
             Iterator<String> noteKeys=obj(state,"notes").keys();while(noteKeys.hasNext())if(!lookup.containsKey(noteKeys.next()))noteKeys.remove();
         }
@@ -304,7 +318,7 @@ public final class MainActivity extends Activity {
         if(state==null||action==null)return;
         if(Notifier.ACTION_DAILY.equals(action)){
             checkDay();
-            if(practice!=null)return;
+            if(practice!=null||learning!=null)return;
             home(0);
             if(state.has("dailyDraft")){resume(true);return;}
             JSONArray items=arr(plan(),"items");
@@ -316,12 +330,16 @@ public final class MainActivity extends Activity {
                 String id=item.optString("id");
                 if(lookup.containsKey(id)&&!answers.has(id))left.add(id);
             }
-            if(left.isEmpty())toast("今日计划已完成");
-            else begin(left,"今日练习",true,null);
+            if(!left.isEmpty()){begin(left,"今日复习",true,null);return;}
+            if(plan().optInt("unlearned")>0&&!obj(state,"completedDays").has(date)){
+                open(()->Learn.chaptersPage(this));
+            }else{
+                toast("今日计划已完成");
+            }
         }else if(Notifier.ACTION_BEDTIME.equals(action)){
             checkDay();
             Notifier.cancelBedtimeReminder(this);
-            if(practice!=null)return;
+            if(practice!=null||learning!=null)return;
             home(0);
             List<String> ids=Planner.bedtime(bank,state,System.currentTimeMillis());
             if(ids.isEmpty())toast("当前暂无待巩固的题目");
@@ -333,9 +351,13 @@ public final class MainActivity extends Activity {
     private void prepare(){
         date=today();
         if(!date.equals(state.optString("date"))){
-            set(state,"date",date);state.remove("draft");state.remove("dailyDraft");state.remove("today");state.remove("todayMinutes");
+            set(state,"date",date);state.remove("draft");state.remove("dailyDraft");state.remove("today");state.remove("todayMinutes");state.remove("todayLearned");
         }
-        if(plan()==null||!date.equals(plan().optString("date")))set(state,"today",Planner.build(bank,state,System.currentTimeMillis(),new JSONArray()));
+        if(plan()==null||!date.equals(plan().optString("date"))||plan().optInt("v")<2){
+            JSONObject rebuilt=Planner.build(bank,state,System.currentTimeMillis(),new JSONArray());
+            if(plan()!=null&&date.equals(plan().optString("date"))&&plan().optInt("v")<2)state.remove("dailyDraft");
+            set(state,"today",rebuilt);
+        }
         // An older version could save a completion mark before a last-answer regrade.
         // Imported history has no local round and must remain intact.
         if(state.has("dailyDraft")&&state.optJSONObject("completedDays").has(date))checkComplete();
@@ -474,12 +496,123 @@ public final class MainActivity extends Activity {
     }
     void start(List<String> ids,String title){begin(ids,title,false,null);}
     void resume(boolean isDaily){JSONObject d=state.optJSONObject(isDaily?"dailyDraft":"draft");if(d!=null)begin(strings(arr(d,"ids")),d.optString("title"),isDaily,d);}
+    boolean learnKeyOnly(){return progress!=null&&progress.getBoolean("learnKeyOnly",false);}
+    void setLearnKeyOnly(boolean on){if(progress!=null)progress.edit().putBoolean("learnKeyOnly",on).apply();tabs=null;}
+    boolean learnIncludeVariants(){return progress!=null&&progress.getBoolean("learnIncludeVariants",false);}
+    void setLearnIncludeVariants(boolean on){if(progress!=null)progress.edit().putBoolean("learnIncludeVariants",on).apply();tabs=null;}
+    int lastLearnChapter(){return progress==null?0:progress.getInt("lastLearnChapter",0);}
+    void commitLearnedCard(String id,int rating,boolean assisted,boolean hadMiss){
+        if(!lookup.containsKey(id))return;
+        long time=System.currentTimeMillis();
+        set(records(),id,Planner.answerLearned(rating,time,bank,profile(),assisted,hadMiss));
+        JSONObject days=state.optJSONObject("days"),results=obj(days,date);
+        int dayRating=hadMiss&&rating==2?1:rating;
+        set(results,id,dayRating);set(days,date,results);
+        JSONArray todayNew=arr(state,"todayLearned");
+        boolean exists=false;
+        for(int i=0;i<todayNew.length();i++)if(id.equals(todayNew.optString(i))){exists=true;break;}
+        if(!exists){todayNew.put(id);set(state,"todayLearned",todayNew);}
+        tabs=null;
+        save();
+    }
+    void commitRollbackCard(String id,int rating,boolean assisted,boolean hadMiss){
+        if(!lookup.containsKey(id))return;
+        long time=System.currentTimeMillis();
+        JSONObject existing=records().optJSONObject(id);
+        JSONObject updated=(rating==2&&hadMiss)
+                ?Planner.answerLearned(2,time,bank,profile(),true,true)
+                :Planner.answer(existing,rating,time,bank,profile(),assisted);
+        set(records(),id,updated);
+        JSONObject days=state.optJSONObject("days"),results=obj(days,date);
+        int dayRating=hadMiss&&rating==2?1:rating;
+        if(results.has(id))dayRating=Math.min(results.optInt(id,2),dayRating);
+        set(results,id,dayRating);set(days,date,results);
+        tabs=null;
+        save();
+    }
+    void regradeLearnedCard(String id,int rating,boolean assisted,boolean hadMiss){
+        commitLearnedCard(id,rating,assisted,hadMiss);
+    }
+    void commitKnownCard(String id){
+        if(!lookup.containsKey(id))return;
+        long time=System.currentTimeMillis();
+        set(records(),id,Planner.answerKnown(time,bank,profile()));
+        JSONObject days=state.optJSONObject("days"),results=obj(days,date);
+        set(results,id,2);set(days,date,results);
+        tabs=null;
+    }
+    void onLearnBatchComplete(int chapter,int batchCount){
+        if(progress!=null)progress.edit().putInt("lastLearnChapter",chapter).apply();
+        state.remove("learnDraft");
+        if(arr(plan(),"items").length()==0&&!obj(state,"completedDays").has(date)&&todayAnswers().length()>0){
+            JSONObject evidence=new JSONObject();
+            set(evidence,"total",Math.max(1,Math.min(batchCount,todayAnswers().length())));
+            set(state.optJSONObject("completedDays"),date,evidence);
+            Notifier.cancelStudyReminders(this);
+        }
+        tabs=null;
+        save();
+    }
+    void saveLearnDraft(JSONObject draft){
+        if(draft==null||draft.optBoolean("complete"))state.remove("learnDraft");
+        else set(state,"learnDraft",draft);
+        save();
+    }
+    void startLearnBatch(int chapter,boolean keyOnly,List<String> batchIds,JSONObject resumeDraft){
+        startLearnBatch(chapter,keyOnly,learnIncludeVariants(),batchIds,resumeDraft);
+    }
+    void startLearnBatch(int chapter,boolean keyOnly,boolean includeVariants,List<String> batchIds,JSONObject resumeDraft){
+        if((batchIds==null||batchIds.isEmpty())&&resumeDraft==null){toast("这一章已经学完啦");return;}
+        hideKeyboard();
+        offsets.push(getOffset());
+        parked=null;parkedLearn=null;practice=null;
+        learning=new Learn.Session(this,chapter,keyOnly,includeVariants,false,batchIds,resumeDraft);
+        TabHost host=new TabHost();body=new Motion.Content(this);
+        host.addView(body,new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT));
+        body.addView(learning.view(),MATCH_PARENT,MATCH_PARENT);
+        attachDock(host,0);
+        learning.syncFavoriteGlow();
+        display(host,1);
+    }
+    void startLearnPreview(int chapter,boolean keyOnly){
+        List<JSONObject> cards=Planner.chapterCards(bank,chapter,keyOnly);
+        List<String> ids=new ArrayList<>(cards.size());
+        for(JSONObject q:cards)ids.add(q.optString("id"));
+        if(ids.isEmpty()){toast("本章暂无可浏览题目");return;}
+        hideKeyboard();
+        offsets.push(getOffset());
+        parked=null;parkedLearn=null;practice=null;
+        learning=new Learn.Session(this,chapter,keyOnly,true,true,ids,null);
+        TabHost host=new TabHost();body=new Motion.Content(this);
+        host.addView(body,new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT));
+        body.addView(learning.view(),MATCH_PARENT,MATCH_PARENT);
+        attachDock(host,0);
+        learning.syncFavoriteGlow();
+        display(host,1);
+    }
+    void endLearning(boolean completed){
+        if(learning==null)return;
+        if(!learning.isPreview()){
+            if(completed)saveLearnDraft(null);
+            else saveLearnDraft(learning.draft());
+        }
+        learning=null;parkedLearn=null;tabs=null;restorePage();
+    }
+    void endLearningToHome(){
+        if(learning==null)return;
+        if(!learning.isPreview())saveLearnDraft(learning.isComplete()?null:learning.draft());
+        learning=null;parkedLearn=null;home(0);
+    }
+    void refreshTopPage(){
+        if(stack.isEmpty())return;
+        display(stack.peek().get(),0);
+    }
     void begin(List<String> ids,String title,boolean isDaily,JSONObject d){
         if(ids.isEmpty()){toast("暂时没有可练习的题目");return;}
         hideKeyboard();
         daily=isDaily;
         offsets.push(getOffset());
-        parked=null;
+        parked=null;parkedLearn=null;learning=null;
         practice=new Practice(this,ids,title,d);
         practice.setActive(resumed);
         TabHost host=new TabHost();body=new Motion.Content(this);
@@ -497,7 +630,7 @@ public final class MainActivity extends Activity {
     void photos(JSONObject q,boolean question){files.photos(q,question);}
     boolean hasPhotos(JSONObject q,boolean question){return !files.photoIds(q,question).isEmpty();}
     void home(int selected){
-        practice=null;parked=null;stack.clear();offsets.clear();tab=selected;tabs=null;pages=new Pages(this);
+        practice=null;parked=null;learning=null;parkedLearn=null;stack.clear();offsets.clear();tab=selected;tabs=null;pages=new Pages(this);
         display(tabRoot(),0);
     }
     private View tabRoot(){
@@ -567,11 +700,26 @@ public final class MainActivity extends Activity {
                 tabs=new View[2];
                 tabs[0]=parked.view();
             }
+        }else if(learning!=null){
+            if(index==0)return;
+            feedback.stop();
+            if(!learning.isPreview())saveLearnDraft(learning.draft());
+            parkedLearn=learning;learning=null;
+            stack.clear();offsets.clear();tab=0;
+            if(tabs==null||tabs[0]!=parkedLearn.view()){
+                body.finishTab();
+                for(int i=body.getChildCount()-1;i>=0;i--)
+                    if(body.getChildAt(i)!=parkedLearn.view())body.removeViewAt(i);
+                tabs=new View[2];
+                tabs[0]=parkedLearn.view();
+            }
         }
         if(index==tab||tabs==null||!stack.isEmpty())return;
         if(index==0&&parked!=null){
             practice=parked;parked=null;offsets.push(0);tabs[0]=practice.view();
             practice.setActive(resumed);
+        }else if(index==0&&parkedLearn!=null){
+            learning=parkedLearn;parkedLearn=null;offsets.push(0);tabs[0]=learning.view();
         }
         View previous=tabs[tab];
         tab=index;
@@ -583,8 +731,9 @@ public final class MainActivity extends Activity {
         }
         dock.dirt();
         if(practice!=null)practice.syncFavoriteGlow();
+        else if(learning!=null)learning.syncFavoriteGlow();
         else if(dock!=null)dock.warmNeighbour(false,false);
-        if(practice!=null||parked!=null)dock.requestLayout();
+        if(practice!=null||parked!=null||learning!=null||parkedLearn!=null)dock.requestLayout();
         body.select(previous,page,index);
     }
     void display(View content,int direction){
@@ -617,6 +766,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){
         if(splash!=null){splash.requestSkip();return;}
         if(practice!=null){if(!practice.back())endPractice(practice.draft().optBoolean("complete"));return;}
+        if(learning!=null){if(!learning.back())endLearning(learning.isComplete());return;}
         if(!stack.isEmpty()){stack.pop();restorePage();return;}
         if(tab==1){dock.select(0);return;}
         super.onBackPressed();

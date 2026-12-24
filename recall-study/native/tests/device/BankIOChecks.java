@@ -49,6 +49,12 @@ public final class BankIOChecks {
         JSONObject demo = BankIO.parse(demoText.substring(0, demoText.indexOf("\n}")+2), null);
         check(demo.optString("id").equals("ai-18tns4d-11sma4h"), "示例题库兼容网页版");
         check(demo.getJSONArray("quiz").getJSONObject(0).optString("id").equals("q-1huq5nv-1u9b5v3"), "公共题干题号兼容");
+        check(demo.getJSONArray("cards").getJSONObject(0).optInt("page") == 1, "示例题库自动提取页码");
+        check(BankIO.extractPage("PPT P18、P21") == 18, "提取 PPT P18 页码");
+        check(BankIO.extractPage("重点简答题 第3题（教材P24-25）") == 24, "提取教材 P24 页码");
+        check(BankIO.extractPage("示例讲义第 3 页") == 3, "提取中文页码");
+        check(BankIO.extractPage("示例习题 第2题") == 0, "不误提题号");
+        check(BankIO.extractPage("型号 6-QA-105 / TP12") == 0, "不误提型号字母P");
         String basic = "{\"题型\":\"闪卡\",\"章节\":\"食物\",\"问题\":\"apple\",\"答案\":\"苹果\"}";
         String math = "{\"题型\":\"计算\",\"章节\":\"公式\",\"问题\":\"v = s/t\",\"答案\":\"m/s\"}";
         String judge = "{\"题型\":\"判断题\",\"问题\":\"2+2=5\",\"答案\":\"错\",\"解析\":\"2+2=4\"}";
@@ -57,9 +63,10 @@ public final class BankIOChecks {
         String term = "{\"题型\":\"名词解释\",\"公共题干\":\"已知甲。\",\"问题\":\"已知甲。（1）苹果\",\"答案\":\"apple\",\"题图\":[\"01.png\",\"01.png\"]}";
         String raw = "\ufeff<think>先核对一下题意</think>\r\n如下。\r\n\u0060\u0060\u0060JSON\r\n" + batch(basic,math,judge,multi,cloze,term) + "\r\n\u0060\u0060\u0060\r\n结束";
         check("英语".equals(BankIO.aiTitle(raw)), "AI 课程名");
-        String hintItem = "{\"题型\":\"名词解释\",\"章节\":\"时间\",\"问题\":\"周期\",\"答案\":\"完成一次循环的时间\",\"提示\":\"完成一次循环\"}";
+        String hintItem = "{\"题型\":\"名词解释\",\"章节\":\"时间\",\"问题\":\"周期\",\"答案\":\"完成一次循环的时间\",\"提示\":\"完成一次循环\",\"来源\":\"变式\"}";
         JSONObject hintBank = BankIO.parse("{\"课程\":\"物理\",\"题目\":[" + hintItem + ",]}", null);
         check("完成一次循环".equals(hintBank.getJSONArray("cards").getJSONObject(0).optString("hint")), "提示字段映射与尾逗号容错");
+        check(hintBank.getJSONArray("cards").getJSONObject(0).optBoolean("variant"), "来源含变式自动标记 variant");
         check("https://ark.cn-beijing.volces.com/api/v3/chat/completions"
                 .equals(AiMaker.normalizeEndpoint("https://ark.cn-beijing.volces.com/api/v3/")), "豆包方舟接口地址规范化");
         check("https://api.deepseek.com/v1/chat/completions"

@@ -105,7 +105,7 @@ public final class NoticeChecks {
         JSONObject state = baseState("2026-12-23", "memory", "");
         Notifier.Message dailyMsg = Notifier.evaluateDaily(bank, state, dayMs);
         test(dailyMsg != null && Notifier.ACTION_DAILY.equals(dailyMsg.action), "daily triggers when incomplete");
-        test(dailyMsg.title.contains("通知测试课") && dailyMsg.body.contains("还剩"), "daily copy includes course and remaining");
+        test(dailyMsg.title.contains("通知测试课") && dailyMsg.body.contains("按章学完"), "daily learn copy includes course and guidance");
 
         // Completed today -> skipped
         JSONObject doneState = new JSONObject(state.toString());

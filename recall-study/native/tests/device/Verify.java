@@ -15,9 +15,10 @@ import java.io.*;
 public final class Verify extends Instrumentation {
     MainActivity a;
     int count;
-    boolean lightOnly,lensOnly,buttonsOnly,auditOnly,rewardOnly,menuOnly,polishOnly, motionOnly,showcaseOnly,swipeOnly,glassOnly,dockOnly,thumbOnly,glass;
+    boolean unitOnly,lightOnly,lensOnly,buttonsOnly,auditOnly,rewardOnly,menuOnly,polishOnly, motionOnly,showcaseOnly,swipeOnly,glassOnly,dockOnly,thumbOnly,glass;
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        unitOnly=b!=null&&"true".equalsIgnoreCase(b.getString("unitOnly"));
         lightOnly=b!=null&&"true".equalsIgnoreCase(b.getString("lightDemo"));
         lensOnly=b!=null&&"true".equalsIgnoreCase(b.getString("lensDemo"));
         buttonsOnly=b!=null&&"true".equalsIgnoreCase(b.getString("buttons"));
@@ -1733,7 +1734,13 @@ public final class Verify extends Instrumentation {
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
-            if(lightOnly||lensOnly||buttonsOnly||auditOnly||rewardOnly||menuOnly||polishOnly||swipeOnly||showcaseOnly||glassOnly||dockOnly||thumbOnly)result.putString("stream","\n"+showcase());
+            if(unitOnly){
+                Context c=getTargetContext();
+                check(c.getPackageName().endsWith(".tests"),"isolation");
+                BankIOChecks.check(c);PlannerChecks.check(c);BackupChecks.check(c);AiCancelChecks.check();NoticeChecks.check(c);
+                result.putString("stream","\nNative unit checks passed: "+count+"\n");
+            }
+            else if(lightOnly||lensOnly||buttonsOnly||auditOnly||rewardOnly||menuOnly||polishOnly||swipeOnly||showcaseOnly||glassOnly||dockOnly||thumbOnly)result.putString("stream","\n"+showcase());
             else if(motionOnly)result.putString("stream","\n"+motion());
             else{runTests();result.putString("stream","\nNative UI checks passed: "+count+"\n");}
             finish(Activity.RESULT_OK,result);

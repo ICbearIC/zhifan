@@ -279,6 +279,22 @@ final class BankIO {
 
     private static final Pattern MARK = Pattern.compile("^(?:[（(]([a-dA-DＡ-Ｄａ-ｄ])[)）]|([a-dA-DＡ-Ｄａ-ｄ])[.．、:：)）\\s])\\s*");
     private static final Pattern ANSWER = Pattern.compile("^[（(]?([a-dA-DＡ-Ｄａ-ｄ])(?:[)）.．、:：]\\s*|\\s+|$)(.*)$");
+    private static final Pattern REF_PAGE_P = Pattern.compile("(?i)(?:^|[^A-Za-z0-9])P\\.?\\s*(\\d{1,4})(?!\\d)");
+    private static final Pattern REF_PAGE_ZH = Pattern.compile("第\\s*(\\d{1,4})\\s*页");
+
+    static int extractPage(String ref) {
+        if (ref == null || ref.isEmpty()) return 0;
+        for (Pattern pattern : new Pattern[]{REF_PAGE_P, REF_PAGE_ZH}) {
+            Matcher m = pattern.matcher(ref);
+            if (m.find()) {
+                try {
+                    int p = Integer.parseInt(m.group(1));
+                    if (p >= 1 && p <= 9999) return p;
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        return 0;
+    }
 
     private static int letter(String s) {
         return Normalizer.normalize(s, Normalizer.Form.NFKC).toUpperCase(Locale.ROOT).charAt(0) - 'A';
@@ -365,6 +381,14 @@ final class BankIO {
         }
         for (String[] f : new String[][]{{"考点","concept"},{"来源","sourceType"},{"说明","note"},{"提示","hint"}})
             if (!str(row, f[0]).isEmpty()) x.put(f[1], str(row, f[0]));
+        if (str(x, "sourceType").contains("变式")
+                || (row.has("变式") && flag(row.opt("变式"), false, prefix))) {
+            x.put("variant", true);
+        }
+        if (!x.has("page")) {
+            int p = extractPage(str(x, "ref"));
+            if (p > 0) x.put("page", p);
+        }
         for (int j = 0; j < FILES.length; j++) {
             String key = j == 0 ? "题图" : "参考图";
             Object val = row.opt(key);

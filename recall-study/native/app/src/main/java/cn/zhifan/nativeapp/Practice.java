@@ -300,6 +300,24 @@ final class Practice {
         try { return new JSONObject(raw); } catch (JSONException e) { return null; }
     }
 
+    static int[] buildChoiceOrder(JSONObject q, boolean shuffle) {
+        JSONArray options = q.optJSONArray("options");
+        int n = options == null ? 0 : options.length();
+        int[] identity = new int[n];
+        for (int i = 0; i < n; i++) identity[i] = i;
+        if (!shuffle || n != 4 || q.optBoolean("fixedOrder")) return identity;
+        for (int i = 0; i < n; i++) {
+            if (FIXED_ORDER.matcher(options.optString(i)).find()) return identity;
+        }
+        int[] shuffled = identity.clone();
+        Random rnd = new Random();
+        for (int i = n - 1; i > 0; i--) {
+            int j = rnd.nextInt(i + 1);
+            int tmp = shuffled[i]; shuffled[i] = shuffled[j]; shuffled[j] = tmp;
+        }
+        return shuffled;
+    }
+
     private int[] optionOrder(JSONObject q, Turn t, boolean review) {
         JSONArray options = q.optJSONArray("options");
         int n = options == null ? 0 : options.length();
@@ -313,21 +331,10 @@ final class Practice {
             }
             if (valid) return t.order;
         }
-        int[] identity = new int[n];
-        for (int i = 0; i < n; i++) identity[i] = i;
-        if (review || t.grade >= 0 || n != 4 || q.optBoolean("fixedOrder")) return identity;
-        if (!t.repeat && a.records().optJSONObject(t.id) == null) return identity;
-        for (int i = 0; i < n; i++) {
-            if (FIXED_ORDER.matcher(options.optString(i)).find()) return identity;
-        }
-        int[] shuffled = identity.clone();
-        Random rnd = new Random();
-        for (int i = n - 1; i > 0; i--) {
-            int j = rnd.nextInt(i + 1);
-            int tmp = shuffled[i]; shuffled[i] = shuffled[j]; shuffled[j] = tmp;
-        }
-        t.order = shuffled;
-        return shuffled;
+        boolean canShuffle = !review && t.grade < 0 && (t.repeat || a.records().optJSONObject(t.id) != null);
+        int[] order = buildChoiceOrder(q, canShuffle);
+        if (canShuffle) t.order = order;
+        return order;
     }
 
     void setActive(boolean visible) {
@@ -467,7 +474,7 @@ final class Practice {
         shake.start();
     }
 
-    private static String autoScaffold(String answer) {
+    static String autoScaffold(String answer) {
         if (answer == null || answer.isEmpty()) return "";
         StringBuilder out = new StringBuilder(answer.length());
         int hanInSeg = 0;
@@ -488,7 +495,7 @@ final class Practice {
         return out.toString();
     }
 
-    private static String mathFirstStep(String answer) {
+    static String mathFirstStep(String answer) {
         if (answer == null || answer.isEmpty()) return "";
         List<String> lines = new ArrayList<>();
         for (String line : answer.split("\\r?\\n")) {
@@ -711,7 +718,7 @@ final class Practice {
 
     /** ScrollView measures its child with an unspecified height. Measure the
      * text at its natural size, then animate the rounded paper and scroll range. */
-    private static final class PracticeCard extends LinearLayout {
+    static final class PracticeCard extends LinearLayout {
         private final int tolerance;
         private int fromHeight;
         private ValueAnimator morph;
