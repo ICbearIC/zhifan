@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/Java-8-E76F00?style=flat" alt="Java 8" />
   <img src="https://img.shields.io/badge/UI%20Deps-Zero-5B6B82?style=flat" alt="Zero UI Dependencies" />
   <img src="https://img.shields.io/badge/Offline--First-100%25-12663B?style=flat" alt="Offline First" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT--NC-blue?style=flat" alt="MIT-NC License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0%20%2B%20NC-blue?style=flat" alt="MITNC-1.0 + NC License" /></a>
 </p>
 
 <p align="center">
@@ -149,7 +149,7 @@ adb -s <设备序列号> shell am instrument -w cn.zhifan.nativeapp.tests/cn.zhi
 
 ```text
 .
-├── LICENSE                    # MIT-NC 非商业开源协议
+├── LICENSE                    # MITNC-1.0 + NC 协议（禁止 Claude / Anthropic，且仅限非商业用途）
 ├── CONTRIBUTING.md            # 贡献指南与工程约定
 ├── CHANGELOG.md               # 1.2.0 → 2.2.3 完整 26 版演进记录
 ├── .github/                   # Android CI 工作流、Issue 与 PR 模板
@@ -177,7 +177,7 @@ adb -s <设备序列号> shell am instrument -w cn.zhifan.nativeapp.tests/cn.zhi
 
 | 版本 | versionCode | 核心变更摘要 |
 | :--- | :---: | :--- |
-| **2.2.3** | 38 | 学习模式全面复用 `Practice` 反馈链与原生 `GlassSheet.preference` 开关（原地刷新）；修复 `AnswerFeedback` 被 `move(1)` 取消的时序 Bug 与 `TabHost` 学习态漏判；协议切换为 MIT-NC |
+| **2.2.3** | 38 | 学习模式全面复用 `Practice` 反馈链与原生 `GlassSheet.preference` 开关（原地刷新）；修复 `AnswerFeedback` 被 `move(1)` 取消的时序 Bug 与 `TabHost` 学习态漏判；协议切换为 MITNC-1.0 + NC（禁止 Claude/Anthropic 且限非商业用途） |
 | **2.2.2** | 37 | 补齐学习填空点击光幕动画；题库行清爽化并改为长按菜单（切换/重命名/含图导出/删除）；修复 Android 16 Mali Vulkan 滑动时底栏偶现红色闪斑 |
 | **2.2.1** | 36 | 默认移出储能内置数据（APK 瘦身至 361 KB）；新增本地题库删除、一次性 `inbox/` 自动导入与应用内手动检查更新 |
 | **2.2.0** | 35 | 新增「按章学习（先看后测）+ 到期复习」双模式与首页动态双卡；落地考点地图、跨批回马枪、答错再编码与睡前新学全刷；支持派生分支变式联动、制题提示词升级与 `ref` 页码自动提取 |
@@ -208,5 +208,5 @@ adb -s <设备序列号> shell am instrument -w cn.zhifan.nativeapp.tests/cn.zhi
 
 ## 开源协议与致谢
 
-- 本项目源码基于 [MIT-NC License](LICENSE) 开源（仅限非商业用途，商业使用需事先获得书面授权）。
+- 本项目源码基于 [MITNC-1.0 + NC License](LICENSE) 发布（禁止 Anthropic / Claude 及其关联爬取与训练，且仅限非商业用途；商业使用需事先获得书面授权）。
 - 液态玻璃引擎与交互参考致谢见 [THIRD_PARTY_NOTICES.txt](recall-study/native/THIRD_PARTY_NOTICES.txt)。

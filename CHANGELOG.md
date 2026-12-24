@@ -13,7 +13,7 @@
 
 | 版本 | versionCode | 时间（本地文件） | 形态与包名 | 核心主题 | 归档产物 |
 | :--- | :---: | :--- | :--- | :--- | :--- |
-| [2.2.3](#223) | 38 | 2026-12-24 19:14 | 原生 Android (`cn.zhifan.nativeapp`) | 学习模式全套交互反馈与原生开关统一、宿主底栏/收藏键适配与 MIT-NC 许可切换 | [APK](知返-原生版-2.2.3.apk)（无 ZIP） |
+| [2.2.3](#223) | 38 | 2026-12-24 19:14 | 原生 Android (`cn.zhifan.nativeapp`) | 学习模式全套交互反馈与原生开关统一、宿主底栏/收藏键适配与 MITNC-1.0 + NC 许可切换 | [APK](知返-原生版-2.2.3.apk)（无 ZIP） |
 | [2.2.2](#222) | 37 | 2026-12-24 18:49 | 原生 Android (`cn.zhifan.nativeapp`) | 学习填空点击光幕动画补齐、题库长按菜单清爽化与底栏滑动偶现红色修复 | [APK](知返-原生版-2.2.2.apk)（无 ZIP） |
 | [2.2.1](#221) | 36 | 2026-12-24 17:11 | 原生 Android (`cn.zhifan.nativeapp`) | 移出储能内置瘦身至 361 KB、新增删除本地题库、应用内手动检查更新与一次性 `inbox/` 自动导入 | [APK](知返-原生版-2.2.1.apk)（无 ZIP） |
 | [2.2.0](#220) | 35 | 2026-12-24 15:25 | 原生 Android (`cn.zhifan.nativeapp`) | 按章学习（先看后测）与复习双模式、4 项记忆提效、派生分支变式联动与制题/页码升级 | [APK](知返-原生版-2.2.0.apk)（无 ZIP） |
@@ -54,7 +54,7 @@
   - 补齐选择/判断题作答反馈（`OptionRipple` 流光、正确行膨胀、对勾弹入、错选抖动、`verdictLabel` 浮入、`detailSection` 级联进场、`morphCardHeight`、深色圆标文字对比度及无障碍播报）；补齐 `flipQuiz` 与 `flipBrowse` 全套翻卡动效（`FrameLight`、`GhostOverlay` 残影溶解、`RatingBar.revealLabels()` 与 `260 ms` 防误触保护期）；补齐非回看态名词解释居中卡 `buildQuizTerm` 与 `moveTerm` 位移缩放、非滑动切题 `arrive`、跳过提示、已评分隐藏「跳过」以及 `GlassPress.Actions` 冲量接力。
   - 移除 `Learn.java` 中自绘无动画开关，统一复用 `GlassSheet.preference`（原生 `android.widget.Switch`）并改为原地局部刷新（保留滑块过渡、滚动位置与顶部胶囊状态，切换时叠加 `FrameLight` 蓝光）。
   - 修复 `MainActivity` 中 `tabRoot`、`TabHost.onMeasure` 与 `warmTabs` 漏判 `learning` / `parkedLearn` 的底栏宽度与横屏避让问题。
-- **开源协议变更**：仓库根目录 [LICENSE](LICENSE) 切换为 **MIT Non-Commercial License (MIT-NC)**（仅限非商业用途；第三方 MIT 致谢保留在 `recall-study/native/THIRD_PARTY_NOTICES.txt`）。
+- **许可协议变更**：仓库根目录 [LICENSE](LICENSE) 切换为 **MITNC-1.0 + NC（MIT + NO CLAUDE + 非商业用途）**（`LicenseRef-MITNC-NC-1.0`，采用上游 `the-shop/mitnc` `MITNC-1.0` 第 2 节禁止 Anthropic / Claude 及其关联爬取与训练并附 EU Directive 2019/790 Art. 4(3) TDM 保留声明，同时限定非商业用途；第三方 MIT 致谢保留在 `recall-study/native/THIRD_PARTY_NOTICES.txt`）。
 - **验证**：`:app:assembleDebug`、`build.ps1` 正式包、`build.ps1 -TestBuild` 均通过；`cn.zhifan.nativeapp.tests` 通过 `-e unitOnly true` 全部设备端单测；MuMu「测试用」完成按章学习开关原地切换与小测全反馈录屏验收（零崩溃），并已覆盖安装至真机 `V2509A`（`versionCode 38`）。
 
 ## [2.2.2]
