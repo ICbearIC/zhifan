@@ -64,12 +64,12 @@ final class GlassFinish {
                 curve.setStrokeWidth(Math.max(1,density*2.4f));
             }else{
                 rim.setShader(new LinearGradient(b.left,b.top,x,y,
-                        new int[]{0xfaffffff,0xfaffffff,0x7ea4b4c8,0x5c72849c,0x50687a92,0x7ea4b4c8,0x5c72849c,0xfaffffff,0xfaffffff},
+                        new int[]{0xffffffff,0xfaffffff,0x968098b4,0x745c7490,0x68526a86,0x968098b4,0x745c7490,0xfaffffff,0xffffffff},
                         new float[]{0,.13f,.24f,.33f,.48f,.62f,.74f,.88f,1},Shader.TileMode.CLAMP));
                 curve.setShader(new LinearGradient(b.left,b.top,x,y,
-                        new int[]{0x1e4a5c72,0xc4ffffff,0x00ffffff,0x368094ac,0x1e4a5c72,0x00ffffff,0xc4ffffff,0x1e4a5c72},
+                        new int[]{0x2c425a76,0xd8ffffff,0x00ffffff,0x48768ea8,0x2c425a76,0x00ffffff,0xd8ffffff,0x2c425a76},
                         new float[]{0,.19f,.28f,.44f,.59f,.68f,.78f,1},Shader.TileMode.CLAMP));
-                rim.setStrokeWidth(Math.max(1,density*.95f));
+                rim.setStrokeWidth(Math.max(1,density*1.05f));
                 curve.setStrokeWidth(Math.max(1,density*2.4f));
             }
             return;
@@ -107,12 +107,12 @@ final class GlassFinish {
                 curve.setStrokeWidth(Math.max(1,density*2.5f));
             }else{
                 rim.setShader(new LinearGradient(b.left,b.top,x,y,
-                        new int[]{0xfaffffff,0xfaffffff,0x9468b4ff,0x723482dc,0x644482cc,0x9468b4ff,0x723482dc,0xfaffffff,0xfaffffff},
+                        new int[]{0xffffffff,0xfaffffff,0xac58a4f0,0x8c2a74cc,0x7c3876c4,0xac58a4f0,0x8c2a74cc,0xfaffffff,0xffffffff},
                         new float[]{0,.13f,.24f,.33f,.48f,.62f,.74f,.88f,1},Shader.TileMode.CLAMP));
                 curve.setShader(new LinearGradient(b.left,b.top,x,y,
-                        new int[]{0x261e64c8,0xc8ffffff,0x00ffffff,0x443a92ff,0x261e64c8,0x00ffffff,0xc8ffffff,0x261e64c8},
+                        new int[]{0x341c5ec0,0xdcffffff,0x00ffffff,0x52348cf8,0x341c5ec0,0x00ffffff,0xdcffffff,0x341c5ec0},
                         new float[]{0,.19f,.28f,.44f,.59f,.68f,.78f,1},Shader.TileMode.CLAMP));
-                rim.setStrokeWidth(Math.max(1,density*.95f));
+                rim.setStrokeWidth(Math.max(1,density*1.05f));
                 curve.setStrokeWidth(Math.max(1,density*2.4f));
             }
             return;
@@ -121,9 +121,9 @@ final class GlassFinish {
         if(blue){
             tint=new int[]{0xff2883f9,0xff086ef0,base,0xff0055c9,0xff187be8};
         }else if(well){
-            tint=new int[]{0xe9f7faff,0xd5edf3fb,0xd0e8eef6,0xc7e1e9f4,0xc7eaf2fb};
+            tint=new int[]{0xdaf6faff,0xbce2eef9,0xb0d8e6f4,0xa8d2e2f2,0xb8e4effa};
         }else{
-            tint=new int[]{0xfdffffff,Ui.alpha(base,227),Ui.alpha(base,194),Ui.alpha(base,164),Ui.alpha(base,226)};
+            tint=new int[]{0xe8ffffff,Ui.alpha(base,194),Ui.alpha(base,146),Ui.alpha(base,130),Ui.alpha(base,192)};
         }
         // Project both endpoints to opposite corners regardless of aspect ratio.
         // Otherwise the last stop clips diagonally across a very wide choice.
@@ -142,19 +142,19 @@ final class GlassFinish {
         ax=.59f/w;ay=.41f/h;scale=1/(ax*ax+ay*ay);
         float x=b.left+ax*scale, y=b.top+ay*scale;
         int white=blue?0xe5ffffff:0xffffffff;
-        int low=blue?0x9220478e:0x6748698b;
-        int cool=blue?0x948cd9ff:0x496288b2;
-        int soft=blue?0x678de1ff:0x88e3f1ff;
+        int low=blue?0x9220478e:0x8e385a80;
+        int cool=blue?0x948cd9ff:0x6e5078a6;
+        int soft=blue?0x678de1ff:0xa8d4eaff;
         rim.setShader(new LinearGradient(b.left,b.top,x,y,
                 new int[]{white,white,soft,cool,low,soft,cool,white,white},
                 new float[]{0,.125f,.23f,.31f,.44f,.58f,.71f,.88f,1},Shader.TileMode.CLAMP));
-        rim.setStrokeWidth(Math.max(1,density*(blue?1f:well?.75f:.86f)));
-        int deep=blue?0x4202358b:well?0x165879a8:0x29517399;
-        int bright=blue?0x6e61e5ff:0xafffffff;
+        rim.setStrokeWidth(Math.max(1,density*(blue?1f:well?.90f:1.05f)));
+        int deep=blue?0x4202358b:well?0x284a6e98:0x40426892;
+        int bright=blue?0x6e61e5ff:0xe4ffffff;
         curve.setShader(new LinearGradient(b.left,b.top,x,y,
                 new int[]{deep,bright,0x00ffffff,bright,deep,0x00ffffff,bright,deep},
                 new float[]{0,.19f,.27f,.42f,.59f,.67f,.76f,1},Shader.TileMode.CLAMP));
-        curve.setStrokeWidth(Math.max(1,density*(blue?3f:small?1.9f:3f)));
+        curve.setStrokeWidth(Math.max(1,density*(blue?3f:small?2.1f:3.2f)));
     }
 
     private static void pool(Paint p,float x,float y,float rx,float ry,float angle,int color){

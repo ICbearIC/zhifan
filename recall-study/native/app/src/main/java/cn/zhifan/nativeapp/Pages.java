@@ -114,14 +114,14 @@ final class Pages {
         boolean finished=left.isEmpty()&&(pending==0||extra);
         int remaining=Math.max(left.size(),pending);
         boolean reviewActive=!all.isEmpty()&&(!finished||explanation||extra);
-        boolean keyOnly=a.learnKeyOnly();
-        boolean includeVariants=a.learnIncludeVariants();
-        JSONObject learnProg=Planner.learnProgress(bank,a.records(),keyOnly,includeVariants);
+        String learnMode=a.learnMode();
+        boolean includeVariants=a.effectiveLearnVariants(learnMode);
+        JSONObject learnProg=Planner.learnProgress(bank,a.records(),learnMode,includeVariants);
         JSONObject learnDraft=a.state.optJSONObject("learnDraft");
         boolean hasLearnDraft=Learn.isDraftValid(a,learnDraft);
 
         LinearLayout reviewCard=buildReviewCard(all,left,done,remaining,mins,repeats,explanation,extra,finished,draft,reviewActive,learnProg.optInt("unlearned"));
-        LinearLayout learnCard=buildLearnCard(learnProg,learnDraft,hasLearnDraft,keyOnly,includeVariants,!reviewActive);
+        LinearLayout learnCard=buildLearnCard(learnProg,learnDraft,hasLearnDraft,learnMode,includeVariants,!reviewActive);
 
         if(reviewActive){
             l.addView(reviewCard);
@@ -213,13 +213,15 @@ final class Pages {
         begin.setText(play);hero.addView(begin);
         return hero;
     }
-    private LinearLayout buildLearnCard(JSONObject learnProg,JSONObject learnDraft,boolean hasDraft,boolean keyOnly,boolean includeVariants,boolean primary){
+    private LinearLayout buildLearnCard(JSONObject learnProg,JSONObject learnDraft,boolean hasDraft,String learnMode,boolean includeVariants,boolean primary){
         int total=learnProg.optInt("total");
         int learned=learnProg.optInt("learned");
         int unlearned=learnProg.optInt("unlearned");
         JSONArray chapters=arr(learnProg,"chapters");
+        final boolean matchDraft=hasDraft&&Learn.draftMode(learnDraft).equals(learnMode)
+                &&(!Planner.LEARN_FULL.equals(learnMode)||learnDraft.optBoolean("includeVariants",includeVariants)==includeVariants);
         int recCh=0;
-        if(hasDraft){
+        if(matchDraft){
             recCh=learnDraft.optInt("chapter",0);
         }else{
             int lastCh=a.lastLearnChapter();
@@ -245,31 +247,37 @@ final class Pages {
         }
         final int targetLeft=chLeft;
         final boolean allDone=unlearned==0;
+        Runnable pickMode=()->Learn.showModeSheet(a,()->a.home(0));
         Runnable openLearn=()->{
-            if(hasDraft){
-                a.startLearnBatch(learnDraft.optInt("chapter",targetCh),learnDraft.optBoolean("keyOnly"),
-                        learnDraft.optBoolean("includeVariants",includeVariants),
+            if(matchDraft){
+                String dMode=Learn.draftMode(learnDraft);
+                boolean dVar=Planner.LEARN_FULL.equals(dMode)&&learnDraft.optBoolean("includeVariants",includeVariants);
+                a.startLearnBatch(learnDraft.optInt("chapter",targetCh),dMode,dVar,
                         strings(arr(learnDraft,"batchIds")),learnDraft);
                 return;
             }
             if(targetCh<=0){a.open(()->Learn.chaptersPage(a));return;}
-            if(allDone||targetLeft==0){a.startLearnPreview(targetCh,keyOnly);return;}
-            List<String> batch=Planner.nextLearnBatch(bank,a.records(),targetCh,keyOnly,includeVariants);
-            if(batch.isEmpty())a.startLearnPreview(targetCh,keyOnly);
-            else a.startLearnBatch(targetCh,keyOnly,includeVariants,batch,null);
+            if(allDone||targetLeft==0){a.startLearnPreview(targetCh,learnMode);return;}
+            List<String> batch=Planner.nextLearnBatch(bank,a.records(),targetCh,learnMode,includeVariants);
+            if(batch.isEmpty())a.startLearnPreview(targetCh,learnMode);
+            else a.startLearnBatch(targetCh,learnMode,includeVariants,batch,null);
         };
         if(!primary){
-            LinearLayout card=u.card(),row=u.row(),copy=u.col();
+            LinearLayout card=u.card(),head=u.row(),row=u.row();
+            card.setClipToPadding(false);card.setClipChildren(false);
             u.pad(card,18,14,18,14);
-            copy.addView(u.text("按章学习",16,u.ink,true));
-            copy.addView(u.gap(4));
+            u.weight(head,u.text("按章学习",16,u.ink,true));
+            TextView modeChip=u.chip(Planner.learnModeLabel(learnMode)+" ▾",u.blue,pickMode);
+            modeChip.setContentDescription("切换学习模式");
+            head.addView(modeChip);
+            card.addView(head);
+            card.addView(u.gap(8));
             String cap=allDone?"已学完 "+learned+" / "+total+" 题 · 可速览全章"
                     :"已学 "+learned+" / "+total+" 题"+(targetCh>0?" · 第 "+targetCh+" 章":"");
-            copy.addView(u.text(cap,13,u.muted,false));
-            u.weight(row,copy);
+            u.weight(row,u.text(cap,13,u.muted,false));
             row.addView(u.space(8));
             if(!allDone&&targetCh>0){
-                row.addView(u.pill(hasDraft?"续学":"第"+targetCh+"章",openLearn));
+                row.addView(u.pill(matchDraft?"续学":"第"+targetCh+"章",openLearn));
                 row.addView(u.space(6));
             }
             row.addView(u.pill("选章 ›",()->a.open(()->Learn.chaptersPage(a))));
@@ -283,9 +291,16 @@ final class Pages {
         titleRow.addView(u.pill("选择章节 ›",()->a.open(()->Learn.chaptersPage(a))));
         hero.addView(titleRow);
         hero.addView(u.gap(10));
+        LinearLayout modeRow=u.row();
+        modeRow.setClipChildren(false);
+        TextView modeChip=u.chip(Planner.learnModeLabel(learnMode)+" ▾",u.blue,pickMode);
+        modeChip.setContentDescription("切换学习模式");
+        modeRow.addView(modeChip);
+        copy.addView(modeRow);
+        copy.addView(u.gap(8));
         String caption=total==0?"暂无符合条件的题目":
                 allDone?"已学完 "+learned+" / "+total+" 题 · 点击进入考前速览":
-                hasDraft?"上次停在第 "+targetCh+" 章（"+Learn.draftPhaseLabel(learnDraft)+"）":
+                matchDraft?"上次停在第 "+targetCh+" 章（"+Learn.draftPhaseLabel(learnDraft)+"）":
                 "已学 "+learned+" / "+total+" 题"+(targetCh>0&&!chTitle.isEmpty()?" · 第 "+targetCh+" 章 "+chTitle:"");
         TextView capView=u.text(caption,14,u.muted,false);
         capView.setMaxLines(2);capView.setEllipsize(TextUtils.TruncateAt.END);
@@ -295,7 +310,7 @@ final class Pages {
         u.weight(top,copy);
         if(total>0){top.addView(u.space(10));top.addView(new Motion.Ring(u,learned,total,true),u.dp(68),u.dp(68));}
         hero.addView(top);hero.addView(u.gap(15));
-        String action=total==0?"选择章节":allDone?"进入考前速览":hasDraft?"继续学习 · 第 "+targetCh+" 章":"开始学习 · 第 "+targetCh+" 章";
+        String action=total==0?"选择章节":allDone?"进入考前速览":matchDraft?"继续学习 · 第 "+targetCh+" 章":"开始学习 · 第 "+targetCh+" 章";
         TextView begin=u.clearButton(action,openLearn);
         begin.setMinHeight(u.dp(50));begin.setTextSize(17);begin.setContentDescription(action);
         SpannableStringBuilder play=new SpannableStringBuilder("▶  ").append(action);
@@ -453,17 +468,36 @@ final class Pages {
         boolean initialEnabled=Notifier.isEnabled(a);
 
         LinearLayout warnCard=u.card();
-        warnCard.addView(u.text("系统通知未开启",17,u.amber,true));
+        TextView warnTitle=u.text("系统通知未开启",17,u.amber,true);
+        warnCard.addView(warnTitle);
         warnCard.addView(u.gap(6));
-        warnCard.addView(u.text("请前往系统设置允许知返发送通知，才能按时收到复习与后台制题提醒。",14,u.muted,false));
+        TextView warnBody=u.text("请前往系统设置允许知返发送通知，才能按时收到复习与后台制题提醒。",14,u.muted,false);
+        warnCard.addView(warnBody);
         warnCard.addView(u.gap(14));
         warnCard.addView(u.clearButton("前往系统设置",a::openNoticeSettings));
         View warnGap=u.gap(16);
-        boolean showWarn=initialEnabled&&!Notifier.canPost(a);
+        boolean showWarn=initialEnabled&&!Notifier.canPostStudy(a);
+        if(showWarn&&Notifier.canPost(a)){
+            warnTitle.setText("「学习提醒」渠道已静音");
+            warnBody.setText("系统里已关闭「学习提醒」通知渠道，请前往系统设置重新打开，否则定时提醒无法弹出。");
+        }
         warnCard.setVisibility(showWarn?View.VISIBLE:View.GONE);
         warnGap.setVisibility(showWarn?View.VISIBLE:View.GONE);
         l.addView(warnCard);
         l.addView(warnGap);
+
+        LinearLayout exactCard=u.card();
+        exactCard.addView(u.text("建议开启准点提醒",17,u.amber,true));
+        exactCard.addView(u.gap(6));
+        exactCard.addView(u.text("当前为省电模糊定时，系统可能延迟 10–60 分钟或在熄屏后台拦截。授予「闹钟和提醒」权限可按设定分钟准点送达。",14,u.muted,false));
+        exactCard.addView(u.gap(14));
+        exactCard.addView(u.clearButton("开启准点提醒",a::openExactAlarmSettings));
+        View exactGap=u.gap(16);
+        boolean showExact=initialEnabled&&Notifier.canPostStudy(a)&&!Notifier.canScheduleExact(a);
+        exactCard.setVisibility(showExact?View.VISIBLE:View.GONE);
+        exactGap.setVisibility(showExact?View.VISIBLE:View.GONE);
+        l.addView(exactCard);
+        l.addView(exactGap);
 
         LinearLayout master=u.card();
         u.pad(master,18,10,18,14);
@@ -508,15 +542,57 @@ final class Pages {
         taskCard.addView(u.text("切到后台等待 AI 生成题库时，完成或出错后发系统通知。",13,u.muted,false));
         taskCard.setAlpha(initialEnabled?1f:.48f);
         l.addView(taskCard);
+        LinearLayout diagCard=u.card();
+        diagCard.addView(u.text("状态与自测",17,u.ink,true));
+        diagCard.addView(u.gap(8));
+        TextView nextDiag=u.text(Notifier.nextScheduleSummary(a),13,u.muted,false);
+        diagCard.addView(nextDiag);
+        diagCard.addView(u.gap(4));
+        TextView lastDiag=u.text(Notifier.lastDiagSummary(a),13,u.muted,false);
+        diagCard.addView(lastDiag);
+        diagCard.addView(u.gap(14));
+        LinearLayout testRow=u.row();
+        TextView testNow=u.button("立即发测试通知",false,()->{
+            boolean ok=Notifier.postTestNow(a);
+            a.toast(ok?"已发送测试通知":"系统通知或渠道未开启");
+            nextDiag.setText(Notifier.nextScheduleSummary(a));
+            lastDiag.setText(Notifier.lastDiagSummary(a));
+        });
+        TextView testAlarm=u.button("10 秒后定时测试",false,()->{
+            long at=Notifier.scheduleTestAlarm(a,10);
+            if(at>0L)a.toast("已预约 10 秒后提醒，可退到后台观察");
+            else a.toast("当前系统无法创建定时提醒");
+            nextDiag.setText(Notifier.nextScheduleSummary(a));
+            lastDiag.setText(Notifier.lastDiagSummary(a));
+        });
+        u.weight(testRow,testNow);
+        testRow.addView(u.space(10));
+        u.weight(testRow,testAlarm);
+        diagCard.addView(testRow);
+        l.addView(u.gap(16));
+        l.addView(diagCard);
         l.addView(u.gap(14));
-        l.addView(u.text("定时提醒会按当前课程的记忆曲线与学习计划动态计算；使用省电定时机制，实际送达时间可能存在数分钟波动。",13,u.muted,false));
+        l.addView(u.text("定时提醒会按当前课程的记忆曲线与学习计划动态计算；国产系统若仍收不到，请在应用信息中允许「后台运行 / 自启动」并关闭电池优化。",13,u.muted,false));
 
         Runnable[] syncRef=new Runnable[1];
         syncRef[0]=()->{
             boolean enabled=Notifier.isEnabled(a);
-            boolean warn=enabled&&!Notifier.canPost(a);
+            boolean canPostStudy=Notifier.canPostStudy(a);
+            boolean warn=enabled&&!canPostStudy;
+            if(warn&&Notifier.canPost(a)){
+                warnTitle.setText("「学习提醒」渠道已静音");
+                warnBody.setText("系统里已关闭「学习提醒」通知渠道，请前往系统设置重新打开，否则定时提醒无法弹出。");
+            }else{
+                warnTitle.setText("系统通知未开启");
+                warnBody.setText("请前往系统设置允许知返发送通知，才能按时收到复习与后台制题提醒。");
+            }
             warnCard.setVisibility(warn?View.VISIBLE:View.GONE);
             warnGap.setVisibility(warn?View.VISIBLE:View.GONE);
+            boolean exactWarn=enabled&&canPostStudy&&!Notifier.canScheduleExact(a);
+            exactCard.setVisibility(exactWarn?View.VISIBLE:View.GONE);
+            exactGap.setVisibility(exactWarn?View.VISIBLE:View.GONE);
+            nextDiag.setText(Notifier.nextScheduleSummary(a));
+            lastDiag.setText(Notifier.lastDiagSummary(a));
             boolean anim=android.animation.ValueAnimator.areAnimatorsEnabled();
             if(anim){
                 schedules.animate().alpha(enabled?1f:.48f).setDuration(220).setInterpolator(u.smooth).start();

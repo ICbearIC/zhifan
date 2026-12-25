@@ -43,7 +43,8 @@ Thumbs.db
 /recall-study/scripts/
 /recall-study/package.json
 /recall-study/README.md
-/recall-study/native/tests/
+/recall-study/native/tests/.travel-*
+/recall-study/native/tests/.host-*
 /图标/原版/
 /图标/草案/
 /图标/知返-新旧对比.png

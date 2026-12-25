@@ -1,10 +1,12 @@
-# 知返 · 原生 Android 2.2.4
+# 知返 · 原生 Android 2.2.5
 
 应用包名 `cn.zhifan.nativeapp`，最低 Android 8.0。界面使用 Java、Android View 和 Canvas。核心复习完全离线，Android 系统文件选择器负责读写；`INTERNET` 权限仅在你主动使用「AI 直接制题（API）」调用所配置的 HTTPS 接口或手动「检查更新」时使用，API Key 仅保存在本机应用私有存储且不会随备份导出。
 
 ## 开始复习
 
-版本 `2.2.4`（`versionCode 39`）与 `2.2.0–2.2.3` 同签名，可直接覆盖升级。完整版本变化见 [CHANGELOG.md](../../CHANGELOG.md#224)；公开仓库不托管大型 `.apk` 与本地演示录屏，按下方「构建」即可使用自带示例题库 `example.json` 或个人课程 JSON 自行打包。
+版本 `2.2.5`（`versionCode 40`）与 `2.2.0–2.2.4` 同签名，可直接覆盖升级。完整版本变化见 [CHANGELOG.md](../../CHANGELOG.md#225)；公开仓库不托管大型 `.apk` 与本地演示录屏，按下方「构建」即可使用自带示例题库 `example.json` 或个人课程 JSON 自行打包。
+
+- `2.2.5` 新增三档学习模式（极速考点 / 重点精学 / 完整主干，按课程独立记忆、跨模式同考点防重学，首页胶囊与章节页三段切换条）与 `BankIO`/制题提示词 `重要度`（1~3）解析；题库升级为文本 JSON + 图片二进制拆存与流式导出；新增液态玻璃开关 `GlassSwitch` 与 `GlassLight` 闲置休眠；支持 `SCHEDULE_EXACT_ALARM` 精准闹钟权限引导与自检；补齐 `tests/ci-checks.cjs` 与 Host JVM 单测。
 
 - `2.2.4` 新增 `FormulaText` 矢量公式与组合符号排版引擎（矢量居中重绘 `1̄`/`2̄`/`3̄`、`a⃗`/`G⃗` 等顶部组合符号并按墨迹边界防粘连与裁切，支持 `_`/`^` 紧凑上下标与 `\u2060` 防拆行，接入 `Ui.text` 与 `ClozeText`），同步更新通用制题提示词公式规范并明确不可商用、仅供学习声明。
 

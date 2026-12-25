@@ -17,7 +17,8 @@ public final class ReminderReceiver extends BroadcastReceiver {
         final String action = intent.getAction();
         if (!Notifier.ALARM_DAILY.equals(action)
                 && !Notifier.ALARM_BEDTIME.equals(action)
-                && !Notifier.ALARM_GUARD.equals(action)) {
+                && !Notifier.ALARM_GUARD.equals(action)
+                && !Notifier.ALARM_TEST.equals(action)) {
             return;
         }
         final Context app = context.getApplicationContext();

@@ -1,0 +1,2971 @@
+{
+  "summary": [
+    {
+      "hz": 60,
+      "tap": [
+        "166.67",
+        "216.67"
+      ],
+      "reverse": [
+        "150.00",
+        "216.67"
+      ],
+      "release": [
+        "83.33",
+        "166.67"
+      ]
+    },
+    {
+      "hz": 90,
+      "tap": [
+        "166.67",
+        "222.22"
+      ],
+      "reverse": [
+        "144.44",
+        "211.11"
+      ],
+      "release": [
+        "77.78",
+        "155.56"
+      ]
+    },
+    {
+      "hz": 120,
+      "tap": [
+        "166.67",
+        "216.67"
+      ],
+      "reverse": [
+        "141.67",
+        "208.33"
+      ],
+      "release": [
+        "83.33",
+        "158.33"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 6.980194561805035,
+      "lift": 0.22751764649286205,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 22.179201153509467,
+      "lift": 0.5371631129795577,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 39.7469686028694,
+      "lift": 0.7513396028629258,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 56.49734943291722,
+      "lift": 0.8226132852810693,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 70.93478867636313,
+      "lift": 0.7571207495227287,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 82.5767440217974,
+      "lift": 0.6112072701854959,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 91.5006273958393,
+      "lift": 0.4400866419542306,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 98.05422438937589,
+      "lift": 0.277727449554499,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 102.68056052267687,
+      "lift": 0.15522860924347945,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 105.81974996992557,
+      "lift": 0.0803144470442804,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 107.86039090138092,
+      "lift": 0.03964771828596447,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 109.12119250571811,
+      "lift": 0.01896322986148074,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 110,
+      "lift": 0,
+      "moving": false
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 103.01980543819496,
+      "lift": 0.22751764649286205,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 87.82079884649053,
+      "lift": 0.5371631129795577,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 70.2530313971306,
+      "lift": 0.7513396028629258,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 53.50265056708278,
+      "lift": 0.8226132852810693,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 39.06521132363687,
+      "lift": 0.7571207495227287,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 27.423255978202604,
+      "lift": 0.6112072701854959,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 18.499372604160698,
+      "lift": 0.4400866419542306,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 11.94577561062411,
+      "lift": 0.2777274495544984,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 7.3194394773231295,
+      "lift": 0.15522860924347945,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 4.180250030074447,
+      "lift": 0.0803144470442804,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 2.139609098619104,
+      "lift": 0.03964771828596447,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 0.8788074942819151,
+      "lift": 0.01896322986148074,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 0,
+      "lift": 0,
+      "moving": false
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 6.980194561805035,
+      "lift": 0.22751764649286205,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 22.179201153509467,
+      "lift": 0.5371631129795577,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 39.7469686028694,
+      "lift": 0.7513396028629258,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 56.49734943291722,
+      "lift": 0.8226132852810693,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 52.912235875934954,
+      "lift": 0.8144015211057785,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 56.53481497306595,
+      "lift": 0.7968921208082331,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 64.42279045695079,
+      "lift": 0.7526349713160727,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 73.54010467818247,
+      "lift": 0.6639507127365725,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 82.23321185831003,
+      "lift": 0.5425312607352379,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 89.72594936817694,
+      "lift": 0.40776418326779335,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 95.76788755638648,
+      "lift": 0.27627651470514525,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 100.39920163936802,
+      "lift": 0.16457299842145026,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 103.80038526965166,
+      "lift": 0.08815257521890274,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 106.20135968725643,
+      "lift": 0.04447659135365521,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 107.83053520275905,
+      "lift": 0.021594142548599926,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 108.88958636782115,
+      "lift": 0.010207115274103451,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 109.5439167732361,
+      "lift": 0.004730319012468597,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": false,
+      "x": 110,
+      "lift": 0,
+      "moving": false
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.03186261557235337,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.11356865140072932,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.2265255008000005,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.35534159209865407,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.48788092000184796,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.6151056927640081,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.7307746391729392,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.8310547544492866,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.9140936779540038,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.9795893534194925,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 1.0283837499843818,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 1.0620986334571705,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 85.8,
+      "held": true,
+      "x": 106.50659631609159,
+      "lift": 1.0828239069162742,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 85.8,
+      "held": true,
+      "x": 100.67940902945637,
+      "lift": 1.092862978819784,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 85.8,
+      "held": true,
+      "x": 95.61660268285505,
+      "lift": 1.0945349459521925,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 85.8,
+      "held": true,
+      "x": 91.95486288312068,
+      "lift": 1.0900299996711242,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 38.5,
+      "held": true,
+      "x": 82.70233239686814,
+      "lift": 1.0813122276337488,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 38.5,
+      "held": true,
+      "x": 69.78921405280337,
+      "lift": 1.0700627118710349,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 38.5,
+      "held": true,
+      "x": 58.96882767611834,
+      "lift": 1.0576553303897056,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 38.5,
+      "held": true,
+      "x": 51.26401595664353,
+      "lift": 1.0451577703303443,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 49.70012399295743,
+      "lift": 1.0333507871801022,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 52.36682809508787,
+      "lift": 1.0227595482233294,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 55.518487631378775,
+      "lift": 1.0136918547774882,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 58.05156585682241,
+      "lift": 1.0062790471367273,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 13.2,
+      "held": true,
+      "x": 52.675720480562575,
+      "lift": 1.0005163829506936,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 13.2,
+      "held": true,
+      "x": 41.90551791460679,
+      "lift": 0.9963005904838791,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 13.2,
+      "held": true,
+      "x": 32.26279368894478,
+      "lift": 0.9934630985723648,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 13.2,
+      "held": true,
+      "x": 25.201894607425302,
+      "lift": 0.9917981169188549,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 19.540769782911113,
+      "lift": 0.8010086779528627,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 14.495442210158586,
+      "lift": 0.5212033024644062,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 10.33105923296202,
+      "lift": 0.29932648450452387,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 7.0796064224236375,
+      "lift": 0.15723980747792243,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 4.653182106537699,
+      "lift": 0.07837953494407873,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 2.9141108692420232,
+      "lift": 0.037741916345404344,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 1.715562363830088,
+      "lift": 0.017733386187436726,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 0.9228442675166662,
+      "lift": 0.0081810167653026,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 0.42263768819984193,
+      "lift": 0.0037209973840151333,
+      "moving": true
+    },
+    {
+      "hz": 60,
+      "target": 0,
+      "held": false,
+      "x": 0,
+      "lift": 0,
+      "moving": false
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 3.351035266435801,
+      "lift": 0.12190138224955786,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 11.490037002486545,
+      "lift": 0.33737273379315535,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 22.17920115350948,
+      "lift": 0.5371631129795577,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 33.86724263662133,
+      "lift": 0.6915589588159975,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 45.52227410676167,
+      "lift": 0.7974777752962359,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 56.49734943291725,
+      "lift": 0.8406481380236888,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 66.42415032312502,
+      "lift": 0.8178322475480674,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 75.13038134789883,
+      "lift": 0.7457496221349353,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 82.57674402179742,
+      "lift": 0.644070142971137,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 88.8097861862517,
+      "lift": 0.5293032935301469,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 93.92740001007053,
+      "lift": 0.41335972667995285,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 98.05422438937592,
+      "lift": 0.303918682898339,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 101.32466609645431,
+      "lift": 0.21049104528089074,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 103.87167163252695,
+      "lift": 0.13950132170653504,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 105.81974996992557,
+      "lift": 0.08972121270813181,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 107.28106272755633,
+      "lift": 0.0564631004252693,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 108.35366417363667,
+      "lift": 0.03495170309323432,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 109.12119250571811,
+      "lift": 0.02135744368303248,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 109.65349110196533,
+      "lift": 0.012915176552786052,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 110,
+      "lift": 0,
+      "moving": false
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 106.64896473356418,
+      "lift": 0.12190138224955786,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 98.50996299751347,
+      "lift": 0.33737273379315535,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 87.8207988464905,
+      "lift": 0.5371631129795577,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 76.13275736337869,
+      "lift": 0.6915589588159975,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 64.47772589323833,
+      "lift": 0.7974777752962359,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 53.50265056708275,
+      "lift": 0.8406481380236888,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 43.57584967687498,
+      "lift": 0.8178322475480674,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 34.86961865210115,
+      "lift": 0.7457496221349353,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 27.423255978202576,
+      "lift": 0.644070142971137,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 21.1902138137483,
+      "lift": 0.5293032935301463,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 16.072599989929472,
+      "lift": 0.41335972667995285,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 11.945775610624096,
+      "lift": 0.303918682898339,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 8.675333903545706,
+      "lift": 0.21049104528089074,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 6.12832836747306,
+      "lift": 0.13950132170653504,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 4.180250030074433,
+      "lift": 0.08972121270813181,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 2.7189372724436964,
+      "lift": 0.0564631004252693,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 1.6463358263633552,
+      "lift": 0.03495170309323432,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 0.8788074942819009,
+      "lift": 0.02135744368303248,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 0.34650889803467066,
+      "lift": 0.012915176552786052,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 0,
+      "lift": 0,
+      "moving": false
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 3.351035266435801,
+      "lift": 0.12190138224955786,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 11.490037002486545,
+      "lift": 0.33737273379315535,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 22.17920115350948,
+      "lift": 0.5371631129795577,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 33.86724263662133,
+      "lift": 0.6915589588159975,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 45.52227410676167,
+      "lift": 0.7974777752962359,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 56.49734943291725,
+      "lift": 0.8406481380236888,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 54.77621661100949,
+      "lift": 0.8426566150203081,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 56.45855157175964,
+      "lift": 0.8310128959516991,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 60.54461037970768,
+      "lift": 0.8067377338680825,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 65.91093843139362,
+      "lift": 0.7656385096036488,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 71.77873725962002,
+      "lift": 0.706864793346441,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 77.62996392597364,
+      "lift": 0.6330505493768962,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 83.13982922133243,
+      "lift": 0.5488321243800578,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 88.12342469502767,
+      "lift": 0.45939725442893997,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 92.49425211545147,
+      "lift": 0.3695099630419271,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 96.23258229126273,
+      "lift": 0.2830090060965272,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 99.36178383984699,
+      "lift": 0.20345235066587364,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 101.93100199689312,
+      "lift": 0.13807336031692788,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 104.00280977514007,
+      "lift": 0.09027386313257375,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 105.64468399712206,
+      "lift": 0.05749979609790592,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 106.92336837907328,
+      "lift": 0.03592314928064333,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 107.90137070752132,
+      "lift": 0.02211147888989843,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 108.63499997289378,
+      "lift": 0.01345022917506013,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 109.17348279035795,
+      "lift": 0.008103435100351879,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 109.55880841177412,
+      "lift": 0.004843387774391417,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": false,
+      "x": 110,
+      "lift": 0,
+      "moving": false
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.014697991358639965,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.05454147293722971,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.11356865140072932,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.18641851670149265,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.26836760340673016,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.35534159209865407,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.4439062550796529,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.5312419716329714,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.6151056927640081,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.6937838462264517,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.7660392591805072,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.8310547544492866,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.8883756605177919,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.9378530758925744,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.9795893534194925,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 1.0138869255798186,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 1.0412012815837952,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 1.0620986334571692,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 85.8,
+      "held": true,
+      "x": 108.21236252278567,
+      "lift": 1.07721857201028,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 85.8,
+      "held": true,
+      "x": 104.59006959154132,
+      "lift": 1.0872418141296438,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 85.8,
+      "held": true,
+      "x": 100.6794090294564,
+      "lift": 1.092862978819784,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 85.8,
+      "held": true,
+      "x": 97.15378592674105,
+      "lift": 1.094768198695898,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 85.8,
+      "held": true,
+      "x": 94.24069863541169,
+      "lift": 1.09361727350236,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 85.8,
+      "held": true,
+      "x": 91.95486288312068,
+      "lift": 1.0900299996711242,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 38.5,
+      "held": true,
+      "x": 86.727524957034,
+      "lift": 1.0845762617021368,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 38.5,
+      "held": true,
+      "x": 78.36486997100815,
+      "lift": 1.0777694439400332,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 38.5,
+      "held": true,
+      "x": 69.78921405280337,
+      "lift": 1.0700627118710349,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 38.5,
+      "held": true,
+      "x": 62.23046025513503,
+      "lift": 1.061847717227897,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 38.5,
+      "held": true,
+      "x": 56.06370915974031,
+      "lift": 1.0534552980147704,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 38.5,
+      "held": true,
+      "x": 51.26401595664355,
+      "lift": 1.0451577703303443,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 49.43267638065379,
+      "lift": 1.0371724411272178,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 50.38795627511456,
+      "lift": 1.029666007634961,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 52.36682809508787,
+      "lift": 1.0227595482233294,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 54.51200601761889,
+      "lift": 1.0165338494095584,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 56.449315603945934,
+      "lift": 1.0110348532175286,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 58.05156585682238,
+      "lift": 1.0062790471367267,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 13.2,
+      "held": true,
+      "x": 55.65304504217494,
+      "lift": 1.0022586547068706,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 13.2,
+      "held": true,
+      "x": 49.198140647611496,
+      "lift": 0.9989465176886687,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 13.2,
+      "held": true,
+      "x": 41.90551791460679,
+      "lift": 0.9963005904838791,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 13.2,
+      "held": true,
+      "x": 35.207484809484384,
+      "lift": 0.9942679937163332,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 13.2,
+      "held": true,
+      "x": 29.616821047484464,
+      "lift": 0.9927885965983816,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 13.2,
+      "held": true,
+      "x": 25.201894607425302,
+      "lift": 0.9917981169188549,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 21.38215061410034,
+      "lift": 0.8934859797600448,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 17.7710749114987,
+      "lift": 0.7124109532354448,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 14.495442210158586,
+      "lift": 0.5306476711706739,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 11.61599139974902,
+      "lift": 0.37443283980222564,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 9.148505102208873,
+      "lift": 0.25207287799028083,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 7.0796064224236375,
+      "lift": 0.1639040530712732,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 5.378340611777048,
+      "lift": 0.10398201122625128,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 4.004451387527979,
+      "lift": 0.06476612331683539,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 2.9141108692420232,
+      "lift": 0.03977002427762333,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 2.0637243611246987,
+      "lift": 0.024145322711580496,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 1.4123094717207891,
+      "lift": 0.014523967002693412,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 0.9228442675166662,
+      "lift": 0.008669412741167472,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 0.5628909419844206,
+      "lift": 0.005141214385693895,
+      "moving": true
+    },
+    {
+      "hz": 90,
+      "target": 0,
+      "held": false,
+      "x": 0,
+      "lift": 0,
+      "moving": false
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 1.9591551411213857,
+      "lift": 0.07543918014842887,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 6.980194561805007,
+      "lift": 0.22751764649286205,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 13.994171100404174,
+      "lift": 0.39078538748215513,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 22.17920115350941,
+      "lift": 0.5371631129795583,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 30.915524835757182,
+      "lift": 0.6574525201739411,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 39.74696860286933,
+      "lift": 0.7513396028629263,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 48.34822618133751,
+      "lift": 0.8161995531705101,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 56.49734943291716,
+      "lift": 0.84514612466565,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 64.0528441673159,
+      "lift": 0.8370484094397852,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 70.9347886763631,
+      "lift": 0.7978379439366869,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 77.10942843697705,
+      "lift": 0.7356662406589365,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 82.57674402179737,
+      "lift": 0.6585513022210954,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 87.36053697075113,
+      "lift": 0.5733713523655145,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 91.50062739583927,
+      "lift": 0.4855592147155484,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 95.04680538119118,
+      "lift": 0.39913790858953685,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 98.05422438937586,
+      "lift": 0.31690276235310594,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 100.57996796845785,
+      "lift": 0.24281568939861728,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 102.68056052267684,
+      "lift": 0.18080919017125577,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 104.41022849652,
+      "lift": 0.13185656723178063,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 105.81974996992554,
+      "lift": 0.09463938756048357,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 106.9557584634893,
+      "lift": 0.06708059584762743,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 107.86039090138087,
+      "lift": 0.04706744908149485,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 108.57119043654706,
+      "lift": 0.03275012608980443,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 109.12119250571808,
+      "lift": 0.022628607970123227,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 109.53913736534139,
+      "lift": 0.01554206732673258,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 110,
+      "lift": 0,
+      "moving": false
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 108.04084485887861,
+      "lift": 0.07543918014842887,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 103.019805438195,
+      "lift": 0.22751764649286205,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 96.00582889959583,
+      "lift": 0.39078538748215513,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 87.82079884649059,
+      "lift": 0.5371631129795583,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 79.0844751642428,
+      "lift": 0.6574525201739411,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 70.25303139713066,
+      "lift": 0.7513396028629263,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 61.65177381866249,
+      "lift": 0.8161995531705101,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 53.50265056708284,
+      "lift": 0.84514612466565,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 45.9471558326841,
+      "lift": 0.8370484094397852,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 39.0652113236369,
+      "lift": 0.7978379439366869,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 32.890571563022945,
+      "lift": 0.7356662406589365,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 27.423255978202633,
+      "lift": 0.6585513022210954,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 22.639463029248873,
+      "lift": 0.5733713523655145,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 18.499372604160712,
+      "lift": 0.4855592147155484,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 14.953194618808809,
+      "lift": 0.39913790858953685,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 11.945775610624125,
+      "lift": 0.31690276235310594,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 9.420032031542135,
+      "lift": 0.24281568939861728,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 7.319439477323144,
+      "lift": 0.18080919017125577,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 5.58977150347998,
+      "lift": 0.13185656723178,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 4.180250030074447,
+      "lift": 0.09463938756048357,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 3.0442415365106683,
+      "lift": 0.0670805958476268,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 2.139609098619104,
+      "lift": 0.04706744908149485,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 1.4288095634529157,
+      "lift": 0.03275012608980443,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 0.8788074942819151,
+      "lift": 0.022628607970123227,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 0.46086263465859645,
+      "lift": 0.01554206732673258,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 0,
+      "lift": 0,
+      "moving": false
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 1.9591551411213857,
+      "lift": 0.07543918014842887,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 6.980194561805007,
+      "lift": 0.22751764649286205,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 13.994171100404174,
+      "lift": 0.39078538748215513,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 22.17920115350941,
+      "lift": 0.5371631129795583,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 30.915524835757182,
+      "lift": 0.6574525201739411,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 39.74696860286933,
+      "lift": 0.7513396028629263,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 48.34822618133751,
+      "lift": 0.8161995531705101,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 56.49734943291716,
+      "lift": 0.84514612466565,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 55.4911033183605,
+      "lift": 0.8501390925979502,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 56.461934092639495,
+      "lift": 0.8440788381311773,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 58.950036992789336,
+      "lift": 0.8289236566111086,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 62.42571083342523,
+      "lift": 0.8047658735342939,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 66.48168317434184,
+      "lift": 0.7710259700924732,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 70.81084103773279,
+      "lift": 0.7277623629523842,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 75.18713427274392,
+      "lift": 0.6759072126054365,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 79.44936209707927,
+      "lift": 0.6170762616195834,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 83.48754134586383,
+      "lift": 0.5532656259102252,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 87.23155663546393,
+      "lift": 0.4865718559890667,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 90.6418039283042,
+      "lift": 0.418982582496068,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 93.70155666246467,
+      "lift": 0.35224332612514153,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 96.410805211,
+      "lift": 0.28778896845101076,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 98.78134408009885,
+      "lift": 0.22672350767385005,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 100.83290554586046,
+      "lift": 0.1723464505366693,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 102.59016235875364,
+      "lift": 0.1276069980183874,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 104.08044501325855,
+      "lift": 0.09266079080874196,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 105.33204042959031,
+      "lift": 0.06628512377752495,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 106.37295845239163,
+      "lift": 0.04685745571816177,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 107.23007020584396,
+      "lift": 0.0328057455384499,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 107.92853802733865,
+      "lift": 0.022784913952868763,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 108.49147047829439,
+      "lift": 0.01571878433615329,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 108.93974789731158,
+      "lift": 0.010781824090968506,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 109.29197424661822,
+      "lift": 0.0073588083333854725,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 109.56451975537396,
+      "lift": 0.005000804159462596,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": false,
+      "x": 110,
+      "lift": 0,
+      "moving": false
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.008420835433551004,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.03186261557235337,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.0677198578698051,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.11356865140072996,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.16717957257800836,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.22652550080000114,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.28978495989657993,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.35534159209865407,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.42178034499067685,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.48788092000184796,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.5526089948064853,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.6151056927640081,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.674675731329558,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.7307746391729397,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.7829953893955054,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.8310547544492866,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.8747796477424551,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.9140936779540038,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.9490041051723943,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 0.9795893534194925,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 1.0059872021412624,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 1.0283837499843822,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 1.0470032177114013,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 110,
+      "held": true,
+      "x": 110,
+      "lift": 1.0620986334571705,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 85.8,
+      "held": true,
+      "x": 108.91986284642289,
+      "lift": 1.0739434226673765,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 85.8,
+      "held": true,
+      "x": 106.50659631609159,
+      "lift": 1.0828239069162742,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 85.8,
+      "held": true,
+      "x": 103.6023962044381,
+      "lift": 1.0890327002707214,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 85.8,
+      "held": true,
+      "x": 100.67940902945637,
+      "lift": 1.092862978819784,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 85.8,
+      "held": true,
+      "x": 97.98171462809671,
+      "lift": 1.0946035882704912,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 85.8,
+      "held": true,
+      "x": 95.61660268285505,
+      "lift": 1.0945349459521925,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 85.8,
+      "held": true,
+      "x": 93.61246186862286,
+      "lift": 1.092925686995434,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 85.8,
+      "held": true,
+      "x": 91.95486288312068,
+      "lift": 1.0900299996711242,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 38.5,
+      "held": true,
+      "x": 88.49736092034948,
+      "lift": 1.0860855917048644,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 38.5,
+      "held": true,
+      "x": 82.70233239686814,
+      "lift": 1.0813122276337488,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 38.5,
+      "held": true,
+      "x": 76.17217204218343,
+      "lift": 1.075910776766874,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 38.5,
+      "held": true,
+      "x": 69.7892140528034,
+      "lift": 1.0700627118710349,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 38.5,
+      "held": true,
+      "x": 63.994934135062124,
+      "lift": 1.0639300001627263,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 38.5,
+      "held": true,
+      "x": 58.968827676118366,
+      "lift": 1.0576553303897056,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 38.5,
+      "held": true,
+      "x": 54.74136764426572,
+      "lift": 1.0513626225841166,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 38.5,
+      "held": true,
+      "x": 51.26401595664356,
+      "lift": 1.0451577703303443,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 49.531680414627786,
+      "lift": 1.0391295689925961,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 49.70012399295746,
+      "lift": 1.0333507871801022,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 50.83157171083376,
+      "lift": 1.0278793426948927,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 52.3668280950879,
+      "lift": 1.0227595482233294,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 53.98614368948935,
+      "lift": 1.0180233960248155,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 55.518487631378775,
+      "lift": 1.0136918547774882,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 56.88298182389329,
+      "lift": 1.009776155509747,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 62.699999999999996,
+      "held": true,
+      "x": 58.05156585682241,
+      "lift": 1.0062790471367273,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 13.2,
+      "held": true,
+      "x": 56.81619890703982,
+      "lift": 1.0031960054997986,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 13.2,
+      "held": true,
+      "x": 52.675720480562575,
+      "lift": 1.000516382950693,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 13.2,
+      "held": true,
+      "x": 47.37551811241579,
+      "lift": 0.9982244884131455,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 13.2,
+      "held": true,
+      "x": 41.90551791460679,
+      "lift": 0.9963005904838791,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 13.2,
+      "held": true,
+      "x": 36.78795190732305,
+      "lift": 0.994721838497036,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 13.2,
+      "held": true,
+      "x": 32.26279368894478,
+      "lift": 0.9934630985723648,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 13.2,
+      "held": true,
+      "x": 28.40571523371878,
+      "lift": 0.9924977035027017,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 13.2,
+      "held": true,
+      "x": 25.201894607425302,
+      "lift": 0.9917981169188549,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 22.324290622513516,
+      "lift": 0.932143072029823,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 19.540769782911113,
+      "lift": 0.8087052885042167,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 16.917400725898545,
+      "lift": 0.6691183765771238,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 14.495442210158586,
+      "lift": 0.5353082694825728,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 12.297245604838494,
+      "lift": 0.4159423432239391,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 10.331059232962033,
+      "lift": 0.31411085817858264,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 8.594895555549272,
+      "lift": 0.23146231485321309,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 7.079606422423652,
+      "lift": 0.16746583124940834,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 5.771295597612465,
+      "lift": 0.11945630228608602,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 4.653182106537713,
+      "lift": 0.08425087642324858,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 3.7070130711052514,
+      "lift": 0.05887415303821721,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 2.9141108692420232,
+      "lift": 0.040825784599864336,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 2.256126833989626,
+      "lift": 0.02812689477757591,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 1.715562363830088,
+      "lift": 0.019270474502362286,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 1.2761082568156041,
+      "lift": 0.013139252036352848,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 0.9228442675166662,
+      "lift": 0.00892112371779901,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 0.6423332484754667,
+      "lift": 0.006034698023472832,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 0.42263768819984193,
+      "lift": 0.004068728458155948,
+      "moving": true
+    },
+    {
+      "hz": 120,
+      "target": 0,
+      "held": false,
+      "x": 0,
+      "lift": 0,
+      "moving": false
+    }
+  ]
+}

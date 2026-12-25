@@ -44,7 +44,45 @@ final class Learn {
     private static final PathInterpolator EASE = new PathInterpolator(.2f, .75f, .25f, 1f);
     private static final PathInterpolator GLIDE = new PathInterpolator(.22f, .86f, .24f, 1f);
 
+    private static final String[] MODES = {
+            Planner.LEARN_CONCEPT, Planner.LEARN_KEY, Planner.LEARN_FULL
+    };
+
     private Learn() {}
+
+    static String draftMode(JSONObject draft) {
+        if (draft == null) return Planner.LEARN_FULL;
+        String m = draft.optString("mode");
+        if (!m.isEmpty()) return Planner.normalizeLearnMode(m);
+        return draft.optBoolean("keyOnly") ? Planner.LEARN_KEY : Planner.LEARN_FULL;
+    }
+
+    static void showModeSheet(MainActivity a, Runnable onChanged) {
+        String current = a.learnMode();
+        int selected = 2;
+        String[] labels = new String[MODES.length];
+        for (int i = 0; i < MODES.length; i++) {
+            String m = MODES[i];
+            if (m.equals(current)) selected = i;
+            boolean effVar = a.effectiveLearnVariants(m);
+            JSONObject prog = Planner.learnProgress(a.bank, a.records(), m, effVar);
+            int total = prog.optInt("total");
+            String tag = Planner.LEARN_CONCEPT.equals(m) ? "每考点 1 题"
+                    : Planner.LEARN_KEY.equals(m) ? "标星重点"
+                    : effVar ? "主干含变式" : "全部主干";
+            labels[i] = Planner.learnModeLabel(m) + " · " + total + " 题（" + tag + "）";
+        }
+        new GlassSheet(a)
+                .setTitle("学习模式")
+                .setSingleChoiceItems(labels, selected, (d, which) -> {
+                    if (which < 0 || which >= MODES.length) return;
+                    String chosen = MODES[which];
+                    if (chosen.equals(a.learnMode())) return;
+                    a.setLearnMode(chosen);
+                    if (onChanged != null) onChanged.run();
+                })
+                .show();
+    }
 
     static boolean isDraftValid(MainActivity a, JSONObject draft) {
         if (draft == null || draft.optBoolean("complete")) return false;
@@ -71,34 +109,64 @@ final class Learn {
         LinearLayout l = a.page("按章学习");
 
         LinearLayout overview = u.card();
+        overview.setClipChildren(false);
+        overview.setClipToPadding(false);
         u.pad(overview, 20, 16, 20, 14);
         LinearLayout topHost = u.col();
         overview.addView(topHost, MATCH_PARENT, WRAP_CONTENT);
         overview.addView(u.gap(12));
         u.rule(overview, 0);
-        overview.addView(u.gap(4));
+        overview.addView(u.gap(12));
 
         boolean[] syncing = {false};
         Runnable[] sync = new Runnable[1];
 
-        Switch keySw = GlassSheet.preference(u, "仅学重点", a.learnKeyOnly());
-        keySw.setContentDescription("仅学重点");
-        overview.addView(keySw, MATCH_PARENT, WRAP_CONTENT);
-        TextView keyCap = u.text("", 12, u.muted, false);
-        u.pad(keyCap, 0, 0, 0, hasVariants ? 8 : 2);
-        overview.addView(keyCap, MATCH_PARENT, WRAP_CONTENT);
+        LinearLayout segBar = u.row();
+        segBar.setClipChildren(false);
+        segBar.setClipToPadding(false);
+        segBar.setBackground(u.well(18));
+        u.pad(segBar, 4, 4, 4, 4);
+        TextView[] segs = new TextView[MODES.length];
+        for (int i = 0; i < MODES.length; i++) {
+            final String targetMode = MODES[i];
+            TextView seg = u.text(Planner.learnModeLabel(targetMode), 14, u.muted, false);
+            seg.setGravity(Gravity.CENTER);
+            seg.setMinHeight(u.dp(38));
+            seg.setSingleLine(true);
+            seg.setEllipsize(TextUtils.TruncateAt.END);
+            seg.setContentDescription("学习模式：" + Planner.learnModeLabel(targetMode));
+            u.pad(seg, 6, 8, 6, 8);
+            Liquid.installGhost(u, seg, 14, 0, 0, () -> {
+                if (targetMode.equals(a.learnMode())) return;
+                a.setLearnMode(targetMode);
+                sync[0].run();
+                if (u.glass && ValueAnimator.areAnimatorsEnabled()) FrameLight.illuminate(overview, u, true, EdgeBeam.BLUE);
+            });
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f);
+            if (i > 0) slp.leftMargin = u.dp(4);
+            segBar.addView(seg, slp);
+            segs[i] = seg;
+        }
+        overview.addView(segBar, MATCH_PARENT, WRAP_CONTENT);
+        TextView modeCap = u.text("", 12, u.muted, false);
+        u.pad(modeCap, 2, 8, 2, 2);
+        overview.addView(modeCap, MATCH_PARENT, WRAP_CONTENT);
 
+        LinearLayout varWrap = null;
         Switch varSw = null;
         TextView varCap = null;
         if (hasVariants) {
-            u.rule(overview, 0);
-            overview.addView(u.gap(4));
+            varWrap = u.col();
+            varWrap.addView(u.gap(8));
+            u.rule(varWrap, 0);
+            varWrap.addView(u.gap(4));
             varSw = GlassSheet.preference(u, "浏览包含派生变式", a.learnIncludeVariants());
             varSw.setContentDescription("浏览包含派生变式");
-            overview.addView(varSw, MATCH_PARENT, WRAP_CONTENT);
+            varWrap.addView(varSw, MATCH_PARENT, WRAP_CONTENT);
             varCap = u.text("", 12, u.muted, false);
             u.pad(varCap, 0, 0, 0, 2);
-            overview.addView(varCap, MATCH_PARENT, WRAP_CONTENT);
+            varWrap.addView(varCap, MATCH_PARENT, WRAP_CONTENT);
+            overview.addView(varWrap, MATCH_PARENT, WRAP_CONTENT);
         }
         l.addView(overview);
 
@@ -112,12 +180,15 @@ final class Learn {
         l.addView(u.gap(12));
         l.addView(u.text("提示：每批约 5 题（同考点尽量不拆散）。先看答案建立印象，再过本批小测才正式进入 FSRS 复习队列；浏览时标「本来就会」不会立即写入，须在进入小测或确认完成本批时才生效。", 13, u.muted, false));
 
+        final LinearLayout fVarWrap = varWrap;
         final Switch fVarSw = varSw;
         final TextView fVarCap = varCap;
         sync[0] = () -> {
-            boolean keyOnly = a.learnKeyOnly();
-            boolean includeVariants = a.learnIncludeVariants();
-            JSONObject progress = Planner.learnProgress(a.bank, a.records(), keyOnly, includeVariants);
+            String mode = a.learnMode();
+            boolean fullMode = Planner.LEARN_FULL.equals(mode);
+            boolean rawVariants = a.learnIncludeVariants();
+            boolean effVariants = fullMode && rawVariants;
+            JSONObject progress = Planner.learnProgress(a.bank, a.records(), mode, effVariants);
             int total = progress.optInt("total");
             int learned = progress.optInt("learned");
             int unlearned = progress.optInt("unlearned");
@@ -129,27 +200,39 @@ final class Learn {
             copy.addView(u.text(total == 0 ? "暂无符合条件的题目" : unlearned == 0 ? "全课已学完" : "课程学习进度", 20, u.ink, true));
             copy.addView(u.gap(6));
             String ovCap = total == 0
-                    ? (keyOnly ? "当前课程未标记重点题，请关闭「仅学重点」" : "请先导入题库内容")
+                    ? (Planner.LEARN_KEY.equals(mode) ? "当前课程未标记重点题，请切换至「极速考点」或「完整主干」" : "请先导入题库内容")
                     : "已学 " + learned + " / " + total + " 题" + (unlearned > 0 ? " · 还剩 " + unlearned + " 题" : " · 点击章节可考前速览");
             copy.addView(u.text(ovCap, 14, u.muted, false));
             u.weight(top, copy);
             if (total > 0) top.addView(new Motion.Ring(u, learned, total, true), u.dp(62), u.dp(62));
             topHost.addView(top, MATCH_PARENT, WRAP_CONTENT);
 
-            keyCap.setText(keyOnly ? "仅筛选标星重点题（★）" : "包含各章全部题型");
+            for (int i = 0; i < MODES.length; i++) {
+                boolean on = MODES[i].equals(mode);
+                segs[i].setSelected(on);
+                segs[i].setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+                segs[i].setTextColor(on ? u.blue : u.muted);
+                if (on) Liquid.setAccent(u, segs[i], u.blue, 14);
+                else Liquid.setGhost(u, segs[i], 14, 0, 0);
+                u.pad(segs[i], 6, 8, 6, 8);
+            }
+            modeCap.setText(Planner.learnModeDesc(mode, effVariants));
+            if (fVarWrap != null) {
+                fVarWrap.setVisibility(fullMode ? View.VISIBLE : View.GONE);
+            }
             if (fVarCap != null) {
-                fVarCap.setText(includeVariants ? "主干卡与派生变式卡全部逐张浏览" : "仅浏览主干卡，小测与复习自动穿插同考点变式");
+                fVarCap.setText(rawVariants ? "主干卡与派生变式卡全部逐张浏览" : "仅浏览主干卡，小测与复习自动穿插同考点变式");
             }
             syncing[0] = true;
-            keySw.setChecked(keyOnly);
-            if (fVarSw != null) fVarSw.setChecked(includeVariants);
+            if (fVarSw != null) fVarSw.setChecked(rawVariants);
             syncing[0] = false;
 
             draftHost.removeAllViews();
             JSONObject draft = a.state.optJSONObject("learnDraft");
             if (isDraftValid(a, draft)) {
                 int dCh = draft.optInt("chapter", 1);
-                boolean dKey = draft.optBoolean("keyOnly");
+                String dMode = draftMode(draft);
+                boolean dVar = Planner.LEARN_FULL.equals(dMode) && draft.optBoolean("includeVariants", effVariants);
                 JSONArray dIds = MainActivity.arr(draft, "batchIds");
                 draftHost.addView(u.gap(14));
                 LinearLayout cont = u.card();
@@ -162,12 +245,12 @@ final class Learn {
                 LinearLayout mid = u.col();
                 mid.addView(u.text("继续上次学习", 16, u.ink, true));
                 mid.addView(u.gap(3));
-                mid.addView(u.text("第 " + dCh + " 章 · " + draftPhaseLabel(draft) + " · 本批 " + dIds.length() + " 题" + (dKey ? "（重点）" : ""), 13, u.muted, false));
+                mid.addView(u.text("第 " + dCh + " 章 · " + draftPhaseLabel(draft) + " · 本批 " + dIds.length() + " 题 · " + Planner.learnModeLabel(dMode), 13, u.muted, false));
                 u.weight(row, mid);
                 row.addView(u.space(8));
                 row.addView(u.icon("right", u.muted, 14));
                 Liquid.installGhost(u, row, 18, 4, 4, () ->
-                        a.startLearnBatch(dCh, dKey, draft.optBoolean("includeVariants", includeVariants), MainActivity.strings(dIds), draft));
+                        a.startLearnBatch(dCh, dMode, dVar, MainActivity.strings(dIds), draft));
                 cont.addView(row);
                 draftHost.addView(cont);
             }
@@ -197,7 +280,7 @@ final class Learn {
                 tv.setEllipsize(TextUtils.TruncateAt.END);
                 mid.addView(tv);
                 mid.addView(u.gap(4));
-                String sub = empty ? "本章暂无重点题"
+                String sub = empty ? (Planner.LEARN_KEY.equals(mode) ? "本章暂无重点题" : "本章暂无题目")
                         : done ? "已学完 · 点击考前速览"
                         : "还剩 " + chLeft + " 题 · 约 " + batchesLeft + " 批";
                 mid.addView(u.text(sub, 13, done ? u.green : u.muted, false));
@@ -209,19 +292,19 @@ final class Learn {
                     row.addView(u.icon("right", u.muted, 14));
                     Liquid.installGhost(u, row, 18, 4, 4, () -> {
                         if (done) {
-                            a.startLearnPreview(ch, keyOnly);
+                            a.startLearnPreview(ch, mode);
                             return;
                         }
                         JSONObject existing = a.state.optJSONObject("learnDraft");
                         if (isDraftValid(a, existing) && existing.optInt("chapter") == ch
-                                && existing.optBoolean("keyOnly") == keyOnly
-                                && existing.optBoolean("includeVariants", includeVariants) == includeVariants) {
-                            a.startLearnBatch(ch, keyOnly, includeVariants, MainActivity.strings(MainActivity.arr(existing, "batchIds")), existing);
+                                && draftMode(existing).equals(mode)
+                                && (!fullMode || existing.optBoolean("includeVariants", effVariants) == effVariants)) {
+                            a.startLearnBatch(ch, mode, effVariants, MainActivity.strings(MainActivity.arr(existing, "batchIds")), existing);
                             return;
                         }
-                        List<String> batch = Planner.nextLearnBatch(a.bank, a.records(), ch, keyOnly, includeVariants);
-                        if (batch.isEmpty()) a.startLearnPreview(ch, keyOnly);
-                        else a.startLearnBatch(ch, keyOnly, includeVariants, batch, null);
+                        List<String> batch = Planner.nextLearnBatch(a.bank, a.records(), ch, mode, effVariants);
+                        if (batch.isEmpty()) a.startLearnPreview(ch, mode);
+                        else a.startLearnBatch(ch, mode, effVariants, batch, null);
                     });
                 } else {
                     row.setAlpha(.62f);
@@ -230,12 +313,6 @@ final class Learn {
             }
         };
 
-        keySw.setOnCheckedChangeListener((v, checked) -> {
-            if (syncing[0]) return;
-            a.setLearnKeyOnly(checked);
-            sync[0].run();
-            if (u.glass && ValueAnimator.areAnimatorsEnabled()) FrameLight.illuminate(overview, u, true, EdgeBeam.BLUE);
-        });
         if (varSw != null) {
             varSw.setOnCheckedChangeListener((v, checked) -> {
                 if (syncing[0]) return;
@@ -321,7 +398,7 @@ final class Learn {
         private Face face;
 
         private int chapter;
-        private boolean keyOnly;
+        private String mode;
         private boolean includeVariants;
         private final boolean previewMode;
         private int phase = PHASE_BROWSE;
@@ -343,13 +420,13 @@ final class Learn {
 
         private long guardedUntil, turningUntil;
 
-        Session(MainActivity activity, int chapter, boolean keyOnly, boolean includeVariants, boolean previewMode,
+        Session(MainActivity activity, int chapter, String mode, boolean includeVariants, boolean previewMode,
                 List<String> initialIds, JSONObject resumeDraft) {
             this.a = activity;
             this.u = a.u;
             this.chapter = chapter;
-            this.keyOnly = keyOnly;
-            this.includeVariants = includeVariants;
+            this.mode = Planner.normalizeLearnMode(mode);
+            this.includeVariants = Planner.LEARN_FULL.equals(this.mode) && includeVariants;
             this.previewMode = previewMode;
 
             if (!previewMode && resumeDraft != null && restore(resumeDraft)) {
@@ -404,8 +481,8 @@ final class Learn {
         private boolean restore(JSONObject d) {
             if (!a.courseId().equals(d.optString("course"))) return false;
             chapter = d.optInt("chapter", chapter);
-            keyOnly = d.optBoolean("keyOnly", keyOnly);
-            includeVariants = d.optBoolean("includeVariants", includeVariants);
+            mode = draftMode(d);
+            includeVariants = Planner.LEARN_FULL.equals(mode) && d.optBoolean("includeVariants", includeVariants);
             phase = d.optInt("phase", PHASE_BROWSE);
             batchIds.clear();
             JSONArray ids = d.optJSONArray("batchIds");
@@ -457,7 +534,8 @@ final class Learn {
                 return new JSONObject()
                         .put("course", a.courseId())
                         .put("chapter", chapter)
-                        .put("keyOnly", keyOnly)
+                        .put("mode", mode)
+                        .put("keyOnly", Planner.LEARN_KEY.equals(mode))
                         .put("includeVariants", includeVariants)
                         .put("phase", phase)
                         .put("batchIds", new JSONArray(batchIds))
@@ -1473,7 +1551,7 @@ final class Learn {
             }
 
             private void buildSummary(LinearLayout card) {
-                JSONObject progress = Planner.learnProgress(a.bank, a.records(), keyOnly, includeVariants);
+                JSONObject progress = Planner.learnProgress(a.bank, a.records(), mode, includeVariants);
                 JSONArray chapters = MainActivity.arr(progress, "chapters");
                 JSONObject chInfo = null;
                 for (int i = 0; i < chapters.length(); i++) {
@@ -1499,7 +1577,7 @@ final class Learn {
                 paragraph(card, line2, 14, u.muted, false, 6).setGravity(Gravity.CENTER);
                 card.addView(u.gap(16));
 
-                List<String> nextBatch = chapterDone ? new ArrayList<>() : Planner.nextLearnBatch(a.bank, a.records(), chapter, keyOnly, includeVariants);
+                List<String> nextBatch = chapterDone ? new ArrayList<>() : Planner.nextLearnBatch(a.bank, a.records(), chapter, mode, includeVariants);
                 if (!nextBatch.isEmpty()) {
                     TextView contBtn = u.clearButton("继续下一批 · " + nextBatch.size() + " 题", () -> {
                         startBatch(nextBatch);
@@ -1509,7 +1587,7 @@ final class Learn {
                     footer.addView(contBtn, MATCH_PARENT, WRAP_CONTENT);
                     footer.addView(u.gap(10));
                 } else if (nextChapter > 0 && nextChapter != chapter) {
-                    List<String> otherBatch = Planner.nextLearnBatch(a.bank, a.records(), nextChapter, keyOnly, includeVariants);
+                    List<String> otherBatch = Planner.nextLearnBatch(a.bank, a.records(), nextChapter, mode, includeVariants);
                     if (!otherBatch.isEmpty()) {
                         TextView contBtn = u.clearButton("学下一章 · 第 " + nextChapter + " 章", () -> {
                             chapter = nextChapter;

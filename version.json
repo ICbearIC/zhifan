@@ -1,9 +1,9 @@
 {
-  "versionName": "2.2.4",
-  "versionCode": 39,
-  "publishedAt": "2026-12-24",
-  "changelog": "1. 新增 FormulaText 矢量公式与组合符号排版引擎：按真实墨迹边界重绘晶面/晶向负号（1̄、2̄、3̄）与矢量箭头（a⃗、G⃗）并支持 _/^ 紧凑上下标及防拆行，彻底解决特殊符号错位与重叠。\n2. ClozeText 挖空题干/揭晓/遮回残影全链路接入 FormulaText，并同步升级通用制题提示词公式与组合符号规范。\n3. 明确本项目「不可商用，仅供学习」声明，并公开开源仓库。",
-  "downloadUrl": "https://github.com/ICbearIC/zhifan/releases/download/v2.2.4/zhifan-native-2.2.4.apk",
-  "releaseUrl": "https://github.com/ICbearIC/zhifan/releases/tag/v2.2.4",
+  "versionName": "2.2.5",
+  "versionCode": 40,
+  "publishedAt": "2026-12-25",
+  "changelog": "1. 按章学习新增三档学习模式（极速考点 / 重点精学 / 完整主干）及首页胶囊 + 章节页三段切换条，按课程独立记忆并支持跨模式同考点防重学；BankIO 与通用制题提示词新增重要度（1~3）解析。\n2. 题库存储升级为文本 JSON + 独立图片二进制拆分存储（兼容旧版自动迁移），降低大图题库内存占用。\n3. 新增液态玻璃开关 GlassSwitch 与 GlassLight 闲置休眠低功耗优化。\n4. 离线定时通知支持 SCHEDULE_EXACT_ALARM 精准闹钟权限检测、设置引导与自检测试。\n5. 补齐 tests/ci-checks.cjs、纯 Java Host JVM 单测与 GitHub Actions CI 门禁。",
+  "downloadUrl": "https://github.com/ICbearIC/zhifan/releases/download/v2.2.5/zhifan-native-2.2.5.apk",
+  "releaseUrl": "https://github.com/ICbearIC/zhifan/releases/tag/v2.2.5",
   "mirrors": []
 }

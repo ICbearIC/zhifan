@@ -11,6 +11,7 @@ import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
 import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.View;
@@ -18,14 +19,13 @@ import android.view.View;
 import java.util.ArrayList;
 
 /** Shared dynamic tracking and breathing optical light controller for Liquid Glass surfaces.
- * Uses a single Choreographer tick (~30fps idle breath, 60fps while touching/scrolling),
- * visibility culling, and zero per-frame shader allocations. */
+ * Uses a single native-vsync Choreographer tick while awake, automatically eases out and sleeps
+ * at 0 Hz after inactivity, with visibility culling and zero per-frame allocations. */
 final class GlassLight {
+    static final long DEFAULT_IDLE_SLEEP_MS = 12_000L;
     private static final int TAG_SHEEN = 0x7f09fb41;
-    private static final long FAST_INTERVAL_NS = 32_000_000L;
-    private static final long FAST_DELAY_MS = 32L;
-    private static final long IDLE_INTERVAL_NS = 50_000_000L;
-    private static final long IDLE_DELAY_MS = 50L;
+    static final int STREAM_COUNT = 4;
+    private static final float SLEEP_EASE_SEC = 2.4f;
 
     private static final class Entry {
         final View host;
@@ -43,20 +43,78 @@ final class GlassLight {
 
     private boolean resumed = true;
     private boolean scheduled;
+    private boolean sleeping;
     private boolean touchDown;
+    private long idleSleepMs = DEFAULT_IDLE_SLEEP_MS;
+    private long lastActivityMs = SystemClock.uptimeMillis();
+    private long frameCount;
     private long lastNs;
-    private long lastDispatchNs;
     private double timeSec;
     private float targetX, targetY, smoothX, smoothY;
     private float touchPresence;
     private float scrollPhase;
     private float scrollVel;
     private float breath = 0.5f;
+    private float breath1 = 0.5f;
+    private float breath2 = 0.5f;
+    private float breath3 = 0.5f;
     private float globalDirX = -0.34f;
     private float globalDirY = -0.44f;
+    private final float[] streamX = new float[STREAM_COUNT];
+    private final float[] streamY = new float[STREAM_COUNT];
+    private final float[] streamGlow = new float[STREAM_COUNT];
+    private int viewportLeft, viewportTop, viewportW, viewportH;
 
     GlassLight(Ui ui) {
         this.ui = ui;
+        updateField();
+    }
+
+    void setViewport(int left, int top, int w, int h) {
+        if (w <= 0 || h <= 0) return;
+        viewportLeft = left;
+        viewportTop = top;
+        viewportW = w;
+        viewportH = h;
+    }
+
+    float streamX(int i) { return streamX[i]; }
+    float streamY(int i) { return streamY[i]; }
+    float breath1() { return breath1; }
+    float breath2() { return breath2; }
+    float breath3() { return breath3; }
+
+    private static float softBreath(double phase) {
+        double raw = 0.5 - 0.5 * Math.cos(phase);
+        float s = (float) (raw * raw * (3.0 - 2.0 * raw));
+        return Liquid.clamp(s + 0.08f * (float) Math.sin(phase));
+    }
+
+    private void updateField() {
+        double p = timeSec;
+        float scrollNorm = (float) Math.sin(scrollPhase * 0.45f) * 0.045f;
+        breath1 = softBreath(p * 0.65);
+        breath2 = softBreath(p * 0.65 - 1.55);
+        breath3 = softBreath(p * 0.65 - 0.78);
+        breath = breath1;
+        globalDirX = -0.22f + 0.28f * (float) Math.sin(p * 0.40);
+        globalDirY = -0.34f + 0.14f * (float) Math.cos(p * 0.40) + scrollVel * 0.26f;
+
+        streamX[0] = 0.80f + 0.09f * (float) Math.sin(p * 0.40);
+        streamY[0] = 0.17f + 0.05f * (float) Math.cos(p * 0.34) + scrollNorm * 0.40f;
+        streamGlow[0] = 0.44f + 0.56f * breath1;
+
+        streamX[1] = 0.18f + 0.10f * (float) Math.cos(p * 0.36 + 0.8);
+        streamY[1] = 0.50f + 0.06f * (float) Math.sin(p * 0.32 + 1.1) - scrollNorm * 0.50f;
+        streamGlow[1] = 0.40f + 0.60f * breath2;
+
+        streamX[2] = 0.50f + 0.26f * (float) Math.sin(p * 0.40 - 0.9);
+        streamY[2] = 0.38f + 0.14f * (float) Math.cos(p * 0.34 - 0.4) + scrollNorm * 0.65f;
+        streamGlow[2] = 0.48f + 0.52f * breath3;
+
+        streamX[3] = 0.46f + 0.18f * (float) Math.sin(p * 0.32 - 2.1);
+        streamY[3] = 0.86f + 0.04f * (float) Math.cos(p * 0.30 - 1.2) + scrollNorm * 0.30f;
+        streamGlow[3] = 0.42f + 0.58f * softBreath(p * 0.65 - 2.35);
     }
 
     private boolean active() {
@@ -66,16 +124,58 @@ final class GlassLight {
     void setResumed(boolean on) {
         resumed = on;
         if (on) {
-            ensureScheduled(false);
+            wake(false);
         } else {
+            sleeping = false;
             stop();
         }
     }
 
+    void wake() {
+        wake(false);
+    }
+
+    void wake(boolean fastNow) {
+        lastActivityMs = SystemClock.uptimeMillis();
+        sleeping = false;
+        if (active()) {
+            ensureScheduled(fastNow);
+        }
+    }
+
+    boolean isSleeping() {
+        return sleeping;
+    }
+
+    boolean isScheduled() {
+        return scheduled;
+    }
+
+    long tickCount() {
+        return frameCount;
+    }
+
+    float phaseSec() {
+        return (float) timeSec;
+    }
+
+    void setIdleSleepMs(long ms) {
+        idleSleepMs = Math.max(100L, ms);
+    }
+
+    int countForHost(View host) {
+        int n = 0;
+        for (int i = 0; i < targets.size(); i++) {
+            if (targets.get(i).host == host) n++;
+        }
+        return n;
+    }
+
     void refresh() {
         if (active()) {
-            ensureScheduled(false);
+            wake(false);
         } else {
+            sleeping = false;
             stop();
             touchDown = false;
             touchPresence = 0f;
@@ -97,10 +197,10 @@ final class GlassLight {
                 smoothX = rawX;
                 smoothY = rawY;
             }
-            if (active()) ensureScheduled(true);
+            wake(true);
         } else if (actionMasked == MotionEvent.ACTION_UP || actionMasked == MotionEvent.ACTION_CANCEL) {
             touchDown = false;
-            if (active()) ensureScheduled(true);
+            wake(true);
         }
     }
 
@@ -112,7 +212,7 @@ final class GlassLight {
         if (next > 1f) next = 1f;
         else if (next < -1f) next = -1f;
         scrollVel = next;
-        if (active()) ensureScheduled(true);
+        wake(true);
     }
 
     float scrollPhase() {
@@ -124,12 +224,12 @@ final class GlassLight {
         for (int i = 0; i < targets.size(); i++) {
             Entry e = targets.get(i);
             if (e.host == host && e.onTick == onTick) {
-                ensureScheduled(false);
+                if (!sleeping) ensureScheduled(false);
                 return;
             }
         }
         targets.add(new Entry(host, onTick));
-        ensureScheduled(false);
+        wake(false);
     }
 
     void unregister(View host) {
@@ -139,15 +239,19 @@ final class GlassLight {
         if (targets.isEmpty()) stop();
     }
 
+    void unregister(View host, Runnable onTick) {
+        for (int i = targets.size() - 1; i >= 0; i--) {
+            Entry e = targets.get(i);
+            if (e.host == host && e.onTick == onTick) targets.remove(i);
+        }
+        if (targets.isEmpty()) stop();
+    }
+
     private void ensureScheduled(boolean fastNow) {
         if (!active()) return;
-        if (fastNow && scheduled) {
-            Choreographer.getInstance().removeFrameCallback(frame);
-            scheduled = false;
-        }
         if (!scheduled) {
             scheduled = true;
-            Choreographer.getInstance().postFrameCallbackDelayed(frame, fastNow ? FAST_DELAY_MS : IDLE_DELAY_MS);
+            Choreographer.getInstance().postFrameCallback(frame);
         }
     }
 
@@ -157,19 +261,16 @@ final class GlassLight {
             scheduled = false;
         }
         lastNs = 0;
-        lastDispatchNs = 0;
     }
 
     private void step(long now) {
         scheduled = false;
         if (!active()) {
             lastNs = 0;
-            lastDispatchNs = 0;
             return;
         }
         double dt = lastNs == 0 ? 1.0 / 60.0 : Math.min(1.0 / 30.0, Math.max(0.0, (now - lastNs) * 1e-9));
         lastNs = now;
-        timeSec += dt;
 
         float pTarget = touchDown ? 1f : 0f;
         float pRate = touchDown ? 15f : 3.2f;
@@ -185,33 +286,49 @@ final class GlassLight {
         scrollVel *= (float) Math.exp(-dt * 6.2);
         if (Math.abs(scrollVel) < 0.003f) scrollVel = 0f;
 
-        breath = 0.5f + 0.5f * (float) Math.sin(timeSec * 1.42);
-        float drift = (float) Math.cos(timeSec * 0.88 + 0.65);
-        globalDirX = -0.34f + 0.30f * drift;
-        globalDirY = -0.44f + 0.16f * (float) Math.sin(timeSec * 1.42 + 0.4) + scrollVel * 0.32f;
-
         boolean fast = touchDown || touchPresence > 0.02f || Math.abs(scrollVel) > 0.015f;
-        long intervalNs = fast ? FAST_INTERVAL_NS : IDLE_INTERVAL_NS;
-        if (now - lastDispatchNs >= intervalNs) {
-            lastDispatchNs = now;
-            for (int i = targets.size() - 1; i >= 0; i--) {
-                Entry e = targets.get(i);
-                View v = e.host;
-                if (!v.isAttachedToWindow()) {
-                    targets.remove(i);
-                    continue;
-                }
-                if (!v.isShown() || v.getWidth() <= 0 || v.getHeight() <= 0) continue;
-                e.onTick.run();
-            }
+        long nowMs = SystemClock.uptimeMillis();
+        if (fast) {
+            lastActivityMs = nowMs;
+            sleeping = false;
         }
-        if (active()) {
+        long idleMs = Math.max(0L, nowMs - lastActivityMs);
+        if (!fast && idleMs >= idleSleepMs) {
+            sleeping = true;
+            lastNs = 0;
+            return;
+        }
+
+        float easeWindow = Math.min(SLEEP_EASE_SEC, idleSleepMs * 0.00045f);
+        float remainSec = Math.max(0f, (idleSleepMs - idleMs) * 0.001f);
+        float speed = 1f;
+        if (!fast && easeWindow > 0.05f && remainSec < easeWindow) {
+            float u = remainSec / easeWindow;
+            speed = 0.06f + 0.94f * u * u * (3f - 2f * u);
+        }
+        timeSec += dt * speed;
+        updateField();
+
+        boolean dispatched = false;
+        for (int i = targets.size() - 1; i >= 0; i--) {
+            Entry e = targets.get(i);
+            View v = e.host;
+            if (!v.isAttachedToWindow()) {
+                targets.remove(i);
+                continue;
+            }
+            if (!v.isShown() || v.getWidth() <= 0 || v.getHeight() <= 0) continue;
+            e.onTick.run();
+            dispatched = true;
+        }
+        if (dispatched) frameCount++;
+        if (active() && !sleeping) {
             scheduled = true;
-            Choreographer.getInstance().postFrameCallbackDelayed(frame, fast ? FAST_DELAY_MS : IDLE_DELAY_MS);
+            Choreographer.getInstance().postFrameCallback(frame);
         }
     }
 
-    /** Writes [dirX, dirY, energy, prox] into out4 with zero allocations. */
+    /** Writes [dirX, dirY, energy, proxOrGlow] into out4 with zero allocations. */
     void sample(View host, float[] out4) {
         if (!ui.glass || !ValueAnimator.areAnimatorsEnabled()) {
             out4[0] = -0.38f;
@@ -223,29 +340,66 @@ final class GlassLight {
         float dx = globalDirX;
         float dy = globalDirY;
         float prox = 0f;
-        if (host != null && touchPresence > 0.01f && host.isAttachedToWindow()) {
+        float flowGlow = 0f;
+        if (host != null && host.isAttachedToWindow()) {
             host.getLocationOnScreen(loc);
-            float vx = smoothX - (loc[0] + host.getWidth() * 0.5f);
-            float vy = smoothY - (loc[1] + host.getHeight() * 0.5f);
-            float dist = (float) Math.hypot(vx, vy);
-            prox = 1f / (1f + dist / (220f * ui.density));
-            float norm = Math.max(dist, 32f * ui.density);
-            float nx = vx / norm;
-            float ny = vy / norm;
-            float w = touchPresence * (0.28f + 0.72f * prox);
-            dx = dx * (1f - w) + nx * w;
-            dy = dy * (1f - w) + ny * w;
+            float hx = loc[0] + host.getWidth() * 0.5f;
+            float hy = loc[1] + host.getHeight() * 0.5f;
+            float vw = viewportW > 0 ? viewportW : Math.max(1, ui.c.getResources().getDisplayMetrics().widthPixels);
+            float vh = viewportH > 0 ? viewportH : Math.max(1, ui.c.getResources().getDisplayMetrics().heightPixels);
+            float ux = (hx - viewportLeft) / vw;
+            float uy = (hy - viewportTop) / vh;
+
+            float sumX = 0f, sumY = 0f, sumW = 0f, peakW = 0f;
+            for (int i = 0; i < STREAM_COUNT; i++) {
+                float sx = streamX[i] - ux;
+                float sy = streamY[i] - uy;
+                float d = (float) Math.hypot(sx, sy);
+                float falloff = 1f / (1f + d * d * 2.2f);
+                float prio = (i == 2) ? 1.18f : 1.0f;
+                float w = streamGlow[i] * falloff * prio;
+                float inv = 1f / Math.max(d, 0.20f);
+                sumX += sx * inv * w;
+                sumY += sy * inv * w;
+                sumW += w;
+                if (w > peakW) peakW = w;
+            }
+            float flen = (float) Math.hypot(sumX, sumY);
+            if (flen > 0.001f) {
+                float mag = Math.min(1f, flen / Math.max(0.28f, sumW * 0.78f));
+                float fdx = (sumX / flen) * mag;
+                float fdy = (sumY / flen) * mag;
+                dx = fdx * 0.78f + globalDirX * 0.22f;
+                dy = fdy * 0.78f + (globalDirY - 0.08f) * 0.22f;
+            }
+            float rawGlow = Liquid.clamp((peakW * 0.78f + sumW * 0.18f - 0.24f) * 1.15f);
+            flowGlow = rawGlow * rawGlow * (3f - 2f * rawGlow);
+
+            if (touchPresence > 0.01f) {
+                float vx = smoothX - hx;
+                float vy = smoothY - hy;
+                float dist = (float) Math.hypot(vx, vy);
+                prox = 1f / (1f + dist / (220f * ui.density));
+                float norm = Math.max(dist, 32f * ui.density);
+                float nx = vx / norm;
+                float ny = vy / norm;
+                float w = touchPresence * (0.28f + 0.72f * prox);
+                dx = dx * (1f - w) + nx * w;
+                dy = dy * (1f - w) + ny * w;
+            }
         }
         float len = (float) Math.hypot(dx, dy);
         if (len > 1f) {
             dx /= len;
             dy /= len;
         }
-        float energy = Liquid.clamp(0.28f + 0.42f * breath + 0.30f * touchPresence * prox + 0.14f * Math.abs(scrollVel));
+        float energy = host == null
+                ? Liquid.clamp(0.30f + 0.36f * breath + 0.10f * Math.abs(scrollVel))
+                : Liquid.clamp(0.22f + 0.54f * flowGlow + 0.10f * breath + 0.26f * touchPresence * prox + 0.10f * Math.abs(scrollVel));
         out4[0] = dx;
         out4[1] = dy;
         out4[2] = energy;
-        out4[3] = prox;
+        out4[3] = Math.max(prox, flowGlow);
     }
 
     static void attachSheen(Ui u, View v, int accent, float radiusDp) {
@@ -321,6 +475,7 @@ final class GlassLight {
             rimPaint.setStrokeWidth(Math.max(1f, ui.density * 1.15f));
             oppPaint.setStyle(Paint.Style.STROKE);
             oppPaint.setStrokeWidth(Math.max(1f, ui.density * 1.0f));
+            poolPaint.setDither(true);
             update(accent, radiusDp);
         }
 
@@ -328,28 +483,36 @@ final class GlassLight {
             accent = nextAccent;
             radiusPx = radiusDp > 0f ? ui.dp(radiusDp) : 0f;
             boolean dark = ui.dark;
-            int rimHi = accent == 0
-                    ? (dark ? 0xb4eef5ff : 0xe6ffffff)
-                    : Ui.alpha(ui.mix(accent, Color.WHITE, dark ? 0.72f : 0.80f), dark ? 192 : 228);
-            int rimMid = accent == 0
-                    ? (dark ? 0x38b8cce8 : 0x52dcecff)
-                    : Ui.alpha(ui.mix(accent, Color.WHITE, 0.35f), dark ? 78 : 88);
-            int oppCol = accent == 0
-                    ? (dark ? 0x589ec4f0 : 0x7098c2f0)
-                    : Ui.alpha(accent, dark ? 112 : 96);
-            int poolCol = accent == 0
-                    ? (dark ? 0x24dce8ff : 0x20ffffff)
-                    : Ui.alpha(ui.mix(accent, Color.WHITE, dark ? 0.35f : 0.45f), dark ? 38 : 32);
-
-            rimGrad = new RadialGradient(0f, 0f, 1f,
-                    new int[]{rimHi, rimMid, rimHi & 0x00ffffff},
-                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP);
-            oppGrad = new RadialGradient(0f, 0f, 1f,
-                    new int[]{oppCol, oppCol & 0x00ffffff},
-                    new float[]{0f, 1f}, Shader.TileMode.CLAMP);
-            poolGrad = new RadialGradient(0f, 0f, 1f,
-                    new int[]{poolCol, poolCol & 0x00ffffff},
-                    new float[]{0f, 1f}, Shader.TileMode.CLAMP);
+            float[] stops = new float[]{0f, 0.30f, 0.64f, 1f};
+            if (accent == 0) {
+                rimGrad = new RadialGradient(0f, 0f, 1f,
+                        dark ? new int[]{0xc4eef8ff, 0x7098ccff, 0x2068a8ff, 0x0068a8ff}
+                             : new int[]{0xf2ffffff, 0x8cc6e6ff, 0x2878beff, 0x0078beff},
+                        stops, Shader.TileMode.CLAMP);
+                oppGrad = new RadialGradient(0f, 0f, 1f,
+                        dark ? new int[]{0x6280c4ff, 0x2e5e9ee8, 0x0c4278c4, 0x004278c4}
+                             : new int[]{0x6c82bcf4, 0x3282bcf4, 0x0c82bcf4, 0x0082bcf4},
+                        stops, Shader.TileMode.CLAMP);
+                poolGrad = new RadialGradient(0f, 0f, 1f,
+                        dark ? new int[]{0x2090d0ff, 0x0d68b0ff, 0x034890e8, 0x004890e8}
+                             : new int[]{0x2cffffff, 0x148ccaff, 0x056eb4ff, 0x006eb4ff},
+                        stops, Shader.TileMode.CLAMP);
+            } else {
+                int rimHi = Ui.alpha(ui.mix(accent, Color.WHITE, dark ? 0.72f : 0.80f), dark ? 192 : 228);
+                int rimMid = Ui.alpha(ui.mix(accent, Color.WHITE, 0.42f), dark ? 104 : 118);
+                int rimTail = Ui.alpha(accent, dark ? 30 : 34);
+                int oppCol = Ui.alpha(accent, dark ? 108 : 94);
+                int poolCol = Ui.alpha(ui.mix(accent, Color.WHITE, dark ? 0.35f : 0.45f), dark ? 36 : 30);
+                rimGrad = new RadialGradient(0f, 0f, 1f,
+                        new int[]{rimHi, rimMid, rimTail, rimHi & 0x00ffffff},
+                        stops, Shader.TileMode.CLAMP);
+                oppGrad = new RadialGradient(0f, 0f, 1f,
+                        new int[]{oppCol, Ui.alpha(accent, dark ? 52 : 44), Ui.alpha(accent, dark ? 14 : 12), oppCol & 0x00ffffff},
+                        stops, Shader.TileMode.CLAMP);
+                poolGrad = new RadialGradient(0f, 0f, 1f,
+                        new int[]{poolCol, Ui.alpha(poolCol, dark ? 18 : 14), Ui.alpha(poolCol, dark ? 5 : 4), poolCol & 0x00ffffff},
+                        stops, Shader.TileMode.CLAMP);
+            }
             rimPaint.setShader(rimGrad);
             oppPaint.setShader(oppGrad);
             poolPaint.setShader(poolGrad);
@@ -376,27 +539,25 @@ final class GlassLight {
             float ox = w - px;
             float oy = h - py;
 
-            if (accent != 0) {
-                mat.setScale(Math.max(w * 0.42f, h * 0.65f), Math.max(h * 0.55f, 20f * ui.density));
-                mat.postTranslate(w * 0.5f + dirX * w * 0.34f, h * 0.5f + dirY * h * 0.30f);
-                poolGrad.setLocalMatrix(mat);
-                poolPaint.setAlpha(Math.min(255, Math.round(255f * vis * (0.45f + 0.55f * energy))));
-                c.drawRoundRect(b.left, b.top, b.right, b.bottom, r, r, poolPaint);
-            }
+            mat.setScale(Math.max(w * 0.52f, h * 0.82f), Math.max(h * 0.64f, 26f * ui.density));
+            mat.postTranslate(w * 0.5f + dirX * w * 0.42f, h * 0.5f + dirY * h * 0.40f);
+            poolGrad.setLocalMatrix(mat);
+            poolPaint.setAlpha(Math.min(255, Math.round(255f * vis * (0.30f + 0.70f * energy))));
+            c.drawRoundRect(b.left, b.top, b.right, b.bottom, r, r, poolPaint);
 
             float ri = rimPaint.getStrokeWidth() * 0.5f;
-            mat.setScale(Math.max(w * 0.44f, h * 0.85f), Math.max(h * 0.58f, 22f * ui.density));
+            mat.setScale(Math.max(w * 0.52f, h * 0.96f), Math.max(h * 0.64f, 26f * ui.density));
             mat.postTranslate(px, py);
             rimGrad.setLocalMatrix(mat);
-            rimPaint.setAlpha(Math.min(255, Math.round(255f * vis * (0.40f + 0.60f * energy) * (ui.dark ? 0.82f : 0.95f))));
+            rimPaint.setAlpha(Math.min(255, Math.round(255f * vis * (0.30f + 0.70f * energy) * (ui.dark ? 0.88f : 0.96f))));
             float rr = Math.max(0f, r - ri);
             c.drawRoundRect(b.left + ri, b.top + ri, b.right - ri, b.bottom - ri, rr, rr, rimPaint);
 
             float oi = oppPaint.getStrokeWidth() * 0.5f;
-            mat.setScale(Math.max(w * 0.38f, h * 0.72f), Math.max(h * 0.50f, 18f * ui.density));
+            mat.setScale(Math.max(w * 0.44f, h * 0.82f), Math.max(h * 0.56f, 22f * ui.density));
             mat.postTranslate(ox, oy);
             oppGrad.setLocalMatrix(mat);
-            oppPaint.setAlpha(Math.min(255, Math.round(255f * vis * (0.40f + 0.60f * energy) * 0.58f)));
+            oppPaint.setAlpha(Math.min(255, Math.round(255f * vis * (0.30f + 0.70f * energy) * 0.66f)));
             float or = Math.max(0f, r - oi);
             c.drawRoundRect(b.left + oi, b.top + oi, b.right - oi, b.bottom - oi, or, or, oppPaint);
         }

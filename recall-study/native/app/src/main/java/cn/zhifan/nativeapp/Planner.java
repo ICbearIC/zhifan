@@ -714,13 +714,112 @@ public final class Planner {
         return false;
     }
 
+    public static final String LEARN_CONCEPT = "concept";
+    public static final String LEARN_KEY = "key";
+    public static final String LEARN_FULL = "full";
+
+    public static String normalizeLearnMode(String mode) {
+        if (LEARN_CONCEPT.equals(mode)) return LEARN_CONCEPT;
+        if (LEARN_KEY.equals(mode)) return LEARN_KEY;
+        return LEARN_FULL;
+    }
+
+    public static String learnModeLabel(String mode) {
+        String m = normalizeLearnMode(mode);
+        if (LEARN_CONCEPT.equals(m)) return "极速考点";
+        if (LEARN_KEY.equals(m)) return "重点精学";
+        return "完整主干";
+    }
+
+    public static String learnModeDesc(String mode, boolean includeVariants) {
+        String m = normalizeLearnMode(mode);
+        if (LEARN_CONCEPT.equals(m)) return "每考点精选 1 道核心代表题，考前速通全章";
+        if (LEARN_KEY.equals(m)) return "仅筛选标星重点主干题（★），聚焦核心得分点";
+        return includeVariants ? "主干卡与派生变式卡全部逐张浏览" : "包含各章全部非变式主干题，小测与复习自动穿插变式";
+    }
+
+    private static int representativeKindRank(JSONObject q) {
+        String k = kind(q);
+        if ("math".equals(k)) return 5;
+        if ("cards".equals(k)) return 4;
+        if ("cloze".equals(k)) return 3;
+        if ("terms".equals(k)) return 2;
+        return 1;
+    }
+
+    private static JSONObject pickRepresentative(List<JSONObject> cluster, Map<JSONObject, Integer> origIndex) {
+        JSONObject best = cluster.get(0);
+        for (int i = 1; i < cluster.size(); i++) {
+            JSONObject cur = cluster.get(i);
+            boolean bk = best.optBoolean("key"), ck = cur.optBoolean("key");
+            if (ck != bk) {
+                if (ck) best = cur;
+                continue;
+            }
+            int bp = best.optInt("priority", bk ? 2 : 1);
+            int cp = cur.optInt("priority", ck ? 2 : 1);
+            if (cp != bp) {
+                if (cp > bp) best = cur;
+                continue;
+            }
+            int br = representativeKindRank(best), cr = representativeKindRank(cur);
+            if (cr != br) {
+                if (cr > br) best = cur;
+                continue;
+            }
+            int bpg = firstPage(best), cpg = firstPage(cur);
+            if (cpg != bpg) {
+                if (cpg < bpg) best = cur;
+                continue;
+            }
+            if (origIndex.get(cur) < origIndex.get(best)) best = cur;
+        }
+        return best;
+    }
+
+    private static Set<String> learnedChapterConcepts(JSONObject bank, JSONObject records, int chapter) {
+        Set<String> learned = new HashSet<>();
+        if (bank == null || records == null || chapter <= 0) return learned;
+        for (String part : new String[]{"cards", "quiz"}) {
+            JSONArray data = arr(bank, part);
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject q = data.optJSONObject(i);
+                if (q == null || q.optBoolean("extra") || q.optInt("ch") != chapter) continue;
+                String id = q.optString("id");
+                if (id.isEmpty() || !records.has(id)) continue;
+                String concept = q.optString("concept").trim();
+                if (!concept.isEmpty()) learned.add(concept);
+            }
+        }
+        return learned;
+    }
+
+    private static boolean isCardLearnedInMode(JSONObject q, JSONObject records, String mode, Set<String> learnedConcepts) {
+        if (q == null || records == null) return false;
+        String id = q.optString("id");
+        if (!id.isEmpty() && records.has(id)) return true;
+        if (LEARN_CONCEPT.equals(mode) && learnedConcepts != null) {
+            String concept = q.optString("concept").trim();
+            return !concept.isEmpty() && learnedConcepts.contains(concept);
+        }
+        return false;
+    }
+
     /** Chapter cards ordered by slide page / original order with same-concept items grouped together. */
     public static List<JSONObject> chapterCards(JSONObject bank, int chapter, boolean keyOnly) {
-        return chapterCards(bank, chapter, keyOnly, true);
+        return chapterCards(bank, chapter, keyOnly ? LEARN_KEY : LEARN_FULL, true);
     }
 
     public static List<JSONObject> chapterCards(JSONObject bank, int chapter, boolean keyOnly, boolean includeVariants) {
+        return chapterCards(bank, chapter, keyOnly ? LEARN_KEY : LEARN_FULL, includeVariants);
+    }
+
+    public static List<JSONObject> chapterCards(JSONObject bank, int chapter, String mode, boolean includeVariants) {
         if (bank == null || chapter <= 0) return Collections.emptyList();
+        String m = normalizeLearnMode(mode);
+        boolean keyOnly = LEARN_KEY.equals(m);
+        boolean conceptOnly = LEARN_CONCEPT.equals(m);
+        boolean allowVariants = !conceptOnly && includeVariants;
         List<JSONObject> allRaw = new ArrayList<>();
         Map<JSONObject, Integer> origIndex = new HashMap<>();
         int idx = 0;
@@ -736,7 +835,7 @@ public final class Planner {
             }
         }
         List<JSONObject> raw = allRaw;
-        if (!includeVariants) {
+        if (!allowVariants) {
             List<JSONObject> coreOnly = new ArrayList<>();
             for (JSONObject q : allRaw) if (!isVariant(q)) coreOnly.add(q);
             if (!coreOnly.isEmpty()) raw = coreOnly;
@@ -760,7 +859,9 @@ public final class Planner {
             if (concept.isEmpty()) {
                 ordered.add(q);
             } else if (emittedConcepts.add(concept)) {
-                ordered.addAll(byConcept.get(concept));
+                List<JSONObject> cluster = byConcept.get(concept);
+                if (conceptOnly) ordered.add(pickRepresentative(cluster, origIndex));
+                else ordered.addAll(cluster);
             }
         }
         return ordered;
@@ -819,15 +920,20 @@ public final class Planner {
 
     /** Returns the next unlearned batch of IDs for a chapter. */
     public static List<String> nextLearnBatch(JSONObject bank, JSONObject records, int chapter, boolean keyOnly) {
-        return nextLearnBatch(bank, records, chapter, keyOnly, true);
+        return nextLearnBatch(bank, records, chapter, keyOnly ? LEARN_KEY : LEARN_FULL, true);
     }
 
     public static List<String> nextLearnBatch(JSONObject bank, JSONObject records, int chapter, boolean keyOnly, boolean includeVariants) {
-        List<JSONObject> all = chapterCards(bank, chapter, keyOnly, includeVariants);
+        return nextLearnBatch(bank, records, chapter, keyOnly ? LEARN_KEY : LEARN_FULL, includeVariants);
+    }
+
+    public static List<String> nextLearnBatch(JSONObject bank, JSONObject records, int chapter, String mode, boolean includeVariants) {
+        String m = normalizeLearnMode(mode);
+        List<JSONObject> all = chapterCards(bank, chapter, m, includeVariants);
+        Set<String> learnedConcepts = LEARN_CONCEPT.equals(m) ? learnedChapterConcepts(bank, records, chapter) : null;
         List<JSONObject> unlearned = new ArrayList<>();
         for (JSONObject q : all) {
-            String id = q.optString("id");
-            if (records == null || !records.has(id)) unlearned.add(q);
+            if (!isCardLearnedInMode(q, records, m, learnedConcepts)) unlearned.add(q);
         }
         List<List<JSONObject>> batches = chapterBatches(unlearned);
         if (batches.isEmpty()) return Collections.emptyList();
@@ -896,19 +1002,25 @@ public final class Planner {
 
     /** Aggregates per-chapter and course-wide learning progress. */
     public static JSONObject learnProgress(JSONObject bank, JSONObject records, boolean keyOnly) {
-        return learnProgress(bank, records, keyOnly, true);
+        return learnProgress(bank, records, keyOnly ? LEARN_KEY : LEARN_FULL, true);
     }
 
     public static JSONObject learnProgress(JSONObject bank, JSONObject records, boolean keyOnly, boolean includeVariants) {
+        return learnProgress(bank, records, keyOnly ? LEARN_KEY : LEARN_FULL, includeVariants);
+    }
+
+    public static JSONObject learnProgress(JSONObject bank, JSONObject records, String mode, boolean includeVariants) {
+        String m = normalizeLearnMode(mode);
         JSONArray topics = arr(bank, "topics");
         JSONArray chapterList = new JSONArray();
         int totalAll = 0, learnedAll = 0, unlearnedAll = 0, nextChapter = 0;
         for (int ch = 1; ch <= topics.length(); ch++) {
-            List<JSONObject> cards = chapterCards(bank, ch, keyOnly, includeVariants);
+            List<JSONObject> cards = chapterCards(bank, ch, m, includeVariants);
+            Set<String> learnedConcepts = LEARN_CONCEPT.equals(m) ? learnedChapterConcepts(bank, records, ch) : null;
             List<JSONObject> unlearnedCards = new ArrayList<>();
             int learned = 0;
             for (JSONObject q : cards) {
-                if (records != null && records.has(q.optString("id"))) learned++;
+                if (isCardLearnedInMode(q, records, m, learnedConcepts)) learned++;
                 else unlearnedCards.add(q);
             }
             int total = cards.size();

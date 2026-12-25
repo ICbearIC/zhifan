@@ -51,8 +51,8 @@ final class Ui {
         blue=dark?0xff64adff:0xff0062cc;
         button=dark?0xff0961cb:0xff005ed0;
         soft=dark?0xff202b39:0xffeaf2ff;
-        tint=glass?(dark?0xff101115:0xfff0f4fa):bg;
-        wash=glass?(dark?0xff151922:0xffdfe7f2):bg;
+        tint=glass?(dark?0xff101115:0xffe4edf8):bg;
+        wash=glass?(dark?0xff151922:0xffcedbee):bg;
         line=dark?0xff363840:0xffe3e5eb;
         green=dark?0xff7ee6ae:0xff12663b; red=dark?0xffffa6a2:0xffb12429; amber=dark?0xffffcf72:0xff824605;
         if(light!=null)light.refresh();
@@ -102,7 +102,7 @@ final class Ui {
         GradientDrawable bg=round(surface,24);
         v.setBackground(bg);v.setClipToOutline(true);
         if(bg instanceof Surface)((Surface)bg).bind(v);
-        floatView(v, dark?3f:5f);
+        floatView(v, dark?3f:6.5f);
         pad(v,18,18,18,18);
     }
     View gap(int h){

@@ -27,11 +27,15 @@ public final class MainActivity extends Activity {
     SharedPreferences prefs,progress;
     final AnswerFeedback feedback=new AnswerFeedback(this);
     final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ExecutorService saveWorker=Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicLong saveCommits=new java.util.concurrent.atomic.AtomicLong();
+    private static final long SAVE_DEBOUNCE_MS=350L;
     private static final int PAGE_TITLE_TAG = 0x7f09f211;
     private static final int REQ_POST_NOTIFICATIONS=201;
     private static boolean coldLaunchShown;
     private FrameLayout stage;
     private RevealHost root;
+    private BackdropDrawable backdrop;
     private LaunchSplash splash;
     private Motion.Content body;
     private Motion.Dock dock;
@@ -49,8 +53,10 @@ public final class MainActivity extends Activity {
     private Consumer<Boolean> noticePermissionCallback;
     private String pendingNoticeAction;
     private boolean refreshOnResume;
+    private boolean saveDirty;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable midnight=new Runnable(){public void run(){checkDay();}};
+    private final Runnable saveTask=()->dispatchSave(false);
     static void set(JSONObject o,String k,Object v){
         try{o.put(k,v);}catch(JSONException e){throw new IllegalStateException(e);}
     }
@@ -100,33 +106,70 @@ public final class MainActivity extends Activity {
     }
     static Drawable backdropDrawable(Ui u){
         GradientDrawable base=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{u.tint,u.glass?u.mix(u.tint,u.wash,.25f):u.bg,u.glass&&!u.dark?0xffedf1f8:u.bg,u.wash});
+                new int[]{u.tint,u.glass?u.mix(u.tint,u.wash,.25f):u.bg,u.glass&&!u.dark?0xffd9e5f5:u.bg,u.wash});
         base.setGradientType(GradientDrawable.LINEAR_GRADIENT);
         if(!u.glass)return base;
         return new BackdropDrawable(u,base);
     }
-    /** Subtle dual ambient glow behind translucent glass cards; breathes & drifts with zero allocations. */
-    private static final class BackdropDrawable extends Drawable {
+    /** Breathing flowing-light ribbons behind translucent glass cards; zero per-frame allocations. */
+    static final class BackdropDrawable extends Drawable implements View.OnAttachStateChangeListener {
         private final Ui ui;
         private final GradientDrawable base;
         private final boolean dark;
-        private final Paint glowTop=new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glowLow=new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Matrix mTop=new Matrix();
-        private final Matrix mLow=new Matrix();
+        private final Paint p1=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint p2=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint p3=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint p4=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix m1=new Matrix();
+        private final Matrix m2=new Matrix();
+        private final Matrix m3=new Matrix();
+        private final Matrix m4=new Matrix();
         private final float[] sample=new float[4];
-        private RadialGradient gTop,gLow;
+        private final int[] vpLoc=new int[2];
+        private final Runnable tick=this::invalidateSelf;
+        private final RadialGradient g1,g2,g3,g4;
+        private View host;
         private int opacity=255;
         BackdropDrawable(Ui u,GradientDrawable base){
             this.ui=u;
             this.base=base;
             this.dark=u.dark;
-            gTop=new RadialGradient(0f,0f,1f,
-                    dark?0xff4c8cf5:0xff9ec8ff,dark?0x004c8cf5:0x009ec8ff,Shader.TileMode.CLAMP);
-            gLow=new RadialGradient(0f,0f,1f,
-                    dark?0xff3e7bd0:0xffb4d2fa,dark?0x003e7bd0:0x00b4d2fa,Shader.TileMode.CLAMP);
-            glowTop.setShader(gTop);
-            glowLow.setShader(gLow);
+            float[] stops=new float[]{0f,.28f,.62f,1f};
+            g1=new RadialGradient(0f,0f,1f,
+                    dark?new int[]{0xff3a8eff,0x94256ee0,0x2e256ee0,0x00256ee0}:new int[]{0xff3296ff,0xa86cb8ff,0x386cb8ff,0x006cb8ff},
+                    stops,Shader.TileMode.CLAMP);
+            g2=new RadialGradient(0f,0f,1f,
+                    dark?new int[]{0xff68c6ff,0x883c82dc,0x283c82dc,0x003c82dc}:new int[]{0xff62beff,0x9c98d4ff,0x3498d4ff,0x0098d4ff},
+                    stops,Shader.TileMode.CLAMP);
+            g3=new RadialGradient(0f,0f,1f,
+                    dark?new int[]{0xff9cd8ff,0x884b96ff,0x284b96ff,0x004b96ff}:new int[]{0xffffffff,0xb0d8f2ff,0x3cd8f2ff,0x00d8f2ff},
+                    stops,Shader.TileMode.CLAMP);
+            g4=new RadialGradient(0f,0f,1f,
+                    dark?new int[]{0xff2d78e6,0x8c1d54b8,0x2a1d54b8,0x001d54b8}:new int[]{0xff4ea4ff,0x9888beff,0x3488beff,0x0088beff},
+                    stops,Shader.TileMode.CLAMP);
+            p1.setShader(g1);p1.setDither(true);
+            p2.setShader(g2);p2.setDither(true);
+            p3.setShader(g3);p3.setDither(true);
+            p4.setShader(g4);p4.setDither(true);
+        }
+        void bind(View v){
+            unbind();
+            if(v==null)return;
+            host=v;
+            v.addOnAttachStateChangeListener(this);
+            if(v.isAttachedToWindow()&&ui.glass)ui.light.register(v,tick);
+        }
+        void unbind(){
+            if(host==null)return;
+            host.removeOnAttachStateChangeListener(this);
+            ui.light.unregister(host,tick);
+            host=null;
+        }
+        @Override public void onViewAttachedToWindow(View v){
+            if(ui.glass)ui.light.register(v,tick);
+        }
+        @Override public void onViewDetachedFromWindow(View v){
+            ui.light.unregister(v,tick);
         }
         @Override protected void onBoundsChange(Rect b){
             super.onBoundsChange(b);
@@ -138,32 +181,77 @@ public final class MainActivity extends Activity {
             Rect b=getBounds();
             if(b.isEmpty()||opacity==0)return;
             float w=b.width(),h=b.height();
-            ui.light.sample(null,sample);
-            float dx=sample[0],dy=sample[1],energy=sample[2];
-            float r1=Math.max(w,h)*.58f;
-            float r2=Math.max(w,h)*.52f;
-            mTop.setScale(r1,r1);
-            mTop.postTranslate(b.left+w*(.86f+dx*.07f),b.top+h*(.18f+dy*.06f));
-            gTop.setLocalMatrix(mTop);
-            mLow.setScale(r2,r2);
-            mLow.postTranslate(b.left+w*(.14f-dx*.07f),b.top+h*(.76f-dy*.06f));
-            gLow.setLocalMatrix(mLow);
-            glowTop.setAlpha(Math.round((dark?18f+14f*energy:20f+14f*energy)*opacity/255f));
-            glowLow.setAlpha(Math.round((dark?15f+12f*energy:16f+13f*energy)*opacity/255f));
-            c.drawRect(b,glowTop);
-            c.drawRect(b,glowLow);
+            if(host!=null&&host.isAttachedToWindow()){
+                host.getLocationOnScreen(vpLoc);
+                ui.light.setViewport(vpLoc[0],vpLoc[1],b.width(),b.height());
+            }
+            float p,energy,b1,b2,b3,x0,y0,x1,y1,x2,y2,x3,y3;
+            if(ui.glass&&ValueAnimator.areAnimatorsEnabled()){
+                ui.light.sample(null,sample);
+                p=ui.light.phaseSec();
+                energy=sample[2];
+                b1=ui.light.breath1();b2=ui.light.breath2();b3=ui.light.breath3();
+                x0=ui.light.streamX(0);y0=ui.light.streamY(0);
+                x1=ui.light.streamX(1);y1=ui.light.streamY(1);
+                x2=ui.light.streamX(2);y2=ui.light.streamY(2);
+                x3=ui.light.streamX(3);y3=ui.light.streamY(3);
+            }else{
+                p=0f;energy=.30f;b1=.5f;b2=.97f;b3=.28f;
+                x0=.76f;y0=.16f;x1=.29f;y1=.55f;x2=.74f;y2=.49f;x3=.58f;y3=.89f;
+            }
+            float span=Math.max(w,h);
+            float s=opacity/255f;
+
+            // Stream 1: upper-right primary azure ribbon
+            m1.setScale(span*(.56f+.08f*b1),span*(.22f+.05f*b2));
+            m1.postRotate(-22f+5f*(float)Math.sin(p*.32));
+            m1.postTranslate(b.left+w*x0,b.top+h*y0);
+            g1.setLocalMatrix(m1);
+            p1.setAlpha(Math.round((dark?34f+28f*b1+10f*energy:40f+30f*b1+10f*energy)*s));
+            c.drawRect(b,p1);
+
+            // Stream 2: mid-left luminous ice counter-current
+            m2.setScale(span*(.50f+.08f*b2),span*(.19f+.04f*b1));
+            m2.postRotate(18f+6f*(float)Math.cos(p*.28+.6f));
+            m2.postTranslate(b.left+w*x1,b.top+h*y1);
+            g2.setLocalMatrix(m2);
+            p2.setAlpha(Math.round((dark?26f+22f*b2+8f*energy:34f+26f*b2+8f*energy)*s));
+            c.drawRect(b,p2);
+
+            // Stream 3: diagonal silky specular sweep
+            m3.setScale(span*(.64f+.10f*b3),span*(.15f+.03f*b3));
+            m3.postRotate(-30f+4f*(float)Math.cos(p*.26));
+            m3.postTranslate(b.left+w*x2,b.top+h*y2);
+            g3.setLocalMatrix(m3);
+            p3.setAlpha(Math.round((dark?18f+20f*b3+8f*energy:46f+36f*b3+12f*energy)*s));
+            c.drawRect(b,p3);
+
+            // Stream 4: lower dock under-glow
+            m4.setScale(span*(.54f+.07f*b1),span*(.24f+.05f*b2));
+            m4.postRotate(10f+5f*(float)Math.sin(p*.28+1.8f));
+            m4.postTranslate(b.left+w*x3,b.top+h*y3);
+            g4.setLocalMatrix(m4);
+            p4.setAlpha(Math.round((dark?30f+24f*b2+8f*energy:34f+24f*b1+8f*energy)*s));
+            c.drawRect(b,p4);
         }
         @Override public void setAlpha(int alpha){opacity=Math.max(0,Math.min(255,alpha));invalidateSelf();}
         @Override public void setColorFilter(ColorFilter cf){}
         @Override public int getOpacity(){return opacity<255?PixelFormat.TRANSLUCENT:PixelFormat.OPAQUE;}
     }
+    View backdropHost(){return root;}
     void colors(){
         // Match platform dialogs and controls to the explicit palette too.
         setTheme(u.dark?android.R.style.Theme_Material_NoActionBar:getApplicationInfo().theme);
         if(Build.VERSION.SDK_INT>=29)root.setForceDarkAllowed(false);
         getWindow().setStatusBarColor(u.tint);getWindow().setNavigationBarColor(u.wash);
         getWindow().getDecorView().setSystemUiVisibility(u.dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        root.setBackground(backdropDrawable(u));
+        if(backdrop!=null){backdrop.unbind();backdrop=null;}
+        Drawable bg=backdropDrawable(u);
+        root.setBackground(bg);
+        if(bg instanceof BackdropDrawable){
+            backdrop=(BackdropDrawable)bg;
+            backdrop.bind(root);
+        }
         if(splash!=null)splash.refreshTheme();
     }
     void appearance(int mode,boolean glass){
@@ -240,12 +328,21 @@ public final class MainActivity extends Activity {
         refreshOnResume=true;
         Notifier.openSystemSettings(this);
     }
+    void openExactAlarmSettings(){
+        refreshOnResume=true;
+        Notifier.openExactAlarmSettings(this);
+    }
     boolean inForeground(){return resumed;}
     @Override public boolean dispatchTouchEvent(MotionEvent ev){
         if(u!=null&&u.light!=null)u.light.onTouch(ev.getRawX(),ev.getRawY(),ev.getActionMasked());
         return super.dispatchTouchEvent(ev);
     }
-    @Override protected void onDestroy(){finishSplash();handler.removeCallbacksAndMessages(null);worker.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){
+        flushSave();
+        if(backdrop!=null){backdrop.unbind();backdrop=null;}
+        finishSplash();handler.removeCallbacksAndMessages(null);worker.shutdown();saveWorker.shutdown();super.onDestroy();
+    }
+    @Override protected void onStop(){flushSave();super.onStop();}
     @Override public void onResume(){
         super.onResume();resumed=true;checkDay();
         if(u!=null&&u.light!=null)u.light.setResumed(true);
@@ -262,6 +359,7 @@ public final class MainActivity extends Activity {
         if(u!=null&&u.light!=null)u.light.setResumed(false);
         if(practice!=null)practice.setActive(false);
         if(learning!=null&&!learning.isPreview())saveLearnDraft(learning.draft());
+        flushSave();
         feedback.stop();handler.removeCallbacks(midnight);super.onPause();
     }
     private void checkDay(){
@@ -285,6 +383,7 @@ public final class MainActivity extends Activity {
     JSONObject plan(){return state.optJSONObject("today");}
     String courseId(){return bank.optString("id");}
     void activate(JSONObject data,boolean update){
+        flushSave();
         bank=data;
         lookup.clear();
         for(String k:new String[]{"cards","quiz"}){
@@ -370,9 +469,39 @@ public final class MainActivity extends Activity {
         if(arr(plan(),"items").length()>0)state.optJSONObject("completedDays").remove(date);
         checkComplete();save();Notifier.syncSchedules(this);home(0);
     }
-    void save(){progress.edit().putString("state",state.toString()).apply();}
+    void save(){
+        if(progress==null||state==null)return;
+        saveDirty=true;
+        handler.removeCallbacks(saveTask);
+        handler.postDelayed(saveTask,SAVE_DEBOUNCE_MS);
+    }
+    void flushSave(){dispatchSave(true);}
+    boolean hasPendingSave(){return saveDirty;}
+    long saveCommitCount(){return saveCommits.get();}
+    private void dispatchSave(boolean sync){
+        handler.removeCallbacks(saveTask);
+        final SharedPreferences target=progress;
+        final String snapshot=(saveDirty&&target!=null&&state!=null)?state.toString():null;
+        if(snapshot!=null)saveDirty=false;
+        if(saveWorker.isShutdown()){
+            if(snapshot!=null){target.edit().putString("state",snapshot).commit();saveCommits.incrementAndGet();}
+            return;
+        }
+        Runnable write=snapshot==null?()->{}:()->{
+            target.edit().putString("state",snapshot).commit();
+            saveCommits.incrementAndGet();
+        };
+        if(!sync){
+            if(snapshot!=null)saveWorker.execute(write);
+            return;
+        }
+        try{saveWorker.submit(write).get(3,TimeUnit.SECONDS);}
+        catch(Exception e){
+            if(snapshot!=null){target.edit().putString("state",snapshot).commit();saveCommits.incrementAndGet();}
+        }
+    }
     void restore(JSONObject replacement){
-        state=replacement;prepare();Notifier.syncSchedules(this);home(0);toast("已导入这门课的学习记录");
+        state=replacement;prepare();flushSave();Notifier.syncSchedules(this);home(0);toast("已导入这门课的学习记录");
     }
     boolean saved(String id){return strings(arr(state,"saved")).contains(id);}
     void syncFavoriteGlow(boolean saved,boolean burst){
@@ -496,10 +625,26 @@ public final class MainActivity extends Activity {
     }
     void start(List<String> ids,String title){begin(ids,title,false,null);}
     void resume(boolean isDaily){JSONObject d=state.optJSONObject(isDaily?"dailyDraft":"draft");if(d!=null)begin(strings(arr(d,"ids")),d.optString("title"),isDaily,d);}
-    boolean learnKeyOnly(){return progress!=null&&progress.getBoolean("learnKeyOnly",false);}
-    void setLearnKeyOnly(boolean on){if(progress!=null)progress.edit().putBoolean("learnKeyOnly",on).apply();tabs=null;}
+    String learnMode(){
+        if(progress==null)return Planner.LEARN_FULL;
+        String mode=progress.getString("learnMode",null);
+        if(mode!=null)return Planner.normalizeLearnMode(mode);
+        return progress.getBoolean("learnKeyOnly",false)?Planner.LEARN_KEY:Planner.LEARN_FULL;
+    }
+    void setLearnMode(String mode){
+        if(progress==null)return;
+        String m=Planner.normalizeLearnMode(mode);
+        progress.edit()
+                .putString("learnMode",m)
+                .putBoolean("learnKeyOnly",Planner.LEARN_KEY.equals(m))
+                .apply();
+        tabs=null;
+    }
+    boolean learnKeyOnly(){return Planner.LEARN_KEY.equals(learnMode());}
+    void setLearnKeyOnly(boolean on){setLearnMode(on?Planner.LEARN_KEY:Planner.LEARN_FULL);}
     boolean learnIncludeVariants(){return progress!=null&&progress.getBoolean("learnIncludeVariants",false);}
     void setLearnIncludeVariants(boolean on){if(progress!=null)progress.edit().putBoolean("learnIncludeVariants",on).apply();tabs=null;}
+    boolean effectiveLearnVariants(String mode){return Planner.LEARN_FULL.equals(Planner.normalizeLearnMode(mode))&&learnIncludeVariants();}
     int lastLearnChapter(){return progress==null?0:progress.getInt("lastLearnChapter",0);}
     void commitLearnedCard(String id,int rating,boolean assisted,boolean hadMiss){
         if(!lookup.containsKey(id))return;
@@ -559,14 +704,20 @@ public final class MainActivity extends Activity {
         save();
     }
     void startLearnBatch(int chapter,boolean keyOnly,List<String> batchIds,JSONObject resumeDraft){
-        startLearnBatch(chapter,keyOnly,learnIncludeVariants(),batchIds,resumeDraft);
+        String mode=keyOnly?Planner.LEARN_KEY:Planner.LEARN_FULL;
+        startLearnBatch(chapter,mode,effectiveLearnVariants(mode),batchIds,resumeDraft);
     }
     void startLearnBatch(int chapter,boolean keyOnly,boolean includeVariants,List<String> batchIds,JSONObject resumeDraft){
+        startLearnBatch(chapter,keyOnly?Planner.LEARN_KEY:Planner.LEARN_FULL,includeVariants,batchIds,resumeDraft);
+    }
+    void startLearnBatch(int chapter,String mode,boolean includeVariants,List<String> batchIds,JSONObject resumeDraft){
         if((batchIds==null||batchIds.isEmpty())&&resumeDraft==null){toast("这一章已经学完啦");return;}
         hideKeyboard();
         offsets.push(getOffset());
         parked=null;parkedLearn=null;practice=null;
-        learning=new Learn.Session(this,chapter,keyOnly,includeVariants,false,batchIds,resumeDraft);
+        String norm=Planner.normalizeLearnMode(mode);
+        boolean effVariants=Planner.LEARN_FULL.equals(norm)&&includeVariants;
+        learning=new Learn.Session(this,chapter,norm,effVariants,false,batchIds,resumeDraft);
         TabHost host=new TabHost();body=new Motion.Content(this);
         host.addView(body,new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT));
         body.addView(learning.view(),MATCH_PARENT,MATCH_PARENT);
@@ -575,14 +726,19 @@ public final class MainActivity extends Activity {
         display(host,1);
     }
     void startLearnPreview(int chapter,boolean keyOnly){
-        List<JSONObject> cards=Planner.chapterCards(bank,chapter,keyOnly);
+        startLearnPreview(chapter,keyOnly?Planner.LEARN_KEY:Planner.LEARN_FULL);
+    }
+    void startLearnPreview(int chapter,String mode){
+        String norm=Planner.normalizeLearnMode(mode);
+        boolean effVariants=effectiveLearnVariants(norm);
+        List<JSONObject> cards=Planner.chapterCards(bank,chapter,norm,effVariants);
         List<String> ids=new ArrayList<>(cards.size());
         for(JSONObject q:cards)ids.add(q.optString("id"));
         if(ids.isEmpty()){toast("本章暂无可浏览题目");return;}
         hideKeyboard();
         offsets.push(getOffset());
         parked=null;parkedLearn=null;practice=null;
-        learning=new Learn.Session(this,chapter,keyOnly,true,true,ids,null);
+        learning=new Learn.Session(this,chapter,norm,effVariants,true,ids,null);
         TabHost host=new TabHost();body=new Motion.Content(this);
         host.addView(body,new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT));
         body.addView(learning.view(),MATCH_PARENT,MATCH_PARENT);
@@ -685,6 +841,7 @@ public final class MainActivity extends Activity {
         });
     }
     void tab(int index){
+        if(u!=null&&u.light!=null)u.light.wake();
 
         if(practice!=null){
             if(index==0)return;
@@ -738,6 +895,7 @@ public final class MainActivity extends Activity {
         body.select(previous,page,index);
     }
     void display(View content,int direction){
+        if(u!=null&&u.light!=null)u.light.wake();
         feedback.stop();
         if(body!=null)body.finishTab();
         root.present(content,direction);
@@ -962,14 +1120,15 @@ public final class MainActivity extends Activity {
             super.onBoundsChange(b);
             if(b.isEmpty())return;
             face.setShader(new LinearGradient(b.left,b.top,b.left,b.bottom,
-                    ui.dark?new int[]{0xff282d38,0xff1c202a}:new int[]{0xffffffff,0xffeef3fb},
-                    null,Shader.TileMode.CLAMP));
+                    ui.dark?new int[]{0xff282d38,0xff1c202a}:new int[]{0xd8ffffff,0xa2ecf4fc,0xc2e4eef9},
+                    ui.dark?null:new float[]{0f,.52f,1f},Shader.TileMode.CLAMP));
             causticGrad=new LinearGradient(b.left,b.top,b.right,b.bottom,
-                    ui.dark?new int[]{0x26d8ebff,0x00ffffff,0x1a72b4ff}:new int[]{0x9effffff,0x00ffffff,0x34a8ccff},
+                    ui.dark?new int[]{0x26d8ebff,0x00ffffff,0x1a72b4ff}:new int[]{0xb8ffffff,0x00ffffff,0x4884b8f0},
                     new float[]{0f,.55f,1f},Shader.TileMode.CLAMP);
             caustic.setShader(causticGrad);
+            if(!ui.dark)rim.setStrokeWidth(Math.max(1f,ui.density*1.05f));
             rim.setShader(new LinearGradient(b.left,b.top,b.right,b.bottom,
-                    ui.dark?new int[]{0x9ee8f2ff,0x3890a8c8,0x78cce4ff}:new int[]{0xf8ffffff,0x4890aac8,0xc8e4f0ff},
+                    ui.dark?new int[]{0x9ee8f2ff,0x3890a8c8,0x78cce4ff}:new int[]{0xffffffff,0x72587aa2,0xe6f4fcff},
                     new float[]{0f,.50f,1f},Shader.TileMode.CLAMP));
         }
         @Override public void draw(Canvas c){
@@ -978,14 +1137,14 @@ public final class MainActivity extends Activity {
             float w=b.width(),h=b.height(),r=h*.5f;
             ui.light.sample(host,sample);
             float dx=sample[0],dy=sample[1],energy=sample[2];
-            int baseAlpha=ui.dark?Math.round(196+48*fraction):Math.round(204+44*fraction);
+            int baseAlpha=ui.dark?Math.round(196+48*fraction):Math.round(186+48*fraction);
             face.setAlpha(baseAlpha);
             c.drawRoundRect(b.left,b.top,b.right,b.bottom,r,r,face);
             if(causticGrad!=null){
                 causticMat.setTranslate(dx*w*.18f,dy*h*.22f);
                 causticGrad.setLocalMatrix(causticMat);
             }
-            caustic.setAlpha(Math.min(255,Math.round(165+65*fraction+25*energy)));
+            caustic.setAlpha(Math.min(255,Math.round(155+65*fraction+35*energy)));
             c.drawRoundRect(b.left,b.top,b.right,b.bottom,r,r,caustic);
             float d=rim.getStrokeWidth()*.5f;
             rim.setAlpha(Math.round(175+75*fraction));
@@ -995,7 +1154,7 @@ public final class MainActivity extends Activity {
                 rimMat.setScale(Math.max(w*.45f,h*.9f),Math.max(h*.62f,20f*ui.density));
                 rimMat.postTranslate(b.left+w*.5f+dx*w*.48f,b.top+h*.5f+dy*h*.48f);
                 liveRimGrad.setLocalMatrix(rimMat);
-                liveRim.setAlpha(Math.min(255,Math.round(255*(.38f+.62f*energy)*(ui.dark?.85f:.95f))));
+                liveRim.setAlpha(Math.min(255,Math.round(255*(.26f+.74f*energy)*(ui.dark?.90f:.98f))));
                 c.drawRoundRect(b.left+ld,b.top+ld,b.right-ld,b.bottom-ld,Math.max(0f,r-ld),Math.max(0f,r-ld),liveRim);
             }
         }

@@ -193,16 +193,19 @@ final class BankIO {
                 // TSV math questions can start with a bracket.
                 int end = body.indexOf('\n');
                 if (body.indexOf('\t') < 0 || (end >= 0 && body.indexOf('\t') >= end)) throw e;
-                return validate(tsv(text));
+                return validate(tsv(text), false);
             }
+            boolean fromMerge = false;
             if (data.has("课程") || data.has("题目")) {
                 check(text.length() <= MAX_TEXT, "AI 题库文字过长，请分批导入。");
                 data = merge(data, existing);
+                fromMerge = true;
             }
+            return validate(data, fromMerge);
         } else {
             data = tsv(text);
         }
-        return validate(data);
+        return validate(data, false);
     }
 
     private static String label(String s) {
@@ -381,6 +384,8 @@ final class BankIO {
         }
         for (String[] f : new String[][]{{"考点","concept"},{"来源","sourceType"},{"说明","note"},{"提示","hint"}})
             if (!str(row, f[0]).isEmpty()) x.put(f[1], str(row, f[0]));
+        int prio = parsePriority(row);
+        if (prio > 0) x.put("priority", prio);
         if (str(x, "sourceType").contains("变式")
                 || (row.has("变式") && flag(row.opt("变式"), false, prefix))) {
             x.put("variant", true);
@@ -407,6 +412,22 @@ final class BankIO {
 
     // Match JS JSON.stringify for signatures. Android's JSONArray.toString
     // escapes slashes (e.g. m/s), which would change IDs across platforms.
+    private static int parsePriority(JSONObject row) {
+        for (String key : new String[]{"重要度", "优先级", "priority"}) {
+            if (!row.has(key) || row.isNull(key)) continue;
+            Object v = row.opt(key);
+            if (v instanceof Number) {
+                int n = ((Number) v).intValue();
+                if (n >= 1 && n <= 3) return n;
+            }
+            String s = field(v);
+            if ("3".equals(s) || "高".equals(s) || "必考".equals(s) || "核心".equals(s)) return 3;
+            if ("2".equals(s) || "中".equals(s) || "高频".equals(s)) return 2;
+            if ("1".equals(s) || "低".equals(s) || "拓展".equals(s) || "一般".equals(s)) return 1;
+        }
+        return 0;
+    }
+
     private static String signature(JSONObject x, JSONArray topics) throws JSONException {
         JSONArray opts = x.optJSONArray("options");
         String kind = opts == null ? x.optString("kind", "cards") : opts.length() == 2 ? "judge" : "quiz";
@@ -441,7 +462,7 @@ final class BankIO {
             data = new JSONObject();
             for (Iterator<String> it = existing.keys(); it.hasNext();) {
                 String key = it.next();
-                if (!key.equals("images")) data.put(key, existing.get(key));
+                if (!key.equals("images") && !key.equals("imageIndex")) data.put(key, existing.get(key));
             }
             data = new JSONObject(data.toString());
             JSONObject photos = existing.optJSONObject("images");
@@ -452,6 +473,15 @@ final class BankIO {
                     copy.put(key, photos.get(key));
                 }
                 data.put("images", copy);
+            }
+            JSONObject index = existing.optJSONObject("imageIndex");
+            if (index != null) {
+                JSONObject copyIdx = new JSONObject();
+                for (Iterator<String> it = index.keys(); it.hasNext();) {
+                    String key = it.next();
+                    copyIdx.put(key, index.get(key));
+                }
+                data.put("imageIndex", copyIdx);
             }
         }
         JSONArray topics = array(data, "topics");
@@ -528,7 +558,40 @@ final class BankIO {
         }
     }
 
-    private static JSONObject validate(JSONObject d) throws Exception {
+    static boolean isValidImageId(String id) {
+        return id != null && PHOTO.matcher(id).matches() && !RESERVED.contains(id);
+    }
+
+    static boolean hasImage(JSONObject data, String id) {
+        if (data == null || id == null || id.isEmpty()) return false;
+        JSONObject images = data.optJSONObject("images");
+        if (images != null && images.has(id)) return true;
+        JSONObject index = data.optJSONObject("imageIndex");
+        return index != null && index.has(id);
+    }
+
+    static int imageCount(JSONObject data) {
+        if (data == null) return 0;
+        Set<String> seen = new HashSet<>();
+        JSONObject images = data.optJSONObject("images");
+        if (images != null) {
+            for (Iterator<String> it = images.keys(); it.hasNext();) seen.add(it.next());
+        }
+        JSONObject index = data.optJSONObject("imageIndex");
+        if (index != null) {
+            for (Iterator<String> it = index.keys(); it.hasNext();) seen.add(it.next());
+        }
+        return seen.size();
+    }
+
+    static String imageMime(String url) {
+        photo(url);
+        int semi = url.indexOf(';');
+        return url.substring(5, semi);
+    }
+
+    private static JSONObject validate(JSONObject d, boolean allowImageIndex) throws Exception {
+        if (!allowImageIndex) d.remove("imageIndex");
         check(d.opt("id") instanceof String && ID.matcher(d.optString("id")).matches() && !RESERVED.contains(d.optString("id")),
             "课程 id 请用字母开头，只含字母、数字、下划线、短横线，最多 128 个字符。");
         check(!str(d,"title").isEmpty(), "请填写课程名称 title。");
@@ -543,7 +606,7 @@ final class BankIO {
         check(photos != null || !d.has("images"), "images 应为图片编号与数据的映射。");
         if (photos != null) for (Iterator<String> it = photos.keys(); it.hasNext();) {
             String id = it.next();
-            check(PHOTO.matcher(id).matches() && !RESERVED.contains(id), "图片编号不合法。");
+            check(isValidImageId(id), "图片编号不合法。");
             photo(photos.optString(id, ""));
         }
         Set<String> ids = new HashSet<>(), choices = new HashSet<>();
@@ -571,7 +634,7 @@ final class BankIO {
                     JSONArray refs = array(x, key);
                     for (int k = 0; k < refs.length(); k++) {
                         Object ref = refs.opt(k);
-                        check((ref instanceof String || ref instanceof Number) && photos != null && photos.has(String.valueOf(ref)),
+                        check((ref instanceof String || ref instanceof Number) && hasImage(d, String.valueOf(ref)),
                             prefix + "缺少对应的图片，请导入含图题库。");
                     }
                 }
@@ -609,7 +672,7 @@ final class BankIO {
         JSONObject lean = new JSONObject();
         for (Iterator<String> it = data.keys(); it.hasNext();) {
             String k = it.next();
-            if (!k.equals("images")) lean.put(k, data.get(k));
+            if (!k.equals("images") && !k.equals("imageIndex")) lean.put(k, data.get(k));
         }
         String text = lean.toString();
         check(text.length() <= MAX_TEXT, "题库文字过长，请拆成多份。");
@@ -648,11 +711,10 @@ final class BankIO {
 
     private static Map<String,String> savedFiles(JSONObject data) {
         Map<String,String> saved = new HashMap<>();
-        JSONObject images = data.optJSONObject("images");
         JSONArray pairs = data.optJSONArray("attachmentFiles");
-        if (images != null && pairs != null) for (int i = 0; i < pairs.length(); i++) {
+        if (pairs != null) for (int i = 0; i < pairs.length(); i++) {
             JSONArray pair = pairs.optJSONArray(i);
-            if (pair != null && images.has(pair.optString(1))) saved.put(norm(pair.optString(0)), pair.optString(1));
+            if (pair != null && hasImage(data, pair.optString(1))) saved.put(norm(pair.optString(0)), pair.optString(1));
         }
         return saved;
     }

@@ -49,6 +49,7 @@ final class Photos {
     List<String> ids(JSONObject q, boolean question) {
         Set<String> found = new LinkedHashSet<>();
         JSONObject images = a.bank.optJSONObject("images");
+        JSONObject imageIndex = a.bank.optJSONObject("imageIndex");
         boolean builtin = hasBundle(a.bank);
         String[] keys = question ? new String[]{"figureIds"} : new String[]{"imageIds","pages"};
         for (String key : keys) {
@@ -56,7 +57,9 @@ final class Photos {
             if (refs == null) continue;
             for (int i = 0; i < refs.length(); i++) {
                 String id = refs.optString(i);
-                if ((builtin && bundled.containsKey(id)) || (images != null && images.has(id))) found.add(id);
+                if ((builtin && bundled.containsKey(id))
+                        || (images != null && images.has(id))
+                        || (imageIndex != null && imageIndex.has(id))) found.add(id);
             }
         }
         return new ArrayList<>(found);
@@ -72,21 +75,51 @@ final class Photos {
         }
     }
 
-    // Called on the worker. Avoid serializing all photos into a second large
-    // JSON string. An imported bank's image values are already immutable strings.
+    private static byte[] readFileBytes(File file) throws IOException {
+        try (InputStream in = new FileInputStream(file);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            return out.toByteArray();
+        }
+    }
+
+    // Called on the worker. Re-assembles split disk binaries into standard Base64 JSON format.
     JSONObject exportBank() throws Exception {
         return exportBank(a.bank);
     }
     JSONObject exportBank(JSONObject bank) throws Exception {
+        return exportBank(a, bank, bundled);
+    }
+    static JSONObject exportBank(Context ctx, JSONObject bank, Map<String,String> bundled) throws Exception {
         JSONObject data = new JSONObject();
         for (Iterator<String> it = bank.keys(); it.hasNext();) {
             String k = it.next();
-            if (!k.equals("images") && !k.equals("photoSet")) data.put(k, bank.get(k));
+            if (!k.equals("images") && !k.equals("imageIndex") && !k.equals("photoSet")) data.put(k, bank.get(k));
         }
         data = new JSONObject(data.toString());
         JSONObject images = new JSONObject();
-        if (hasBundle(bank)) for (String id : bundled.keySet()) {
-            images.put(id, "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(asset(id)));
+        if ("photos".equals(bank.optString("photoSet")) && bundled != null) for (Map.Entry<String,String> e : bundled.entrySet()) {
+            try (InputStream in = ctx.getAssets().open(e.getValue());
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                images.put(e.getKey(), "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(out.toByteArray()));
+            }
+        }
+        JSONObject index = bank.optJSONObject("imageIndex");
+        if (index != null) {
+            String courseId = bank.optString("id");
+            for (Iterator<String> it = index.keys(); it.hasNext();) {
+                String imgId = it.next();
+                if (!BankIO.isValidImageId(imgId)) continue;
+                File bin = FilesHub.imageFile(ctx, courseId, imgId);
+                if (!bin.isFile()) continue;
+                String mime = index.optString(imgId, "image/jpeg");
+                images.put(imgId, "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(readFileBytes(bin)));
+            }
         }
         JSONObject existing = bank.optJSONObject("images");
         if (existing != null) for (Iterator<String> it = existing.keys(); it.hasNext();) {
@@ -95,6 +128,85 @@ final class Photos {
         }
         data.put("images", images);
         return data;
+    }
+
+    /** Streams a standard self-contained JSON bank to out, keeping only one image in memory at a time. */
+    void writeExportBank(JSONObject bank, OutputStream out) throws Exception {
+        writeExportBank(a, bank, bundled, out);
+    }
+    static void writeExportBank(Context ctx, JSONObject bank, Map<String,String> bundled, OutputStream out) throws Exception {
+        BufferedWriter w = new BufferedWriter(new OutputStreamWriter(out, java.nio.charset.StandardCharsets.UTF_8), 65536);
+        w.write('{');
+        boolean first = true;
+        for (Iterator<String> it = bank.keys(); it.hasNext();) {
+            String k = it.next();
+            if ("images".equals(k) || "imageIndex".equals(k) || "photoSet".equals(k)) continue;
+            if (!first) w.write(',');
+            first = false;
+            w.write(JSONObject.quote(k));
+            w.write(':');
+            writeJsonValue(w, bank.get(k));
+        }
+        if (!first) w.write(',');
+        w.write("\"images\":{");
+        boolean imgFirst = true;
+        Set<String> emitted = new HashSet<>();
+        JSONObject existing = bank.optJSONObject("images");
+        if (existing != null) {
+            for (Iterator<String> it = existing.keys(); it.hasNext();) {
+                String k = it.next();
+                if (!emitted.add(k)) continue;
+                if (!imgFirst) w.write(',');
+                imgFirst = false;
+                w.write(JSONObject.quote(k));
+                w.write(':');
+                w.write(JSONObject.quote(existing.getString(k)));
+            }
+        }
+        JSONObject index = bank.optJSONObject("imageIndex");
+        if (index != null) {
+            String courseId = bank.optString("id");
+            for (Iterator<String> it = index.keys(); it.hasNext();) {
+                String imgId = it.next();
+                if (!BankIO.isValidImageId(imgId) || !emitted.add(imgId)) continue;
+                File bin = FilesHub.imageFile(ctx, courseId, imgId);
+                if (!bin.isFile()) continue;
+                String mime = index.optString(imgId, "image/jpeg");
+                if (!imgFirst) w.write(',');
+                imgFirst = false;
+                w.write(JSONObject.quote(imgId));
+                w.write(':');
+                w.write("\"data:");
+                w.write(mime);
+                w.write(";base64,");
+                w.write(Base64.getEncoder().encodeToString(readFileBytes(bin)));
+                w.write('"');
+            }
+        }
+        if ("photos".equals(bank.optString("photoSet")) && bundled != null) {
+            for (Map.Entry<String,String> e : bundled.entrySet()) {
+                if (!emitted.add(e.getKey())) continue;
+                try (InputStream in = ctx.getAssets().open(e.getValue());
+                     ByteArrayOutputStream bufOut = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) != -1) bufOut.write(buf, 0, n);
+                    if (!imgFirst) w.write(',');
+                    imgFirst = false;
+                    w.write(JSONObject.quote(e.getKey()));
+                    w.write(":\"data:image/jpeg;base64,");
+                    w.write(Base64.getEncoder().encodeToString(bufOut.toByteArray()));
+                    w.write('"');
+                }
+            }
+        }
+        w.write("}}");
+        w.flush();
+    }
+    private static void writeJsonValue(BufferedWriter w, Object v) throws IOException {
+        if (v == null || v == JSONObject.NULL) w.write("null");
+        else if (v instanceof String) w.write(JSONObject.quote((String) v));
+        else w.write(v.toString());
     }
 
     void show(JSONObject q, boolean question) {
@@ -219,10 +331,13 @@ final class Photos {
                 Frame loaded = null;
                 try {
                     JSONObject images = bank.optJSONObject("images");
+                    JSONObject imageIndex = bank.optJSONObject("imageIndex");
                     byte[] bytes;
                     if (images != null && images.has(id)) {
                         String url = images.getString(id);
                         bytes = Base64.getDecoder().decode(url.substring(url.indexOf(',') + 1));
+                    } else if (imageIndex != null && imageIndex.has(id)) {
+                        bytes = readFileBytes(FilesHub.imageFile(a, bank.optString("id"), id));
                     } else bytes = asset(id);
                     if (Thread.currentThread().isInterrupted()) return;
                     loaded = new Frame(bytes);

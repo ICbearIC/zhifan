@@ -34,6 +34,7 @@ cd recall-study\native
 ## 提交 PR 前自检
 
 - [ ] 仅改动与本次需求直接相关的文件，无 `TODO` 或调试残留
+- [ ] 已运行 `node recall-study/native/tests/ci-checks.cjs` 并通过全部 6 项门禁（版本同步、无 `R.*`、卫生与隐私、Java 8 扁平编译、Host JVM 单测、弹簧物理对拍）
 - [ ] 已使用 `example.json` 或测试题库成功编译 `:app:assembleDebug`
 - [ ] 如涉及 UI / 动效，已在浅色、深色以及关闭液态玻璃模式下确认无裁切、无文字重叠
 - [ ] 未包含个人题库、私钥、API Key 或 `.apk` 产物

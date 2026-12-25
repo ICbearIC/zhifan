@@ -79,6 +79,104 @@ final class FilesHub {
         if(!isValidCourseId(id))throw new IllegalArgumentException("课程 ID 无效");
         return new AtomicFile(new File(ctx.getFilesDir(),"bank-"+id+".json"));
     }
+    static File imageDir(Context ctx,String courseId){
+        if(!isValidCourseId(courseId))throw new IllegalArgumentException("课程 ID 无效");
+        return new File(new File(ctx.getFilesDir(),"bank-images"),courseId);
+    }
+    static File imageFile(Context ctx,String courseId,String imageId){
+        if(!BankIO.isValidImageId(imageId))throw new IllegalArgumentException("图片 ID 无效");
+        return new File(imageDir(ctx,courseId),imageId+".bin");
+    }
+    static void deleteDir(File dir){
+        if(dir==null||!dir.exists())return;
+        File[] children=dir.listFiles();
+        if(children!=null)for(File child:children)deleteDir(child);
+        dir.delete();
+    }
+    private static void writeJsonAtomic(AtomicFile store,JSONObject data)throws Exception{
+        FileOutputStream output=store.startWrite();
+        try{
+            BufferedWriter writer=new BufferedWriter(new OutputStreamWriter(output,UTF_8),65536);
+            writer.write(data.toString());
+            writer.flush();
+            store.finishWrite(output);
+        }catch(Exception e){
+            store.failWrite(output);
+            throw e;
+        }
+    }
+    /** Stores text metadata in bank-<id>.json and decoded image binaries under bank-images/<id>/*.bin. */
+    static JSONObject saveLocalBank(Context ctx,JSONObject data)throws Exception{
+        String id=data.optString("id");
+        if(!isValidCourseId(id))throw new IllegalArgumentException("课程 ID 无效");
+        JSONObject nextIndex=new JSONObject();
+        File dir=imageDir(ctx,id);
+        JSONObject prevIndex=data.optJSONObject("imageIndex");
+        if(prevIndex!=null){
+            for(Iterator<String> it=prevIndex.keys();it.hasNext();){
+                String imgId=it.next();
+                if(!BankIO.isValidImageId(imgId))continue;
+                if(imageFile(ctx,id,imgId).isFile()){
+                    nextIndex.put(imgId,prevIndex.optString(imgId,"image/jpeg"));
+                }
+            }
+        }
+        JSONObject embedded=data.optJSONObject("images");
+        if(embedded!=null&&embedded.length()>0){
+            if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("无法创建题库图片目录");
+            for(Iterator<String> it=embedded.keys();it.hasNext();){
+                String imgId=it.next();
+                if(!BankIO.isValidImageId(imgId))throw new IllegalArgumentException("图片编号不合法");
+                String dataUrl=embedded.getString(imgId);
+                String mime=BankIO.imageMime(dataUrl);
+                byte[] raw=Base64.getDecoder().decode(dataUrl.substring(dataUrl.indexOf(',')+1));
+                AtomicFile imgStore=new AtomicFile(imageFile(ctx,id,imgId));
+                FileOutputStream imgOut=imgStore.startWrite();
+                try{
+                    imgOut.write(raw);
+                    imgStore.finishWrite(imgOut);
+                }catch(Exception e){
+                    imgStore.failWrite(imgOut);
+                    throw e;
+                }
+                nextIndex.put(imgId,mime);
+            }
+        }
+        JSONObject lean=new JSONObject();
+        for(Iterator<String> it=data.keys();it.hasNext();){
+            String key=it.next();
+            if("images".equals(key)||"imageIndex".equals(key)||"photoSet".equals(key))continue;
+            lean.put(key,data.get(key));
+        }
+        if(nextIndex.length()>0)lean.put("imageIndex",nextIndex);
+        writeJsonAtomic(bankFile(ctx,id),lean);
+        if(nextIndex.length()==0){
+            deleteDir(dir);
+        }else if(dir.isDirectory()){
+            File[] files=dir.listFiles();
+            if(files!=null)for(File f:files){
+                String name=f.getName();
+                if(!name.endsWith(".bin")){f.delete();continue;}
+                String imgId=name.substring(0,name.length()-4);
+                if(!nextIndex.has(imgId))f.delete();
+            }
+        }
+        return lean;
+    }
+    /** Reads bank metadata. Legacy monolithic banks containing Base64 "images" migrate once when requested. */
+    static JSONObject readLocalBank(Context ctx,String courseId,boolean migrateLegacy)throws Exception{
+        if(!isValidCourseId(courseId))return null;
+        AtomicFile store=bankFile(ctx,courseId);
+        if(!store.getBaseFile().isFile())return null;
+        byte[] raw=read(store.openRead(),48);
+        String text=new String(raw,UTF_8);raw=null;
+        JSONObject data=new JSONObject(text);text=null;
+        if(data.has("images")){
+            if(migrateLegacy)return saveLocalBank(ctx,data);
+            data.remove("images");
+        }
+        return data;
+    }
     static String pickFallbackCourse(SharedPreferences appPrefs,String bundledId,String excludingId){
         TreeMap<String,?> keys=new TreeMap<>(appPrefs.getAll());
         for(String key:keys.keySet()){
@@ -91,6 +189,7 @@ final class FilesHub {
     static boolean deleteLocalBank(Context ctx,String id,String bundledId,boolean clearProgress){
         if(!isValidCourseId(id)||id.equals(bundledId))return false;
         bankFile(ctx,id).delete();
+        deleteDir(imageDir(ctx,id));
         SharedPreferences appPrefs=ctx.getSharedPreferences("app",Context.MODE_PRIVATE);
         appPrefs.edit().remove("course."+id).commit();
         if(clearProgress){
@@ -104,21 +203,10 @@ final class FilesHub {
         if(!isValidCourseId(id)||id.equals(bundledId)||trimmed.isEmpty())return false;
         SharedPreferences appPrefs=ctx.getSharedPreferences("app",Context.MODE_PRIVATE);
         if(!appPrefs.contains("course."+id))return false;
-        AtomicFile store=bankFile(ctx,id);
-        byte[] raw=read(store.openRead(),48);
-        String text=new String(raw,UTF_8);raw=null;
-        JSONObject data=new JSONObject(text);text=null;
+        JSONObject data=readLocalBank(ctx,id,true);
+        if(data==null)return false;
         data.put("title",trimmed);
-        FileOutputStream output=store.startWrite();
-        try{
-            BufferedWriter writer=new BufferedWriter(new OutputStreamWriter(output,UTF_8),65536);
-            writer.write(data.toString());
-            writer.flush();
-            store.finishWrite(output);
-        }catch(Exception e){
-            store.failWrite(output);
-            throw e;
-        }
+        writeJsonAtomic(bankFile(ctx,id),data);
         appPrefs.edit().putString("course."+id,trimmed).commit();
         return true;
     }
@@ -127,7 +215,7 @@ final class FilesHub {
     }
     JSONObject existing(String id)throws Exception{
         if(!isValidCourseId(id)||!a.prefs.contains("course."+id))return null;
-        return new JSONObject(new String(read(file(id).openRead(),48),UTF_8));
+        return readLocalBank(a,id,true);
     }
     static List<String> importExternalInbox(Context ctx,String bundledId){
         File dir=ctx.getExternalFilesDir("inbox");
@@ -150,22 +238,14 @@ final class FilesHub {
                 String id=data.optString("id");
                 if(!isValidCourseId(id)||id.equals(bundledId))continue;
                 String title=data.optString("title");
-                AtomicFile store=bankFile(ctx,id);
-                FileOutputStream output=store.startWrite();
-                try{
-                    BufferedWriter writer=new BufferedWriter(new OutputStreamWriter(output,UTF_8),65536);
-                    writer.write(data.toString());
-                    writer.flush();
-                    store.finishWrite(output);
-                }catch(Exception e){
-                    store.failWrite(output);
-                    throw e;
-                }
+                saveLocalBank(ctx,data);
                 data=null;
                 appPrefs.edit().putString("course."+id,title).commit();
                 f.delete();
                 imported.add(id);
-            }catch(Exception|OutOfMemoryError ignored){}
+            }catch(Exception|OutOfMemoryError ex){
+                android.util.Log.w("ZhifanInbox","Import failed for "+f.getName()+": "+ex.getMessage());
+            }
         }
         File[] remain=dir.listFiles();
         if(remain==null||remain.length==0)dir.delete();
@@ -225,15 +305,9 @@ final class FilesHub {
     void install(JSONObject data){
         String id=data.optString("id");
         if(id.equals(bundledId)){a.toast("请使用独立的课程 ID，内置示例保持原样");return;}
-        work(()->{
-            byte[] bytes=data.toString().getBytes(UTF_8);
-            if(bytes.length>48*MB)throw new IOException("合并后超过 48 MiB，请压缩图片或拆分课程");
-            AtomicFile store=file(id);FileOutputStream output=store.startWrite();
-            try{output.write(bytes);store.finishWrite(output);}catch(Exception e){store.failWrite(output);throw e;}
-            return data;
-        },b->{
-            a.prefs.edit().putString("course."+id,b.optString("title")).putString("selected",id).apply();
-            preview=null;importNotice="";a.activate(b,true);a.toast("已导入 "+count(b)+" 道题");
+        work(()->saveLocalBank(a,data),lean->{
+            a.prefs.edit().putString("course."+id,lean.optString("title")).putString("selected",id).apply();
+            preview=null;importNotice="";a.activate(lean,true);a.toast("已导入 "+count(lean)+" 道题");
         });
     }
     int count(JSONObject data){return data==null?0:arr(data,"cards").length()+arr(data,"quiz").length();}
@@ -273,7 +347,7 @@ final class FilesHub {
             heading.addView(u.space(6));u.weight(heading,title);l.addView(heading);
         }else l.addView(title);
         l.addView(u.gap(6));
-        l.addView(u.text(arr(b,"topics").length()+" 章  ·  "+count(b)+" 题  ·  "+obj(b,"images").length()+" 张图片",14,u.muted,false));
+        l.addView(u.text(arr(b,"topics").length()+" 章  ·  "+count(b)+" 题  ·  "+BankIO.imageCount(b)+" 张图片",14,u.muted,false));
         if(importNotice!=null&&!importNotice.isEmpty()){
             l.addView(u.gap(10));l.addView(u.text(importNotice,14,u.amber,false));
         }
@@ -409,12 +483,8 @@ final class FilesHub {
                 +(active?"\n当前正在使用该题库，删除后将自动切换至其他可用题库。":"");
         box.addView(u.text(msg,15,u.muted,false));
         box.addView(u.gap(14));
-        CheckBox clearBox=new CheckBox(a);
-        clearBox.setText("同时清除本机学习记录、收藏与计划");
+        Switch clearBox=GlassSheet.preference(u,"同时清除本机学习记录、收藏与计划",true);
         clearBox.setTextSize(14);
-        clearBox.setTextColor(u.ink);
-        clearBox.setChecked(true);
-        clearBox.setButtonTintList(android.content.res.ColorStateList.valueOf(u.blue));
         box.addView(clearBox);
         new GlassSheet(a).setTitle("删除题库").setView(box)
                 .setNegativeButton("取消",null)
@@ -749,19 +819,23 @@ final class FilesHub {
             final String target=code==EXPORT?exportTargetId:null;
             if(code==EXPORT)exportTargetId=null;
             work(()->{
-                String s;
-                if(code==TEMPLATE)s=asset("template.json");
-                else if(code==PROGRESS)s=Backup.export(a.state).toString();
-                else if(target==null||target.equals(a.courseId()))s=images.exportBank().toString();
-                else if(target.equals(bundledId))s=images.exportBank(new JSONObject(asset("course.json"))).toString();
-                else{
-                    JSONObject tb=existing(target);
-                    if(tb==null)throw new IOException("这份题库没有保存在本机。");
-                    s=images.exportBank(tb).toString();
-                }
                 if(!"content".equals(uri.getScheme()))throw new IOException("请使用系统文件选择器");
                 try(OutputStream out=a.getContentResolver().openOutputStream(uri,"wt")){
-                    if(out==null)throw new IOException("文件无法写入");out.write(s.getBytes(UTF_8));
+                    if(out==null)throw new IOException("文件无法写入");
+                    if(code==TEMPLATE){
+                        out.write(asset("template.json").getBytes(UTF_8));
+                    }else if(code==PROGRESS){
+                        out.write(Backup.export(a.state).toString().getBytes(UTF_8));
+                    }else{
+                        JSONObject tb;
+                        if(target==null||target.equals(a.courseId()))tb=a.bank;
+                        else if(target.equals(bundledId))tb=new JSONObject(asset("course.json"));
+                        else{
+                            tb=existing(target);
+                            if(tb==null)throw new IOException("这份题库没有保存在本机。");
+                        }
+                        images.writeExportBank(tb,out);
+                    }
                 }
                 return "导出完成";
             },a::toast);

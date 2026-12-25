@@ -24,6 +24,11 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 
@@ -36,6 +41,10 @@ jobs:
           test -f "$APK"
           unzip -l "$APK" | grep -q "assets/course.json"
           echo "Verified assets/course.json inside $APK"
+
+      - name: Run CI guardrails, Java 8 flat-compile, host JVM tests & spring parity
+        working-directory: .
+        run: node recall-study/native/tests/ci-checks.cjs
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4

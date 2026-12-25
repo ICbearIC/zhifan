@@ -278,23 +278,8 @@ final class GlassSheet {
         sw.setMinHeight(u.dp(50));
         sw.setBackground(null);
         sw.setChecked(on);
-        int[][] states={{android.R.attr.state_checked},{}};
         // Preserve the framework's drag, focus and accessibility semantics.
-        sw.setShowText(false);
-        sw.setSplitTrack(false);
-        sw.setSwitchMinWidth(u.dp(50));
-        sw.setThumbTintList(null);
-        sw.setTrackTintList(null);
-        GradientDrawable track=new GradientDrawable();
-        track.setColor(new ColorStateList(states,new int[]{u.button,Ui.alpha(u.muted,80)}));
-        track.setCornerRadius(u.dp(15));
-        track.setSize(u.dp(50),u.dp(29));
-        sw.setTrackDrawable(track);
-        GradientDrawable thumb=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.WHITE,0xfffcfdff,0xffe6edf7});
-        thumb.setShape(GradientDrawable.OVAL);
-        thumb.setSize(u.dp(24),u.dp(24));
-        sw.setThumbDrawable(new InsetDrawable(thumb,u.dp(2.5f)));
+        GlassSwitch.install(u,sw);
         return sw;
     }
 

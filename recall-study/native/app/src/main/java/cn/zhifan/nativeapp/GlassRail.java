@@ -15,7 +15,9 @@ final class GlassRail extends Drawable {
     private final boolean controls;
     private final Paint coating=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Paint glint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ambientGlint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RadialGradient spot=new RadialGradient(0,0,1,0xffffffff,0x00ffffff,Shader.TileMode.CLAMP);
+    private final RadialGradient ambientSpot;
     private final Matrix matrix=new Matrix();
     private Bitmap map;
     // Only the navigation rail needs a moving optical field. The controls
@@ -24,10 +26,17 @@ final class GlassRail extends Drawable {
     private float[] lensMesh;
     private float lastCenter=Float.NaN,lastHalf,lastRadius;
     private float focus=.28f,pressure;
+    private float ambientFocus=.5f,ambientEnergy;
     GlassRail(Ui ui,boolean controls){
         this.ui=ui;this.controls=controls;
         glint.setStyle(Paint.Style.STROKE);
         glint.setShader(spot);
+        ambientSpot=new RadialGradient(0,0,1,
+                ui.dark?new int[]{0xffc4e8ff,0x8a7cbef8,0x265494e8,0x005494e8}
+                       :new int[]{0xffffffff,0x98c8e6ff,0x2e7cbcf8,0x007cbcf8},
+                new float[]{0f,.30f,.64f,1f},Shader.TileMode.CLAMP);
+        ambientGlint.setStyle(Paint.Style.STROKE);
+        ambientGlint.setShader(ambientSpot);
     }
     @Override protected void onBoundsChange(Rect b){
         if(b.isEmpty())return;
@@ -161,6 +170,19 @@ final class GlassRail extends Drawable {
     void light(float x,float amount){
         focus=sat(x);pressure=sat(amount);
     }
+    void ambient(float x,float energy){
+        ambientFocus=sat(x);ambientEnergy=sat(energy);
+    }
+    private void reflectAmbient(Canvas c,float x,float y,float power){
+        Rect b=getBounds();
+        float h=b.height(),w=b.width(),s=ui.density;
+        matrix.setScale(w*.28f,h*.40f);
+        matrix.postTranslate(w*x,y);ambientSpot.setLocalMatrix(matrix);
+        ambientGlint.setStrokeWidth(s*1.25f);
+        ambientGlint.setAlpha(Math.round(coating.getAlpha()*power));
+        float inset=ambientGlint.getStrokeWidth()*.63f;
+        c.drawRoundRect(inset,inset,w-inset,h-inset,h*.5f,h*.5f,ambientGlint);
+    }
     private void reflect(Canvas c,float x,float y,float power){
         Rect b=getBounds();
         float h=b.height(),w=b.width(),s=ui.density;
@@ -178,6 +200,11 @@ final class GlassRail extends Drawable {
         c.save();c.translate(b.left,b.top);
         float p=(ui.dark?.065f:.165f)+.32f*pressure;
         reflect(c,focus,0,p);reflect(c,1-focus,b.height(),p*.86f);
+        if(ambientEnergy>.02f){
+            float ap=(ui.dark?.24f:.28f)*ambientEnergy*(1f-.55f*pressure);
+            reflectAmbient(c,ambientFocus,0,ap);
+            reflectAmbient(c,.5f+(ambientFocus-.5f)*.65f,b.height(),ap*.78f);
+        }
         c.restore();
     }
     @Override public void getOutline(Outline o){

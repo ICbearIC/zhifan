@@ -1,6 +1,6 @@
 # 知返 · 版本改动历史（CHANGELOG）
 
-本文件基于工作区内实际留存的 **27 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.2.4`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
+本文件基于工作区内实际留存的 **28 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.2.5`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
 
 > **归档说明**
 > 1. **`1.2.0` → `1.6.3` 无中间归档**：`1.2.0`（`versionCode 5`）至 `1.6.3`（`versionCode 14`）之间未留存中间版本包，`1.6.3` 条目汇总了相对 `1.2.0` 的累积变更。
@@ -13,6 +13,7 @@
 
 | 版本 | versionCode | 时间（本地文件） | 形态与包名 | 核心主题 | 归档产物 |
 | :--- | :---: | :--- | :--- | :--- | :--- |
+| [2.2.5](#225) | 40 | 2026-12-25 16:30 | 原生 Android (`cn.zhifan.nativeapp`) | 三档学习模式（极速考点/重点精学/完整主干）、题库图文拆存、GlassSwitch 与低功耗呼吸场、精准闹钟提醒及 CI 门禁 | [APK](知返-原生版-2.2.5.apk)（无 ZIP） |
 | [2.2.4](#224) | 39 | 2026-12-24 20:09 | 原生 Android (`cn.zhifan.nativeapp`) | FormulaText 矢量公式与组合符号排版、挖空与制题提示词同步升级、明确不可商用仅供学习声明 | [APK](知返-原生版-2.2.4.apk)（无 ZIP） |
 | [2.2.3](#223) | 38 | 2026-12-24 19:14 | 原生 Android (`cn.zhifan.nativeapp`) | 学习模式全套交互反馈与原生开关统一、宿主底栏/收藏键适配与 MITNC-1.0 + NC 许可切换 | [APK](知返-原生版-2.2.3.apk)（无 ZIP） |
 | [2.2.2](#222) | 37 | 2026-12-24 18:49 | 原生 Android (`cn.zhifan.nativeapp`) | 学习填空点击光幕动画补齐、题库长按菜单清爽化与底栏滑动偶现红色修复 | [APK](知返-原生版-2.2.2.apk)（无 ZIP） |
@@ -44,6 +45,22 @@
 ---
 
 ## 原生 Android 版（`cn.zhifan.nativeapp`）
+
+## [2.2.5]
+
+- [知返-原生版-2.2.5.apk](知返-原生版-2.2.5.apk)（`versionCode 40`，2026-12-25 16:30，406,458 字节，0 张内置原图）。通过 APK v2、v3 签名验证，与 `2.2.0–2.2.4` 使用同一证书（`7764fdb43a33b5778df3fa9520263c54223daea9eed557d9bb08b27719ef70ca`），可直接覆盖升级。
+- **SHA-256** `CE5A15979CCD4370C870CC5ACA043AB78F14A91D67075DDCA79B52260326A9D8`
+- **三档学习模式与重要度分级**（`Planner.java`、`MainActivity.java`、`Learn.java`、`Pages.java`、`BankIO.java`、`知返通用制题提示词.txt`）：
+  - 新增 `LEARN_CONCEPT`（极速考点）、`LEARN_KEY`（重点精学）、`LEARN_FULL`（完整主干）三档模式，按课程独立持久化并平滑迁移旧 `learnKeyOnly`；首页「按章学习」卡新增模式胶囊（`GlassSheet` 单选切换），章节页顶部升级为三段横向液态玻璃选择条并支持原地刷新。
+  - 「极速考点」每考点按 `key` → `priority` → 题型（`math > cards > cloze > terms > quiz`）精选 1 道代表母题；同章同考点学过任意一题即视为已过，切模式不重复学；首页仅在草稿与当前模式一致时直续。
+  - `BankIO` 新增 `parsePriority` 解析 `重要度` / `优先级` / `priority`（1~3），通用制题提示词同步补充分级与控量约定。
+- **题库图文拆分存储与流式导出**（`FilesHub.java`、`Photos.java`、`BankIO.java`）：将题库文本元数据（`bank-<id>.json`）与图片二进制（`bank-images/<id>/*.bin`）拆存，兼容旧版内嵌 Base64 自动迁移；导出改走 `writeExportBank` 流式写盘，显著降低大图题库内存峰值。
+- **液态玻璃开关 `GlassSwitch` 与低功耗呼吸场**（`GlassSwitch.java`、`GlassLight.java`、`GlassRail.java`、`GlassFinish.java`、`GlassSheet.java`、`Surface.java`、`Motion.java`、`Ui.java`）：
+  - 为原生 `android.widget.Switch` 实现液态玻璃轨道与水晶透镜滑块（零每帧分配，完整降级至无玻璃/无动画路径）；
+  - `GlassLight` 引入闲置休眠（`DEFAULT_IDLE_SLEEP_MS = 12s`）与 4 通道零分配环境光流，`GlassRail` 接入底栏环境高光反射。
+- **精准闹钟权限与提醒诊断**（`AndroidManifest.xml`、`Notifier.java`、`ReminderBootReceiver.java`、`ReminderReceiver.java`）：声明 `SCHEDULE_EXACT_ALARM` 及权限变更广播，新增精准闹钟检测、系统设置引导与即时自检测试通知。
+- **自动化 CI 门禁与单测体系**（`.github/workflows/android-ci.yml`、`recall-study/native/tests/`）：补齐 `ci-checks.cjs` 6 项门禁、纯 Java Host JVM 单测（6 套）、Java 8 扁平编译与 `travel-parity.cjs` 弹簧对拍。
+- **验证**：`build.ps1` 正式签名包通过 v2/v3 校验；`:app:assembleDebug`、`node recall-study/native/tests/ci-checks.cjs`（6/6 含 `PlannerChecks`、`BankIOChecks`）与 MuMu「测试用」设备端 `unitOnly` 回归均通过。
 
 ## [2.2.4]
 

@@ -39,10 +39,12 @@ final class Notifier {
     static final int ID_BEDTIME = 1002;
     static final int ID_GUARD = 1003;
     static final int ID_AI = 1004;
+    static final int ID_TEST = 1005;
 
     private static final int REQ_DAILY = 3001;
     private static final int REQ_BEDTIME = 3002;
     private static final int REQ_GUARD = 3003;
+    private static final int REQ_TEST = 3004;
 
     static final String EXTRA_ACTION = "zhifan.notice.action";
     static final String ACTION_DAILY = "daily";
@@ -52,6 +54,7 @@ final class Notifier {
     static final String ALARM_DAILY = "cn.zhifan.nativeapp.ALARM_DAILY";
     static final String ALARM_BEDTIME = "cn.zhifan.nativeapp.ALARM_BEDTIME";
     static final String ALARM_GUARD = "cn.zhifan.nativeapp.ALARM_GUARD";
+    static final String ALARM_TEST = "cn.zhifan.nativeapp.ALARM_TEST";
 
     static final String KEY_ENABLED = "notify_enabled";
     static final String KEY_DAILY_ON = "notify_daily_on";
@@ -65,6 +68,8 @@ final class Notifier {
     static final String KEY_SENT_DAILY = "notify_sent_daily";
     static final String KEY_SENT_BEDTIME = "notify_sent_bedtime";
     static final String KEY_SENT_GUARD = "notify_sent_guard";
+    static final String KEY_LAST_DIAG_TIME = "notify_last_diag_time";
+    static final String KEY_LAST_DIAG_TEXT = "notify_last_diag_text";
 
     static final int DEFAULT_DAILY_MIN = 20 * 60;
     static final int DEFAULT_GUARD_MIN = 21 * 60 + 30;
@@ -224,6 +229,39 @@ final class Notifier {
         return hasPermission(c) && systemEnabled(c);
     }
 
+    static boolean isChannelEnabled(Context c, String channelId) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return false;
+        NotificationChannel ch = nm.getNotificationChannel(channelId);
+        return ch == null || ch.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    static boolean canPostStudy(Context c) {
+        return canPost(c) && isChannelEnabled(c, CHANNEL_STUDY);
+    }
+
+    static boolean canScheduleExact(Context c) {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        AlarmManager am = (AlarmManager) c.getApplicationContext().getSystemService(Context.ALARM_SERVICE);
+        return am != null && am.canScheduleExactAlarms();
+    }
+
+    static void openExactAlarmSettings(Context c) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+            intent.setData(android.net.Uri.parse("package:" + c.getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                c.startActivity(intent);
+                return;
+            } catch (RuntimeException ignored) {}
+        }
+        Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        fallback.setData(android.net.Uri.parse("package:" + c.getPackageName()));
+        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { c.startActivity(fallback); } catch (RuntimeException ignored) {}
+    }
+
     static void openSystemSettings(Context c) {
         Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
         intent.putExtra(Settings.EXTRA_APP_PACKAGE, c.getPackageName());
@@ -240,8 +278,9 @@ final class Notifier {
     static void ensureChannels(Context c) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
-        NotificationChannel study = new NotificationChannel(CHANNEL_STUDY, "学习提醒", NotificationManager.IMPORTANCE_DEFAULT);
+        NotificationChannel study = new NotificationChannel(CHANNEL_STUDY, "学习提醒", NotificationManager.IMPORTANCE_HIGH);
         study.setDescription("每日复习、睡前巩固与考前/断签提醒");
+        study.enableVibration(true);
         study.setShowBadge(true);
         nm.createNotificationChannel(study);
 
@@ -281,27 +320,120 @@ final class Notifier {
     }
 
     static void syncSchedules(Context c) {
+        syncSchedules(c, null, System.currentTimeMillis());
+    }
+
+    private static void syncSchedules(Context c, String justFiredAction, long nowMs) {
         Context app = c.getApplicationContext();
         AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         SharedPreferences p = prefs(app);
         boolean enabled = p.getBoolean(KEY_ENABLED, false);
-        long nowMs = System.currentTimeMillis();
         scheduleOne(am, app, enabled && p.getBoolean(KEY_DAILY_ON, true), ALARM_DAILY, REQ_DAILY,
-                clampMinute(p.getInt(KEY_DAILY_MIN, DEFAULT_DAILY_MIN)), p.getString(KEY_SENT_DAILY, ""), nowMs);
+                clampMinute(p.getInt(KEY_DAILY_MIN, DEFAULT_DAILY_MIN)), p.getString(KEY_SENT_DAILY, ""), nowMs,
+                ALARM_DAILY.equals(justFiredAction));
         scheduleOne(am, app, enabled && p.getBoolean(KEY_BEDTIME_ON, true), ALARM_BEDTIME, REQ_BEDTIME,
-                clampMinute(p.getInt(KEY_BEDTIME_MIN, DEFAULT_BEDTIME_MIN)), p.getString(KEY_SENT_BEDTIME, ""), nowMs);
+                clampMinute(p.getInt(KEY_BEDTIME_MIN, DEFAULT_BEDTIME_MIN)), p.getString(KEY_SENT_BEDTIME, ""), nowMs,
+                ALARM_BEDTIME.equals(justFiredAction));
         scheduleOne(am, app, enabled && p.getBoolean(KEY_GUARD_ON, true), ALARM_GUARD, REQ_GUARD,
-                clampMinute(p.getInt(KEY_GUARD_MIN, DEFAULT_GUARD_MIN)), p.getString(KEY_SENT_GUARD, ""), nowMs);
+                clampMinute(p.getInt(KEY_GUARD_MIN, DEFAULT_GUARD_MIN)), p.getString(KEY_SENT_GUARD, ""), nowMs,
+                ALARM_GUARD.equals(justFiredAction));
+    }
+
+    private static void setAlarm(AlarmManager am, Context app, long triggerAtMs, PendingIntent pi) {
+        if (canScheduleExact(app)) {
+            try {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                return;
+            } catch (SecurityException ignored) {}
+        }
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
     }
 
     private static void scheduleOne(AlarmManager am, Context app, boolean active,
-                                    String action, int reqCode, int minuteOfDay, String lastSent, long nowMs) {
+                                    String action, int reqCode, int minuteOfDay, String lastSent,
+                                    long nowMs, boolean justFired) {
         PendingIntent pi = alarmIntent(app, action, reqCode);
         am.cancel(pi);
         if (!active) return;
         long trigger = nextTriggerMillis(minuteOfDay, nowMs, lastSent);
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi);
+        if (justFired && trigger - nowMs <= 120_000L) {
+            trigger = nextTriggerMillis(minuteOfDay, nowMs + 120_000L, lastSent);
+        }
+        setAlarm(am, app, trigger, pi);
+    }
+
+    static boolean postTestNow(Context c) {
+        Context app = c.getApplicationContext();
+        ensureChannels(app);
+        if (!canPostStudy(app)) {
+            recordDiag(app, "测试失败：系统通知或「学习提醒」渠道未开启", true);
+            return false;
+        }
+        post(app, new Message(
+                "知返通知测试",
+                "看到这条消息说明系统通知权限与渠道工作正常。",
+                ACTION_DAILY, ID_TEST, CHANNEL_STUDY));
+        recordDiag(app, "已发送即时测试通知", true);
+        return true;
+    }
+
+    static long scheduleTestAlarm(Context c, int delaySeconds) {
+        Context app = c.getApplicationContext();
+        AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return 0L;
+        ensureChannels(app);
+        int clampedSec = Math.max(3, Math.min(300, delaySeconds));
+        long trigger = System.currentTimeMillis() + clampedSec * 1000L;
+        PendingIntent pi = alarmIntent(app, ALARM_TEST, REQ_TEST);
+        am.cancel(pi);
+        setAlarm(am, app, trigger, pi);
+        recordDiag(app, "已预约 " + clampedSec + " 秒后定时测试（"
+                + (canScheduleExact(app) ? "准点模式" : "模糊定时") + "）", true);
+        return trigger;
+    }
+
+    private static void recordDiag(Context app, String text, boolean sync) {
+        SharedPreferences.Editor ed = prefs(app).edit()
+                .putLong(KEY_LAST_DIAG_TIME, System.currentTimeMillis())
+                .putString(KEY_LAST_DIAG_TEXT, text == null ? "" : text);
+        if (sync) ed.commit();
+        else ed.apply();
+    }
+
+    static String nextScheduleSummary(Context c) {
+        if (!isEnabled(c)) return "提醒总开关已关闭";
+        if (!canPost(c)) return "系统通知权限未开启，提醒无法显示";
+        if (!isChannelEnabled(c, CHANNEL_STUDY)) return "「学习提醒」渠道被静音/关闭，提醒无法弹出";
+        String mode = canScheduleExact(c) ? "准点模式" : "省电模糊定时（可能延迟 10–60 分钟）";
+        long now = System.currentTimeMillis();
+        long best = Long.MAX_VALUE;
+        String label = "";
+        SharedPreferences p = prefs(c);
+        if (isDailyOn(c)) {
+            long t = nextTriggerMillis(dailyMinutes(c), now, p.getString(KEY_SENT_DAILY, ""));
+            if (t < best) { best = t; label = "每日复习"; }
+        }
+        if (isGuardOn(c)) {
+            long t = nextTriggerMillis(guardMinutes(c), now, p.getString(KEY_SENT_GUARD, ""));
+            if (t < best) { best = t; label = "考前与断签保护"; }
+        }
+        if (isBedtimeOn(c)) {
+            long t = nextTriggerMillis(bedtimeMinutes(c), now, p.getString(KEY_SENT_BEDTIME, ""));
+            if (t < best) { best = t; label = "睡前巩固"; }
+        }
+        if (best == Long.MAX_VALUE) return "当前未开启任何定时项 · " + mode;
+        String when = new java.text.SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(new java.util.Date(best));
+        return "下次提醒：" + when + "（" + label + "）· " + mode;
+    }
+
+    static String lastDiagSummary(Context c) {
+        SharedPreferences p = prefs(c);
+        long ts = p.getLong(KEY_LAST_DIAG_TIME, 0L);
+        String text = p.getString(KEY_LAST_DIAG_TEXT, "").trim();
+        if (ts <= 0L || text.isEmpty()) return "最近动态：暂无触发记录";
+        String time = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(new java.util.Date(ts));
+        return "最近动态：" + time + " · " + text;
     }
 
     static void cancelNotification(Context c, int id) {
@@ -481,32 +613,72 @@ final class Notifier {
     static void handleAlarm(Context c, String alarmAction) {
         Context app = c.getApplicationContext();
         SharedPreferences p = prefs(app);
+        if (ALARM_TEST.equals(alarmAction)) {
+            try {
+                ensureChannels(app);
+                if (!canPostStudy(app)) {
+                    recordDiag(app, "定时测试到达，但系统通知或渠道未开启", true);
+                    return;
+                }
+                post(app, new Message(
+                        "定时提醒自测成功",
+                        "闹钟广播已准点到达知返，可正常接收复习提醒。",
+                        ACTION_DAILY, ID_TEST, CHANNEL_STUDY));
+                recordDiag(app, "定时测试已准点送达", true);
+            } catch (Exception | OutOfMemoryError ex) {
+                recordDiag(app, "定时测试异常：" + ex.getClass().getSimpleName(), true);
+            }
+            return;
+        }
+        long nowMs = System.currentTimeMillis();
         try {
-            if (!p.getBoolean(KEY_ENABLED, false)) return;
+            if (!p.getBoolean(KEY_ENABLED, false)) {
+                recordDiag(app, "收到闹钟但总开关已关闭", true);
+                return;
+            }
             String sentKey;
+            String label;
             boolean subOn;
             if (ALARM_DAILY.equals(alarmAction)) {
                 subOn = p.getBoolean(KEY_DAILY_ON, true);
                 sentKey = KEY_SENT_DAILY;
+                label = "每日复习";
             } else if (ALARM_BEDTIME.equals(alarmAction)) {
                 subOn = p.getBoolean(KEY_BEDTIME_ON, true);
                 sentKey = KEY_SENT_BEDTIME;
+                label = "睡前巩固";
             } else if (ALARM_GUARD.equals(alarmAction)) {
                 subOn = p.getBoolean(KEY_GUARD_ON, true);
                 sentKey = KEY_SENT_GUARD;
+                label = "考前与断签保护";
             } else {
                 return;
             }
-            if (!subOn || !canPost(app)) return;
+            if (!subOn) {
+                recordDiag(app, label + "已关闭，跳过", true);
+                return;
+            }
+            if (!canPostStudy(app)) {
+                recordDiag(app, label + "跳过：系统通知或渠道未开启", true);
+                return;
+            }
 
-            long nowMs = System.currentTimeMillis();
             String today = Planner.day(nowMs);
-            if (today.equals(p.getString(sentKey, ""))) return;
+            if (today.equals(p.getString(sentKey, ""))) {
+                recordDiag(app, label + "今日已发送，跳过", true);
+                return;
+            }
 
             JSONObject bank = loadSelectedBank(app, p.getString("selected", ""));
-            if (bank == null) return;
+            if (bank == null) {
+                recordDiag(app, label + "跳过：未读取到题库元数据", true);
+                return;
+            }
             String courseId = bank.optString("id");
-            if (courseId.isEmpty()) return;
+            if (courseId.isEmpty()) {
+                recordDiag(app, label + "跳过：题库 ID 为空", true);
+                return;
+            }
             JSONObject state = loadCourseState(app, courseId);
 
             Message msg;
@@ -515,24 +687,29 @@ final class Notifier {
             else msg = evaluateGuard(bank, state, nowMs);
 
             if (msg != null) {
-                p.edit().putString(sentKey, today).apply();
+                p.edit().putString(sentKey, today).commit();
                 post(app, msg);
+                recordDiag(app, label + "已发送：" + msg.title, true);
+            } else {
+                recordDiag(app, label + "按规则跳过（当前无需提醒）", true);
             }
-        } catch (Exception ignored) {
+        } catch (Exception | OutOfMemoryError ex) {
+            recordDiag(app, "提醒执行异常：" + ex.getClass().getSimpleName(), true);
         } finally {
-            syncSchedules(app);
+            syncSchedules(app, alarmAction, nowMs);
         }
     }
 
     private static JSONObject loadSelectedBank(Context app, String selectedId) {
+        SharedPreferences appPrefs = prefs(app);
+        if (selectedId != null && !selectedId.isEmpty()
+                && FilesHub.isValidCourseId(selectedId) && appPrefs.contains("course." + selectedId)) {
+            JSONObject local = readLocalBank(app, selectedId);
+            if (local != null) return local;
+        }
         JSONObject builtin = loadBuiltinBank(app);
         String bundledId = builtin == null ? "" : builtin.optString("id");
         if (selectedId == null || selectedId.isEmpty() || selectedId.equals(bundledId)) return builtin;
-        SharedPreferences appPrefs = prefs(app);
-        if (FilesHub.isValidCourseId(selectedId) && appPrefs.contains("course." + selectedId)) {
-            JSONObject data = readLocalBank(app, selectedId);
-            if (data != null) return data;
-        }
         String fallback = FilesHub.pickFallbackCourse(appPrefs, bundledId, selectedId);
         if (!fallback.isEmpty() && !fallback.equals(bundledId)) {
             JSONObject alt = readLocalBank(app, fallback);
@@ -543,10 +720,8 @@ final class Notifier {
 
     private static JSONObject readLocalBank(Context app, String courseId) {
         try {
-            AtomicFile store = FilesHub.bankFile(app, courseId);
-            byte[] raw = FilesHub.read(store.openRead(), 48);
-            return new JSONObject(new String(raw, StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
+            return FilesHub.readLocalBank(app, courseId, false);
+        } catch (Exception | OutOfMemoryError ignored) {
             return null;
         }
     }

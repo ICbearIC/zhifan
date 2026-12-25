@@ -608,12 +608,25 @@ final class Motion {
         boolean labelsReady;
         final int nx=84,ny=22;
         final float[] mesh=new float[2*(nx+1)*(ny+1)];
+        private final float[] lightSample=new float[4];
+        private final Runnable lightTick=this::onLightTick;
+        private void onLightTick(){
+            if(!u.glass||!android.animation.ValueAnimator.areAnimatorsEnabled())return;
+            u.light.sample(Dock.this,lightSample);
+            shell.ambient(.5f+lightSample[0]*.42f,lightSample[2]);
+            invalidate();
+        }
         final android.view.ViewTreeObserver.OnScrollChangedListener scrolled=this::scrolled;
         void scrolled(){dirty=true;behind.invalidate();invalidate();}
         boolean dirty=true;
         void dirt(){dirty=true;invalidate();}
-        @Override protected void onAttachedToWindow(){super.onAttachedToWindow();getViewTreeObserver().addOnScrollChangedListener(scrolled);}
+        @Override protected void onAttachedToWindow(){
+            super.onAttachedToWindow();
+            getViewTreeObserver().addOnScrollChangedListener(scrolled);
+            if(u.glass)u.light.register(this,lightTick);
+        }
         @Override protected void onDetachedFromWindow(){
+            u.light.unregister(this,lightTick);
             getViewTreeObserver().removeOnScrollChangedListener(scrolled);reset();super.onDetachedFromWindow();
         }
         // Keep the real child clicks. Only take over once a primary pointer has
