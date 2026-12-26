@@ -940,7 +940,7 @@ final class Pages {
         warnCard.addView(u.gap(14));
         warnCard.addView(u.clearButton("前往系统设置",a::openNoticeSettings));
         View warnGap=u.gap(16);
-        boolean showWarn=initialEnabled&&!Notifier.canPostStudy(a);
+        boolean showWarn=initialEnabled&&!CalendarSync.isActive(a)&&!Notifier.canPostStudy(a);
         if(showWarn&&Notifier.canPost(a)){
             warnTitle.setText("「学习提醒」渠道已静音");
             warnBody.setText("系统里已关闭「学习提醒」通知渠道，请前往系统设置重新打开，否则定时提醒无法弹出。");
@@ -957,7 +957,7 @@ final class Pages {
         exactCard.addView(u.gap(14));
         exactCard.addView(u.clearButton("开启准点提醒",a::openExactAlarmSettings));
         View exactGap=u.gap(16);
-        boolean showExact=initialEnabled&&Notifier.canPostStudy(a)&&!Notifier.canScheduleExact(a);
+        boolean showExact=initialEnabled&&!CalendarSync.isActive(a)&&Notifier.canPostStudy(a)&&!Notifier.canScheduleExact(a);
         exactCard.setVisibility(showExact?View.VISIBLE:View.GONE);
         exactGap.setVisibility(showExact?View.VISIBLE:View.GONE);
         l.addView(exactCard);
@@ -974,7 +974,7 @@ final class Pages {
         u.weight(batRow,u.button("应用详情 / 自启动",false,a::openAppDetailsSettings));
         batteryCard.addView(batRow);
         View batteryGap=u.gap(16);
-        boolean showBattery=initialEnabled&&Notifier.canPostStudy(a)&&!Notifier.isBatteryUnrestricted(a);
+        boolean showBattery=initialEnabled&&!CalendarSync.isActive(a)&&Notifier.canPostStudy(a)&&!Notifier.isBatteryUnrestricted(a);
         batteryCard.setVisibility(showBattery?View.VISIBLE:View.GONE);
         batteryGap.setVisibility(showBattery?View.VISIBLE:View.GONE);
         l.addView(batteryCard);
@@ -989,9 +989,135 @@ final class Pages {
         l.addView(master);
         l.addView(u.gap(16));
 
+        final Runnable[] refreshDiag=new Runnable[1];
+        final Runnable[] syncRef=new Runnable[1];
+
+        boolean initialCalOn=CalendarSync.isEnabled(a);
+        boolean initialCalPerm=CalendarSync.hasPermission(a);
+        LinearLayout calCard=u.card();
+        u.pad(calCard,18,10,18,14);
+        Switch calSwitch=GlassSheet.preference(u,"同步到系统日历（免后台）",initialCalOn);
+        calSwitch.setEnabled(initialEnabled);
+        calCard.addView(calSwitch);
+        calCard.addView(u.gap(4));
+        calCard.addView(u.text("将未来 3 天复习与巩固日程写入系统日历。无需开启自启动或后台高耗电，划掉后台也能由系统日历准点弹窗；今日学完后自动取消当日日程。",13,u.muted,false));
+        calCard.addView(u.gap(8));
+        String initCalErr=Notifier.prefs(a).getString(CalendarSync.KEY_CAL_LAST_ERROR,"").trim();
+        int initCalColor=!initCalErr.isEmpty()?u.amber:CalendarSync.isActive(a)?u.blue:u.muted;
+        TextView calStatus=u.text(CalendarSync.statusSummary(a),13,initCalColor,false);
+        calCard.addView(calStatus);
+        LinearLayout calActions=u.row();
+        View calActionsGap=u.gap(12);
+        boolean[] calTesting={false};
+        TextView calTestBtn=u.clearButton("1 分钟后日历测试",()->{
+            if(calTesting[0])return;
+            calTesting[0]=true;
+            a.toast("正在写入系统日历测试…");
+            a.worker.execute(()->{
+                long at=CalendarSync.scheduleTestEventNow(a);
+                a.runOnUiThread(()->{
+                    calTesting[0]=false;
+                    if(a.isFinishing()||a.isDestroyed())return;
+                    if(at>0L){
+                        String when=new java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(at));
+                        a.toast("已写入系统日历测试（"+when+" 提醒），可直接划掉后台等待弹窗");
+                    }else{
+                        a.toast("写入日历测试失败，请检查日历权限或系统日历应用");
+                    }
+                    if(refreshDiag[0]!=null)refreshDiag[0].run();
+                });
+            });
+        });
+        TextView calOpenBtn=u.button("打开系统日历",false,()->{
+            if(!CalendarSync.openSystemCalendar(a,CalendarSync.lastNextMillis(a))){
+                a.toast("未找到系统日历应用");
+            }
+        });
+        u.weight(calActions,calTestBtn);
+        calActions.addView(u.space(10));
+        u.weight(calActions,calOpenBtn);
+        boolean showCalActions=initialEnabled&&initialCalOn&&initialCalPerm;
+        calActionsGap.setVisibility(showCalActions?View.VISIBLE:View.GONE);
+        calActions.setVisibility(showCalActions?View.VISIBLE:View.GONE);
+        calCard.addView(calActionsGap);
+        calCard.addView(calActions);
+        View calManualGap=u.gap(10);
+        TextView calManualBtn=u.button("手动写入一条日历（零权限）",false,()->{
+            String courseTitle=(a.bank!=null)?a.bank.optString("title","知返复习"):"知返复习";
+            String desc="打开知返：zhifan://notice/daily\n"+CalendarSync.EVENT_MARKER;
+            if(!CalendarSync.openManualInsert(a,Notifier.dailyMinutes(a),"知返 · 今日复习（"+courseTitle+"）",desc)){
+                a.toast("未找到系统日历应用");
+            }
+        });
+        boolean showCalManual=initialEnabled&&!showCalActions;
+        calManualGap.setVisibility(showCalManual?View.VISIBLE:View.GONE);
+        calManualBtn.setVisibility(showCalManual?View.VISIBLE:View.GONE);
+        calCard.addView(calManualGap);
+        calCard.addView(calManualBtn);
+        calCard.setAlpha(initialEnabled?1f:.48f);
+        l.addView(calCard);
+        l.addView(u.gap(16));
+
+        calSwitch.setOnCheckedChangeListener((v,checked)->{
+            if(updating[0])return;
+            if(!checked){
+                CalendarSync.setEnabled(a,false);
+                a.tabs=null;
+                if(syncRef[0]!=null)syncRef[0].run();
+                return;
+            }
+            if(!CalendarSync.hasPermission(a)){
+                updating[0]=true;
+                calSwitch.setChecked(false);
+                updating[0]=false;
+                a.requestCalendarPermission(granted->{
+                    if(a.isFinishing()||a.isDestroyed())return;
+                    if(granted){
+                        CalendarSync.setEnabled(a,true);
+                        updating[0]=true;
+                        calSwitch.setChecked(true);
+                        updating[0]=false;
+                        a.tabs=null;
+                        if(u.glass&&android.animation.ValueAnimator.areAnimatorsEnabled())
+                            FrameLight.illuminate(calCard,u,true,EdgeBeam.BLUE);
+                        if(syncRef[0]!=null)syncRef[0].run();
+                        CalendarSync.syncAsync(a,true,()->a.runOnUiThread(()->{
+                            if(a.isFinishing()||a.isDestroyed())return;
+                            a.tabs=null;
+                            if(syncRef[0]!=null)syncRef[0].run();
+                        }));
+                    }else{
+                        new GlassSheet(a).setTitle("需要日历权限")
+                                .setMessage("授予日历读写权限后，知返会自动将未来 3 天提醒同步到系统日历（不读取你的其他日程）。也可选择零权限手动写入一条重复日程。")
+                                .setNegativeButton("暂不",null)
+                                .setNeutralButton("手动写一条日历",(d,w)->{
+                                    String courseTitle=(a.bank!=null)?a.bank.optString("title","知返复习"):"知返复习";
+                                    String desc="打开知返：zhifan://notice/daily\n"+CalendarSync.EVENT_MARKER;
+                                    if(!CalendarSync.openManualInsert(a,Notifier.dailyMinutes(a),"知返 · 今日复习（"+courseTitle+"）",desc)){
+                                        a.toast("未找到系统日历应用");
+                                    }
+                                })
+                                .setPositiveButton("前往应用详情",(d,w)->a.openAppDetailsSettings())
+                                .show();
+                        if(syncRef[0]!=null)syncRef[0].run();
+                    }
+                });
+                return;
+            }
+            CalendarSync.setEnabled(a,true);
+            a.tabs=null;
+            if(u.glass&&android.animation.ValueAnimator.areAnimatorsEnabled())
+                FrameLight.illuminate(calCard,u,true,EdgeBeam.BLUE);
+            if(syncRef[0]!=null)syncRef[0].run();
+            CalendarSync.syncAsync(a,true,()->a.runOnUiThread(()->{
+                if(a.isFinishing()||a.isDestroyed())return;
+                a.tabs=null;
+                if(syncRef[0]!=null)syncRef[0].run();
+            }));
+        });
+
         LinearLayout schedules=u.card();
         u.pad(schedules,18,10,18,12);
-        final Runnable[] refreshDiag=new Runnable[1];
         TimedReminderRow dailyRow=addTimedReminderRow(schedules,"每日复习提醒","今日计划未完成时提醒，已完成自动跳过",
                 initialEnabled,Notifier.isDailyOn(a),Notifier.dailyMinutes(a),Notifier.PRESETS_DAILY,
                 b->{Notifier.setDailyOn(a,b);a.tabs=null;if(refreshDiag[0]!=null)refreshDiag[0].run();},
@@ -1034,6 +1160,9 @@ final class Pages {
         TextView lastDiag=u.text(Notifier.lastDiagSummary(a),13,u.muted,false);
         diagCard.addView(lastDiag);
         refreshDiag[0]=()->{
+            String calErr=Notifier.prefs(a).getString(CalendarSync.KEY_CAL_LAST_ERROR,"").trim();
+            calStatus.setText(CalendarSync.statusSummary(a));
+            calStatus.setTextColor(!calErr.isEmpty()?u.amber:CalendarSync.isActive(a)?u.blue:u.muted);
             nextDiag.setText(Notifier.nextScheduleSummary(a));
             lastDiag.setText(Notifier.lastDiagSummary(a));
         };
@@ -1078,11 +1207,13 @@ final class Pages {
         l.addView(u.gap(14));
         l.addView(u.text("定时提醒会按当前课程的记忆曲线与学习计划动态计算；国产系统若仍收不到，请在应用信息中允许「后台运行 / 自启动」并关闭电池优化。",13,u.muted,false));
 
-        Runnable[] syncRef=new Runnable[1];
         syncRef[0]=()->{
             boolean enabled=Notifier.isEnabled(a);
+            boolean calOn=CalendarSync.isEnabled(a);
+            boolean calPerm=CalendarSync.hasPermission(a);
+            boolean calActive=CalendarSync.isActive(a);
             boolean canPostStudy=Notifier.canPostStudy(a);
-            boolean warn=enabled&&!canPostStudy;
+            boolean warn=enabled&&!calActive&&!canPostStudy;
             if(warn&&Notifier.canPost(a)){
                 warnTitle.setText("「学习提醒」渠道已静音");
                 warnBody.setText("系统里已关闭「学习提醒」通知渠道，请前往系统设置重新打开，否则定时提醒无法弹出。");
@@ -1092,22 +1223,34 @@ final class Pages {
             }
             warnCard.setVisibility(warn?View.VISIBLE:View.GONE);
             warnGap.setVisibility(warn?View.VISIBLE:View.GONE);
-            boolean exactWarn=enabled&&canPostStudy&&!Notifier.canScheduleExact(a);
+            boolean exactWarn=enabled&&!calActive&&canPostStudy&&!Notifier.canScheduleExact(a);
             exactCard.setVisibility(exactWarn?View.VISIBLE:View.GONE);
             exactGap.setVisibility(exactWarn?View.VISIBLE:View.GONE);
-            boolean batWarn=enabled&&canPostStudy&&!Notifier.isBatteryUnrestricted(a);
+            boolean batWarn=enabled&&!calActive&&canPostStudy&&!Notifier.isBatteryUnrestricted(a);
             batteryCard.setVisibility(batWarn?View.VISIBLE:View.GONE);
             batteryGap.setVisibility(batWarn?View.VISIBLE:View.GONE);
+            String calErr=Notifier.prefs(a).getString(CalendarSync.KEY_CAL_LAST_ERROR,"").trim();
+            calStatus.setText(CalendarSync.statusSummary(a));
+            calStatus.setTextColor(!calErr.isEmpty()?u.amber:calActive?u.blue:u.muted);
+            boolean calActShow=enabled&&calOn&&calPerm;
+            calActionsGap.setVisibility(calActShow?View.VISIBLE:View.GONE);
+            calActions.setVisibility(calActShow?View.VISIBLE:View.GONE);
+            boolean calManShow=enabled&&!calActShow;
+            calManualGap.setVisibility(calManShow?View.VISIBLE:View.GONE);
+            calManualBtn.setVisibility(calManShow?View.VISIBLE:View.GONE);
             nextDiag.setText(Notifier.nextScheduleSummary(a));
             lastDiag.setText(Notifier.lastDiagSummary(a));
             boolean anim=android.animation.ValueAnimator.areAnimatorsEnabled();
             if(anim){
+                calCard.animate().alpha(enabled?1f:.48f).setDuration(220).setInterpolator(u.smooth).start();
                 schedules.animate().alpha(enabled?1f:.48f).setDuration(220).setInterpolator(u.smooth).start();
                 taskCard.animate().alpha(enabled?1f:.48f).setDuration(220).setInterpolator(u.smooth).start();
             }else{
+                calCard.setAlpha(enabled?1f:.48f);
                 schedules.setAlpha(enabled?1f:.48f);
                 taskCard.setAlpha(enabled?1f:.48f);
             }
+            calSwitch.setEnabled(enabled);
             aiSwitch.setEnabled(enabled);
             dailyRow.sync(enabled,Notifier.isDailyOn(a),Notifier.dailyMinutes(a),false);
             bedtimeRow.sync(enabled,Notifier.isBedtimeOn(a),Notifier.bedtimeMinutes(a),false);
@@ -1122,7 +1265,8 @@ final class Pages {
                 syncRef[0].run();
                 return;
             }
-            if(!Notifier.hasPermission(a)){
+            boolean calReady=CalendarSync.isEnabled(a)&&CalendarSync.hasPermission(a);
+            if(!calReady&&!Notifier.hasPermission(a)){
                 updating[0]=true;
                 masterSwitch.setChecked(false);
                 updating[0]=false;
@@ -1160,9 +1304,9 @@ final class Pages {
             if(u.glass&&android.animation.ValueAnimator.areAnimatorsEnabled())
                 FrameLight.illuminate(master,u,true,EdgeBeam.BLUE);
             syncRef[0].run();
-            if(!Notifier.canScheduleExact(a)){
+            if(!calReady&&!Notifier.canScheduleExact(a)){
                 new GlassSheet(a).setTitle("开启准点提醒")
-                        .setMessage("授予「闹钟和提醒」权限后，知返将启用强力准点闹钟，划掉后台或熄屏后也能按时送达。")
+                        .setMessage("授予「闹钟和提醒」权限后，知返将启用强力准点闹钟；或者直接在下方开启「同步到系统日历（免后台）」，划掉后台也能准点送达。")
                         .setNegativeButton("稍后",null)
                         .setPositiveButton("去开启",(d,w)->a.openExactAlarmSettings())
                         .show();
@@ -1543,7 +1687,7 @@ final class Pages {
                                 .setPositiveButton("重试",(d,w)->runCheck[0].run());
                         if(Updater.customUrl(a).isEmpty()){
                             sheet.setNeutralButton("打开发布页",(d,w)->{
-                                if(!Updater.openUrl(a,Updater.DEFAULT_RELEASE_PAGE)){
+                                if(!Updater.openInBrowser(a,Updater.DEFAULT_RELEASE_PAGE)){
                                     a.files.copy(Updater.DEFAULT_RELEASE_PAGE);
                                     a.toast("未找到浏览器，已复制链接");
                                 }
@@ -1571,22 +1715,37 @@ final class Pages {
                         notesView.setLineSpacing(u.dp(4),1f);
                         body.addView(notesView);
                         body.addView(u.gap(12));
-                        body.addView(u.text("建议覆盖安装前在「练习偏好与备份」导出学习记录；相同签名的安装包可直接升级并保留数据。",13,u.muted,false));
+                        body.addView(u.text("点击「前往下载」将自动解析免登录 APK 直链并交由系统浏览器下载；建议覆盖安装前在「练习偏好与备份」导出学习记录。",13,u.muted,false));
                         ScrollView scroller=new ScrollView(a);
                         scroller.addView(body,MATCH_PARENT,WRAP_CONTENT);
+                        boolean[] downloading={false};
                         GlassSheet sheet=new GlassSheet(a)
                                 .setTitle("发现新版本 v"+info.versionName)
                                 .setView(scroller)
                                 .setNegativeButton("暂不更新",null)
                                 .setPositiveButton("前往下载",(d,w)->{
-                                    if(!Updater.openUrl(a,info.downloadUrl)){
-                                        a.files.copy(info.downloadUrl);
-                                        a.toast("未找到浏览器，已复制下载链接");
-                                    }
+                                    if(downloading[0])return;
+                                    downloading[0]=true;
+                                    a.toast("正在获取下载直链…");
+                                    Thread dl=new Thread(()->{
+                                        Updater.DirectLinkResult res=Updater.resolveDirectDownloadNow(a,info);
+                                        a.runOnUiThread(()->{
+                                            downloading[0]=false;
+                                            if(a.isFinishing()||a.isDestroyed())return;
+                                            if(!Updater.openInBrowser(a,res.url)){
+                                                a.files.copy(res.url);
+                                                a.toast("未找到浏览器，已复制下载直链");
+                                            }else if(!res.resolvedDirect){
+                                                a.toast("已交由浏览器打开下载链接");
+                                            }
+                                        });
+                                    },"zhifan-update-dl");
+                                    dl.setDaemon(true);
+                                    dl.start();
                                 });
                         if(!info.releaseUrl.isEmpty()&&!info.releaseUrl.equals(info.downloadUrl)){
                             sheet.setNeutralButton("发布页",(d,w)->{
-                                if(!Updater.openUrl(a,info.releaseUrl)){
+                                if(!Updater.openInBrowser(a,info.releaseUrl)){
                                     a.files.copy(info.releaseUrl);
                                     a.toast("未找到浏览器，已复制链接");
                                 }
@@ -1666,7 +1825,7 @@ final class Pages {
         sourceCard.addView(sourceActions);
         l.addView(sourceCard);
         l.addView(u.gap(14));
-        l.addView(u.text("不会在后台自动联网，也不申请安装未知来源权限；发现新版后由系统浏览器下载安装包。",13,u.muted,false));
+        l.addView(u.text("不会在后台自动联网，也不申请安装未知来源权限；发现新版后将自动解析免登录 APK 直链并交由系统浏览器下载。",13,u.muted,false));
         return a.pageScroll(l);
     }
 }

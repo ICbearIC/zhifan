@@ -32,6 +32,7 @@ public final class MainActivity extends Activity {
     private static final long SAVE_DEBOUNCE_MS=350L;
     private static final int PAGE_TITLE_TAG = 0x7f09f211;
     private static final int REQ_POST_NOTIFICATIONS=201;
+    private static final int REQ_CALENDAR_PERMISSIONS=202;
     private static boolean coldLaunchShown;
     private FrameLayout stage;
     private RevealHost root;
@@ -51,6 +52,7 @@ public final class MainActivity extends Activity {
     FilesHub files;
     private String date;
     private Consumer<Boolean> noticePermissionCallback;
+    private Consumer<Boolean> calendarPermissionCallback;
     private String pendingNoticeAction;
     private boolean refreshOnResume;
     private boolean saveDirty;
@@ -319,13 +321,33 @@ public final class MainActivity extends Activity {
         noticePermissionCallback=cb;
         requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQ_POST_NOTIFICATIONS);
     }
+    void requestCalendarPermission(Consumer<Boolean> cb){
+        if(CalendarSync.hasPermission(this)){
+            cb.accept(true);
+            return;
+        }
+        calendarPermissionCallback=cb;
+        requestPermissions(new String[]{Manifest.permission.READ_CALENDAR,Manifest.permission.WRITE_CALENDAR},REQ_CALENDAR_PERMISSIONS);
+    }
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
         super.onRequestPermissionsResult(requestCode,permissions,grantResults);
-        if(requestCode!=REQ_POST_NOTIFICATIONS)return;
-        Consumer<Boolean> cb=noticePermissionCallback;
-        noticePermissionCallback=null;
-        boolean granted=grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED;
-        if(cb!=null)cb.accept(granted);
+        if(requestCode==REQ_POST_NOTIFICATIONS){
+            Consumer<Boolean> cb=noticePermissionCallback;
+            noticePermissionCallback=null;
+            boolean granted=grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED;
+            if(cb!=null)cb.accept(granted);
+        }else if(requestCode==REQ_CALENDAR_PERMISSIONS){
+            Consumer<Boolean> cb=calendarPermissionCallback;
+            calendarPermissionCallback=null;
+            boolean granted=CalendarSync.hasPermission(this);
+            if(!granted&&grantResults.length>=2){
+                granted=true;
+                for(int r:grantResults){
+                    if(r!=PackageManager.PERMISSION_GRANTED){granted=false;break;}
+                }
+            }
+            if(cb!=null)cb.accept(granted);
+        }
     }
     void openNoticeSettings(){
         refreshOnResume=true;
@@ -375,6 +397,7 @@ public final class MainActivity extends Activity {
         if(practice!=null)practice.setActive(false);
         if(learning!=null&&!learning.isPreview())saveLearnDraft(learning.draft());
         flushSave();
+        if(state!=null&&CalendarSync.isActive(this))CalendarSync.syncAsync(this,false);
         feedback.stop();handler.removeCallbacks(midnight);super.onPause();
     }
     private void checkDay(){
@@ -643,6 +666,7 @@ public final class MainActivity extends Activity {
         JSONObject evidence=new JSONObject();set(evidence,"total",items.length());
         set(completed,date,evidence);
         Notifier.cancelStudyReminders(this);
+        if(CalendarSync.isActive(this))CalendarSync.syncAsync(this,false);
     }
     void saveDraft(JSONObject draft){
         String key=daily?"dailyDraft":"draft";
@@ -731,6 +755,7 @@ public final class MainActivity extends Activity {
             set(evidence,"total",Math.max(1,Math.min(batchCount,todayAnswers().length())));
             set(state.optJSONObject("completedDays"),date,evidence);
             Notifier.cancelStudyReminders(this);
+            if(CalendarSync.isActive(this))CalendarSync.syncAsync(this,false);
         }
         tabs=null;
         save();

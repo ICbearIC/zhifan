@@ -186,6 +186,59 @@ public final class NoticeChecks {
         }
         test(Notifier.evaluateGuard(twoChBank, ch2State, dayMs) == null,
                 "guard overdue count respects profile chapter scope");
+
+        // CalendarSync pure-Java planner & helpers
+        java.util.List<CalendarSync.EventSpec> calEvents = CalendarSync.planEvents(
+                bank, state, now10,
+                true, 20 * 60,
+                false, 22 * 60 + 30,
+                false, 21 * 60 + 30,
+                Planner.LEARN_FULL, false);
+        test(calEvents.size() == CalendarSync.HORIZON_DAYS, "calendar plan creates 3-day daily events");
+        test(calEvents.get(0).startMs == today20 && calEvents.get(1).startMs == tomorrow20,
+                "calendar plan sorted ascending across days");
+        test(calEvents.get(0).title.startsWith("知返 · ")
+                && calEvents.get(0).description.contains("zhifan://notice/daily")
+                && calEvents.get(0).description.contains(CalendarSync.EVENT_MARKER),
+                "calendar event carries title prefix, deep link, and marker");
+
+        // Past slot today is skipped
+        long now21 = at("2026-12-23", 21, 0);
+        java.util.List<CalendarSync.EventSpec> afterSlot = CalendarSync.planEvents(
+                bank, state, now21,
+                true, 20 * 60,
+                false, 22 * 60 + 30,
+                false, 21 * 60 + 30,
+                Planner.LEARN_FULL, false);
+        test(afterSlot.size() == CalendarSync.HORIZON_DAYS - 1 && afterSlot.get(0).startMs == tomorrow20,
+                "calendar plan skips today's past slot");
+
+        // Completed today cancels today's daily event while keeping tomorrow & day+2
+        java.util.List<CalendarSync.EventSpec> doneEvents = CalendarSync.planEvents(
+                bank, doneState, now10,
+                true, 20 * 60,
+                false, 22 * 60 + 30,
+                false, 21 * 60 + 30,
+                Planner.LEARN_FULL, false);
+        test(doneEvents.size() == CalendarSync.HORIZON_DAYS - 1 && doneEvents.get(0).startMs == tomorrow20,
+                "calendar plan drops today when completed but preserves future days");
+
+        // Toggles respected
+        test(CalendarSync.planEvents(bank, state, now10, false, 20 * 60, false, 22 * 60 + 30, false, 21 * 60 + 30,
+                Planner.LEARN_FULL, false).isEmpty(), "calendar plan empty when all toggles off");
+
+        String sigA = CalendarSync.buildSignature(1L, calEvents);
+        String sigA2 = CalendarSync.buildSignature(1L, calEvents);
+        String sigB = CalendarSync.buildSignature(2L, calEvents);
+        String sigC = CalendarSync.buildSignature(1L, doneEvents);
+        test(sigA.equals(sigA2) && !sigA.equals(sigB) && !sigA.equals(sigC),
+                "calendar signature deterministic and sensitive to id/content");
+
+        long testTrigger = CalendarSync.nextTestTriggerMillis(now10 + 17_000L);
+        test(testTrigger % 60_000L == 0L
+                && testTrigger >= now10 + 17_000L + 60_000L
+                && testTrigger <= now10 + 17_000L + 120_000L,
+                "nextTestTriggerMillis aligns to minute boundary 60-120s ahead");
         System.out.println("NoticeChecks (core): " + count + " passed");
     }
 
@@ -197,14 +250,19 @@ public final class NoticeChecks {
         Notifier.Message dailyMsg = Notifier.evaluateDaily(bank, state, dayMs);
         test(dailyMsg != null && Notifier.ACTION_DAILY.equals(dailyMsg.action), "daily message ready for post");
 
-        // 3. extractAction whitelist
+        // 3. extractAction whitelist (extras + deep links)
         test(Notifier.extractAction(null) == null, "extractAction null intent");
         test(Notifier.ACTION_DAILY.equals(Notifier.extractAction(new Intent().putExtra(Notifier.EXTRA_ACTION, Notifier.ACTION_DAILY))), "extractAction daily");
         test(Notifier.ACTION_BEDTIME.equals(Notifier.extractAction(new Intent().putExtra(Notifier.EXTRA_ACTION, Notifier.ACTION_BEDTIME))), "extractAction bedtime");
         test(Notifier.ACTION_AI.equals(Notifier.extractAction(new Intent().putExtra(Notifier.EXTRA_ACTION, Notifier.ACTION_AI))), "extractAction ai");
         test(Notifier.extractAction(new Intent().putExtra(Notifier.EXTRA_ACTION, "evil")) == null, "extractAction rejects unknown");
+        test(Notifier.ACTION_DAILY.equals(Notifier.extractAction(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("zhifan://notice/daily")))), "extractAction deep link daily");
+        test(Notifier.ACTION_BEDTIME.equals(Notifier.extractAction(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("zhifan://notice/bedtime")))), "extractAction deep link bedtime");
+        test(Notifier.ACTION_AI.equals(Notifier.extractAction(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("zhifan://notice/ai")))), "extractAction deep link ai");
+        test(Notifier.extractAction(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("zhifan://notice/evil"))) == null, "extractAction rejects unknown deep link");
+        test(Notifier.extractAction(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.invalid/daily"))) == null, "extractAction rejects non-zhifan scheme");
 
-        // 7. Channels, summary, and syncSchedules round-trip with preference backup/restore
+        // 7. Channels, summary, CalendarSync, and syncSchedules round-trip with preference backup/restore
         SharedPreferences prefs = Notifier.prefs(c);
         String[] keys = {
                 Notifier.KEY_ENABLED, Notifier.KEY_DAILY_ON, Notifier.KEY_DAILY_MIN,
@@ -212,7 +270,11 @@ public final class NoticeChecks {
                 Notifier.KEY_GUARD_ON, Notifier.KEY_GUARD_MIN,
                 Notifier.KEY_AI_ON,
                 Notifier.KEY_SENT_DAILY, Notifier.KEY_SENT_BEDTIME, Notifier.KEY_SENT_GUARD,
-                Notifier.KEY_LAST_DIAG_TIME, Notifier.KEY_LAST_DIAG_TEXT
+                Notifier.KEY_LAST_DIAG_TIME, Notifier.KEY_LAST_DIAG_TEXT,
+                CalendarSync.KEY_CAL_ENABLED, CalendarSync.KEY_CAL_EVENT_IDS,
+                CalendarSync.KEY_CAL_LAST_SIG, CalendarSync.KEY_CAL_LAST_COUNT,
+                CalendarSync.KEY_CAL_LAST_NAME, CalendarSync.KEY_CAL_LAST_NEXT,
+                CalendarSync.KEY_CAL_LAST_ERROR, CalendarSync.KEY_CAL_LAST_SYNC
         };
         Map<String, Object> backup = new HashMap<>();
         Map<String, ?> all = prefs.getAll();
@@ -276,9 +338,50 @@ public final class NoticeChecks {
             } else {
                 test("未授权限".equals(Notifier.summary(c)), "summary missing permission");
             }
+            if (CalendarSync.hasPermission(c)) {
+                Notifier.setEnabled(c, true);
+                Notifier.setDailyOn(c, true);
+                Notifier.setDailyMinutes(c, 23 * 60 + 50);
+                prefs.edit().putBoolean(CalendarSync.KEY_CAL_ENABLED, true)
+                        .remove(CalendarSync.KEY_CAL_LAST_ERROR)
+                        .remove(CalendarSync.KEY_CAL_LAST_SIG)
+                        .commit();
+                test(CalendarSync.syncNow(c, true), "CalendarSync.syncNow succeeds");
+                test(CalendarSync.isActive(c), "CalendarSync.isActive true after sync");
+                test(Notifier.summary(c).startsWith("日历 · "), "summary switches to calendar mode");
+                test(Notifier.nextScheduleSummary(c).contains("系统日历免后台"), "nextScheduleSummary reports calendar mode");
+                android.database.Cursor evCur = c.getContentResolver().query(
+                        android.provider.CalendarContract.Events.CONTENT_URI,
+                        new String[]{android.provider.CalendarContract.Events._ID},
+                        android.provider.CalendarContract.Events.DESCRIPTION + " LIKE ?",
+                        new String[]{"%" + CalendarSync.EVENT_MARKER + "%"},
+                        null);
+                int foundMarked = evCur == null ? 0 : evCur.getCount();
+                if (evCur != null) evCur.close();
+                test(foundMarked > 0, "synced calendar events exist in CalendarProvider");
+
+                long calTestAt = CalendarSync.scheduleTestEventNow(c);
+                test(calTestAt > 0L, "CalendarSync.scheduleTestEventNow inserts test event");
+
+                CalendarSync.clearNow(c);
+                android.database.Cursor afterCur = c.getContentResolver().query(
+                        android.provider.CalendarContract.Events.CONTENT_URI,
+                        new String[]{android.provider.CalendarContract.Events._ID},
+                        android.provider.CalendarContract.Events.DESCRIPTION + " LIKE ? OR "
+                                + android.provider.CalendarContract.Events.DESCRIPTION + " LIKE ?",
+                        new String[]{"%" + CalendarSync.EVENT_MARKER + "%", "%" + CalendarSync.TEST_MARKER + "%"},
+                        null);
+                int remainingMarked = afterCur == null ? 0 : afterCur.getCount();
+                if (afterCur != null) afterCur.close();
+                test(remainingMarked == 0, "CalendarSync.clearNow removes all marked events");
+                prefs.edit().putBoolean(CalendarSync.KEY_CAL_ENABLED, false).commit();
+            }
             Notifier.syncSchedules(c);
             Notifier.setEnabled(c, false);
         } finally {
+            if (CalendarSync.hasPermission(c)) {
+                CalendarSync.clearNow(c);
+            }
             SharedPreferences.Editor ed = prefs.edit();
             for (String k : keys) ed.remove(k);
             for (Map.Entry<String, Object> entry : backup.entrySet()) {

@@ -36,10 +36,27 @@ final class WindowWave {
     }
     static float ramp(float t,float a,float b){return Liquid.smooth((t-a)/(b-a));}
     static int direction(float originX,float originY){
-        float dx=originX-.5f,dy=originY-.5f;
-        if(dx*dx+dy*dy<1e-5f)return DIR_LEFT;
-        double deg=Math.toDegrees(Math.atan2(dy,dx));
-        return Math.floorMod((int)Math.round(deg/45.0),8);
+        return direction(originX,originY,9f,16f);
+    }
+    static int direction(float originX,float originY,float w,float h){
+        float rw=w>0f?w:9f;
+        float rh=h>0f?h:16f;
+        float px=Liquid.clamp(originX)*rw;
+        float py=Liquid.clamp(originY)*rh;
+        float dL=px,dR=rw-px,dT=py,dB=rh-py;
+        float dH=Math.min(dL,dR);
+        float dV=Math.min(dT,dB);
+        boolean right=dR<dL;
+        boolean bottom=dB<dT;
+        float minDim=Math.min(rw,rh);
+        float cornerBand=minDim*.28f;
+        if(dH<=cornerBand&&dV<=cornerBand
+                &&Math.max(dH,dV)<=Math.min(dH,dV)*2.4f+minDim*.06f){
+            if(right)return bottom?DIR_BOTTOM_RIGHT:DIR_TOP_RIGHT;
+            return bottom?DIR_BOTTOM_LEFT:DIR_TOP_LEFT;
+        }
+        if(dH<=dV)return right?DIR_RIGHT:DIR_LEFT;
+        return bottom?DIR_BOTTOM:DIR_TOP;
     }
     void reset(){ready=failed=false;}
     void release(){reset();sample=blur=null;sampleCanvas=blurCanvas=null;}
@@ -47,7 +64,7 @@ final class WindowWave {
         t=Liquid.clamp(t);
         phase=t;
         isOpening=opening;
-        dir=direction(originX,originY);
+        dir=direction(originX,originY,w,h);
         float open=0f,height=0f,settle=0f,round=0f;
         float c=0f,sweep=0f,hSweep=0f,bowIn=0f;
         if(opening){

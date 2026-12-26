@@ -1,6 +1,6 @@
 # 知返 · 版本改动历史（CHANGELOG）
 
-本文件基于工作区内实际留存的 **30 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.2.7`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
+本文件基于工作区内实际留存的 **31 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.2.8`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
 
 > **归档说明**
 > 1. **`1.2.0` → `1.6.3` 无中间归档**：`1.2.0`（`versionCode 5`）至 `1.6.3`（`versionCode 14`）之间未留存中间版本包，`1.6.3` 条目汇总了相对 `1.2.0` 的累积变更。
@@ -13,6 +13,7 @@
 
 | 版本 | versionCode | 时间（本地文件） | 形态与包名 | 核心主题 | 归档产物 |
 | :--- | :---: | :--- | :--- | :--- | :--- |
+| [2.2.8](#228) | 43 | 2026-12-26 16:34 | 原生 Android (`cn.zhifan.nativeapp`) | 系统日历免后台提醒（`CalendarSync`）、更新免登录 APK 直链与绕过 GitHub App、像素最近距离波纹与防串台退出 | [APK](知返-原生版-2.2.8.apk)（无 ZIP） |
 | [2.2.7](#227) | 42 | 2026-12-26 15:07 | 原生 Android (`cn.zhifan.nativeapp`) | 零门槛「免费 AI 制题」三步向导、剪贴板自动识别导入、退出动画按实点方向收拢、DeepSeek 预设与多代码块解析修复 | [APK](知返-原生版-2.2.7.apk)（无 ZIP） |
 | [2.2.6](#226) | 41 | 2026-12-26 14:03 | 原生 Android (`cn.zhifan.nativeapp`) | 三种学习目标深度分化、闹钟级离线通知加固、八方向液态光波与完整退出、顶栏遮罩加厚、轮廓贴合修复与有机极角天光反光 | [APK](知返-原生版-2.2.6.apk)（无 ZIP） |
 | [2.2.5](#225) | 40 | 2026-12-25 16:30 | 原生 Android (`cn.zhifan.nativeapp`) | 三档学习模式（极速考点/重点精学/完整主干）、题库图文拆存、GlassSwitch 与低功耗呼吸场、精准闹钟提醒及 CI 门禁 | [APK](知返-原生版-2.2.5.apk)（无 ZIP） |
@@ -47,6 +48,15 @@
 ---
 
 ## 原生 Android 版（`cn.zhifan.nativeapp`）
+
+## [2.2.8]
+
+- [知返-原生版-2.2.8.apk](知返-原生版-2.2.8.apk)（`versionCode 43`，2026-12-26 16:34，455,613 字节，0 张内置原图）。通过 APK v2、v3 签名验证，与 `2.2.0–2.2.7` 使用同一证书（`7764fdb43a33b5778df3fa9520263c54223daea9eed557d9bb08b27719ef70ca`），可直接覆盖升级。
+- **SHA-256** `AB96FEE7B5D7A2A8257AF05841C21ACCEA9C770BE094672ED47E394DDD2BDAE0`
+- **系统日历免后台提醒**（`CalendarSync.java`、`Notifier.java`、`MainActivity.java`、`Pages.java`、`AndroidManifest.xml`）：新增 `READ_CALENDAR` / `WRITE_CALENDAR` 权限与纯 Java 规划器，将未来 3 天「每日复习 / 睡前巩固 / 考前与断签保护」日程同步到系统日历（无本地日历时自动创建专属「知返复习」日历），绕过国产 ROM 自启动与后台高耗电限制。今日计划完成后自动撤回当日日程，支持「1 分钟后日历测试」、深链 `zhifan://notice/*` 直达及零权限手动写入兜底；激活后自动收起电池/准点告警卡并取消重复本地闹钟。
+- **检查更新免登录 APK 直链跳转**（`Updater.java`、`Pages.java`、`AndroidManifest.xml`）：`ReleaseInfo` 完整保留 `mirrors` 列表并新增 `resolveDirectDownload(...)`（`HEAD` / `Range GET` 不跟随跳转逐跳探测，自动跳过 `/login` 重定向，直达 `release-assets.githubusercontent.com` / 对象存储直链）；新增 `<queries>` 与 `openInBrowser(...)` 显式选取非 `com.github.*` 真实浏览器打开，避开未登录 GitHub App 拦截。
+- **像素最近距离八方向波纹与防串台退出**（`WindowWave.java`、`RevealHost.java`、`BankIOChecks.java`）：将 `WindowWave.direction(...)` 改为按屏幕真实像素计算距四边距离与四角热区，消除竖屏宽高比畸变（如右缘偏下稳判正右）与中心跨点甩角；`RevealHost.resolveCloseOrigin()` 将点击回收窗口缩紧至 `90 ms` 并拦截已取消手势、每次开合清零时间戳，杜绝系统侧滑返回误吃前次无关点击。
+- **验证**：`node tests/ci-checks.cjs` 6/6 全过（`UpdateChecks (core): 53 passed`、`NoticeChecks (core): 37 passed`）；`build.ps1` 正式签名包通过 v2/v3 校验；MuMu「测试用」通过 `-e unitOnly true`（含真实 `CalendarProvider` 写入与清理及 10 项 `WindowWave.direction` 像素方向断言）及录屏/截图核验。
 
 ## [2.2.7]
 

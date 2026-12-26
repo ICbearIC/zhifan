@@ -141,6 +141,71 @@ public final class UpdateChecks {
                     && e.getMessage().contains("自定义更新源");
         }
         test(all404Failed, "all 404 yields clear diagnostic");
+
+        // 8. mirrors parsing & direct-link resolution
+        String multiMirrorJson = "{"
+                + "\"versionName\":\"2.3.0\","
+                + "\"versionCode\":45,"
+                + "\"downloadUrl\":\"https://github.com/ICbearIC/zhifan/releases/download/v2.3.0/zhifan-native-2.3.0.apk\","
+                + "\"mirrors\":[\"javascript:bad\",\"https://mirror1.invalid/z.apk\",\"https://mirror2.invalid/z.apk\",\"https://mirror1.invalid/z.apk\"]"
+                + "}";
+        Updater.ReleaseInfo multiMirror = Updater.parse(multiMirrorJson, "jsDelivr CDN", "2.2.7", 42);
+        test(multiMirror.mirrors.size() == 2
+                && "https://mirror1.invalid/z.apk".equals(multiMirror.mirrors.get(0))
+                && "https://mirror2.invalid/z.apk".equals(multiMirror.mirrors.get(1)),
+                "mirrors list keeps safe unique urls");
+
+        test(Updater.isLoginRedirect("https://github.com/login?return_to=%2FICbearIC%2Fzhifan"), "detect github login redirect");
+        test(Updater.isLoginRedirect("https://github.com/session"), "detect github session redirect");
+        test(!Updater.isLoginRedirect("https://github.com/ICbearIC/zhifan/releases/download/v2.2.7/zhifan-native-2.2.7.apk"),
+                "allow github release download url");
+        test(!Updater.isLoginRedirect("https://release-assets.githubusercontent.com/abc/zhifan.apk"),
+                "allow release-assets direct url");
+
+        test(Updater.isDirectAssetHost("https://release-assets.githubusercontent.com/abc/zhifan.apk"), "direct host release-assets");
+        test(Updater.isDirectAssetHost("https://objects.githubusercontent.com/abc/zhifan.apk"), "direct host objects");
+        test(!Updater.isDirectAssetHost("https://github.com/ICbearIC/zhifan/releases/download/v2.2.7/zhifan.apk"),
+                "github.com is not direct asset host");
+
+        // Case 1: GitHub 302 -> release-assets resolves immediately in 1 hop
+        int[] hopCount = {0};
+        String directAsset = "https://release-assets.githubusercontent.com/github-production-release-asset/1/2?sig=xyz";
+        Updater.DirectLinkResult ghResolved = Updater.resolveDirectDownload(gh, (url, ua) -> {
+            hopCount[0]++;
+            return new Updater.RedirectProbe(302, directAsset, "text/html", "");
+        });
+        test(ghResolved.resolvedDirect && directAsset.equals(ghResolved.url) && hopCount[0] == 1,
+                "gh 302 resolves to release-assets in 1 hop");
+
+        // Case 2: Mirror returning binary APK wins before GitHub downloadUrl
+        Updater.DirectLinkResult mirrorWon = Updater.resolveDirectDownload(multiMirror, (url, ua) -> {
+            if (url.contains("mirror1")) {
+                return new Updater.RedirectProbe(200, "", "application/vnd.android.package-archive", "attachment; filename=z.apk");
+            }
+            throw new AssertionError("Should not probe later candidate when mirror1 succeeds");
+        });
+        test(mirrorWon.resolvedDirect && "https://mirror1.invalid/z.apk".equals(mirrorWon.url),
+                "mirror apk wins before github");
+
+        // Case 3: Login redirect rejected and falls through to next candidate
+        Updater.DirectLinkResult skippedLogin = Updater.resolveDirectDownload(multiMirror, (url, ua) -> {
+            if (url.contains("mirror1")) {
+                return new Updater.RedirectProbe(302, "https://github.com/login?return_to=foo", "text/html", "");
+            }
+            if (url.contains("mirror2")) {
+                return new Updater.RedirectProbe(200, "", "application/octet-stream", "");
+            }
+            return new Updater.RedirectProbe(404, "", "text/html", "");
+        });
+        test(skippedLogin.resolvedDirect && "https://mirror2.invalid/z.apk".equals(skippedLogin.url),
+                "login redirect skipped in favor of next mirror");
+
+        // Case 4: All probes throw -> graceful fallback with resolvedDirect=false
+        Updater.DirectLinkResult fallbackDl = Updater.resolveDirectDownload(gh, (url, ua) -> {
+            throw new IOException("network down");
+        });
+        test(!fallbackDl.resolvedDirect && gh.downloadUrl.equals(fallbackDl.url),
+                "all probe failures gracefully fall back");
         System.out.println("UpdateChecks (core): " + count + " passed");
     }
 

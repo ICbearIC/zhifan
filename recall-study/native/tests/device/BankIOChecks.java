@@ -301,6 +301,19 @@ public final class BankIOChecks {
         } finally {
             FilesHub.deleteLocalBank(c, splitId, "example-deck", true);
         }
+
+        // True pixel closest-edge / corner direction checks (1080x2400 portrait screen)
+        check(WindowWave.direction(0.94f, 0.72f, 1080f, 2400f) == WindowWave.DIR_RIGHT, "右边缘偏下按真实像素判为正右");
+        check(WindowWave.direction(0.06f, 0.28f, 1080f, 2400f) == WindowWave.DIR_LEFT, "左边缘偏上按真实像素判为正左");
+        check(WindowWave.direction(0.08f, 0.06f, 1080f, 2400f) == WindowWave.DIR_TOP_LEFT, "左上角热区判为左上");
+        check(WindowWave.direction(0.92f, 0.06f, 1080f, 2400f) == WindowWave.DIR_TOP_RIGHT, "右上角热区判为右上");
+        check(WindowWave.direction(0.92f, 0.94f, 1080f, 2400f) == WindowWave.DIR_BOTTOM_RIGHT, "右下角热区判为右下");
+        check(WindowWave.direction(0.08f, 0.94f, 1080f, 2400f) == WindowWave.DIR_BOTTOM_LEFT, "左下角热区判为左下");
+        check(WindowWave.direction(0.50f, 0.08f, 1080f, 2400f) == WindowWave.DIR_TOP, "顶边居中判为正上");
+        check(WindowWave.direction(0.50f, 0.92f, 1080f, 2400f) == WindowWave.DIR_BOTTOM, "底边居中判为正下");
+        check(WindowWave.direction(0.48f, 0.51f, 1080f, 2400f) == WindowWave.DIR_LEFT, "中心微偏左不乱跳为正左");
+        check(WindowWave.direction(0.52f, 0.49f, 1080f, 2400f) == WindowWave.DIR_RIGHT, "中心微偏右不乱跳为正右");
+
         System.out.println("BankIOChecks: " + count + " passed");
     }
 }

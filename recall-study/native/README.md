@@ -1,10 +1,12 @@
-# 知返 · 原生 Android 2.2.7
+# 知返 · 原生 Android 2.2.8
 
 应用包名 `cn.zhifan.nativeapp`，最低 Android 8.0。界面使用 Java、Android View 和 Canvas。核心复习完全离线，Android 系统文件选择器负责读写；`INTERNET` 权限仅在你主动使用「AI 直接制题（API）」调用所配置的 HTTPS 接口或手动「检查更新」时使用，API Key 仅保存在本机应用私有存储且不会随备份导出。
 
 ## 开始复习
 
-版本 `2.2.7`（`versionCode 42`）与 `2.2.0–2.2.6` 同签名，可直接覆盖升级。完整版本变化见 [CHANGELOG.md](../../CHANGELOG.md#227)；公开仓库不托管大型 `.apk` 与本地演示录屏，按下方「构建」即可使用自带示例题库 `example.json` 或个人课程 JSON 自行打包。
+版本 `2.2.8`（`versionCode 43`）与 `2.2.0–2.2.7` 同签名，可直接覆盖升级。完整版本变化见 [CHANGELOG.md](../../CHANGELOG.md#228)；公开仓库不托管大型 `.apk` 与本地演示录屏，按下方「构建」即可使用自带示例题库 `example.json` 或个人课程 JSON 自行打包。
+
+- `2.2.8` 新增系统日历免后台提醒（`CalendarSync`：未来 3 天动态同步复习/睡前/考前日程，无本地日历时自动创建「知返复习」日历，今日学完自动撤回当日日程，支持「1 分钟后日历测试」、`zhifan://notice/*` 深链直达与零权限手动写入兜底，绕过国产 ROM 自启动与后台高耗电限制）；检查更新升级免登录 APK 直链解析（`mirrors` 优先 + 跳过 `/login` 重定向 + `openInBrowser` 避开未登录 GitHub App 拦截）；`WindowWave` 改按真实像素距四边距离与四角热区判定八方向，`RevealHost` 退出点击回收窗口缩至 `90 ms` 并拦截取消手势防串台。
 
 - `2.2.7` 新增零门槛「用免费 AI 制题」三步向导（课程名一键填充、4 枚风格快捷胶囊、可折叠贴笔记/照片合成 PDF 工具、4 家免费 AI 快捷入口与续批指令）；切回自动检测剪贴板 AI 题库横幅一键导入，补齐手动粘贴框、误选文件拦截、`BankIO.FENCE` 多代码块与截断提示修复、DeepSeek 预设修正（`deepseek-chat`）与领 Key 小白指引；`RevealHost` 退出动画改为按实时点击/侧滑边缘方向收拢。
 

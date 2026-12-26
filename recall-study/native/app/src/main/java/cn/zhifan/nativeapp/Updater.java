@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Build;
 import org.json.JSONArray;
@@ -32,8 +34,8 @@ final class Updater {
     private static final String KEY_LAST_CODE = "update.lastCode";
     private static final String KEY_LAST_SOURCE = "update.lastSource";
     private static final String KEY_LAST_HAS_UPDATE = "update.lastHasUpdate";
-    private static final String FALLBACK_VERSION_NAME = "2.2.7";
-    private static final int FALLBACK_VERSION_CODE = 42;
+    private static final String FALLBACK_VERSION_NAME = "2.2.8";
+    private static final int FALLBACK_VERSION_CODE = 43;
     private static final int MAX_CHANGELOG_LEN = 2000;
 
     private Updater() {}
@@ -69,6 +71,7 @@ final class Updater {
         final String changelog;
         final String downloadUrl;
         final String releaseUrl;
+        final List<String> mirrors;
         final String sourceLabel;
         final boolean hasUpdate;
         final String currentVersionName;
@@ -77,18 +80,87 @@ final class Updater {
         ReleaseInfo(String versionName, int versionCode, String publishedAt, String changelog,
                 String downloadUrl, String releaseUrl, String sourceLabel, boolean hasUpdate,
                 String currentVersionName, int currentVersionCode) {
+            this(versionName, versionCode, publishedAt, changelog, downloadUrl, releaseUrl,
+                    Collections.emptyList(), sourceLabel, hasUpdate, currentVersionName, currentVersionCode);
+        }
+
+        ReleaseInfo(String versionName, int versionCode, String publishedAt, String changelog,
+                String downloadUrl, String releaseUrl, List<String> mirrors, String sourceLabel,
+                boolean hasUpdate, String currentVersionName, int currentVersionCode) {
             this.versionName = versionName;
             this.versionCode = versionCode;
             this.publishedAt = publishedAt;
             this.changelog = changelog;
             this.downloadUrl = downloadUrl;
             this.releaseUrl = releaseUrl;
+            this.mirrors = mirrors == null ? Collections.emptyList()
+                    : Collections.unmodifiableList(new ArrayList<>(mirrors));
             this.sourceLabel = sourceLabel;
             this.hasUpdate = hasUpdate;
             this.currentVersionName = currentVersionName;
             this.currentVersionCode = currentVersionCode;
         }
     }
+
+    static final class RedirectProbe {
+        final int code;
+        final String location;
+        final String contentType;
+        final String contentDisposition;
+
+        RedirectProbe(int code, String location, String contentType, String contentDisposition) {
+            this.code = code;
+            this.location = location == null ? "" : location;
+            this.contentType = contentType == null ? "" : contentType;
+            this.contentDisposition = contentDisposition == null ? "" : contentDisposition;
+        }
+    }
+
+    interface RedirectProber {
+        RedirectProbe probe(String url, String userAgent) throws Exception;
+    }
+
+    static final class DirectLinkResult {
+        final String url;
+        final boolean resolvedDirect;
+
+        DirectLinkResult(String url, boolean resolvedDirect) {
+            this.url = url;
+            this.resolvedDirect = resolvedDirect;
+        }
+    }
+
+    static final RedirectProber HTTP_REDIRECT_PROBER = new RedirectProber() {
+        @Override
+        public RedirectProbe probe(String url, String userAgent) throws Exception {
+            RedirectProbe head = doProbe(url, userAgent, "HEAD", false);
+            if (head.code == 405 || head.code == 501 || head.code == 403) {
+                return doProbe(url, userAgent, "GET", true);
+            }
+            return head;
+        }
+
+        private RedirectProbe doProbe(String url, String userAgent, String method, boolean range) throws Exception {
+            HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+            try {
+                conn.setRequestMethod(method);
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(6000);
+                conn.setRequestProperty("User-Agent", userAgent);
+                conn.setRequestProperty("Accept", "*/*");
+                if (range) conn.setRequestProperty("Range", "bytes=0-0");
+                int code = conn.getResponseCode();
+                return new RedirectProbe(
+                        code,
+                        conn.getHeaderField("Location"),
+                        conn.getHeaderField("Content-Type"),
+                        conn.getHeaderField("Content-Disposition"));
+            } finally {
+                conn.disconnect();
+            }
+        }
+    };
 
     static final Transport HTTP_TRANSPORT = new Transport() {
         @Override
@@ -281,6 +353,7 @@ final class Updater {
         String changelog = "";
         String downloadUrl = "";
         String releaseUrl = "";
+        List<String> mirrorList = new ArrayList<>();
 
         boolean isManifest = obj.has("versionName") || obj.has("version") || obj.has("versionCode");
         if (isManifest) {
@@ -294,9 +367,9 @@ final class Updater {
             if (mirrors != null) {
                 for (int i = 0; i < mirrors.length(); i++) {
                     String candidate = mirrors.optString(i, "").trim();
-                    if (isSafeWebUrl(candidate)) {
-                        mirrorFirst = candidate;
-                        break;
+                    if (isSafeWebUrl(candidate) && !mirrorList.contains(candidate)) {
+                        mirrorList.add(candidate);
+                        if (mirrorFirst.isEmpty()) mirrorFirst = candidate;
                     }
                 }
             }
@@ -332,7 +405,7 @@ final class Updater {
             releaseUrl = isSafeWebUrl(downloadUrl) ? downloadUrl : DEFAULT_RELEASE_PAGE;
         }
         return new ReleaseInfo(displayVersionName, versionCode, publishedAt, changelog, downloadUrl, releaseUrl,
-                sourceLabel == null ? "" : sourceLabel, hasUpdate, normalizeVersion(currentName), currentCode);
+                mirrorList, sourceLabel == null ? "" : sourceLabel, hasUpdate, normalizeVersion(currentName), currentCode);
     }
 
     private static String pickBestApkUrl(JSONArray assets) {
@@ -484,6 +557,146 @@ final class Updater {
             return "上次检查 " + time + "：发现新版本 v" + lastVer + suffix;
         }
         return "上次检查 " + time + "：已是最新版本" + suffix;
+    }
+
+    static boolean isLoginRedirect(String url) {
+        if (url == null || url.trim().isEmpty()) return false;
+        try {
+            URL parsed = new URL(url.trim());
+            String host = parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(Locale.ROOT);
+            String path = parsed.getPath() == null ? "" : parsed.getPath().toLowerCase(Locale.ROOT);
+            if ("github.com".equals(host) || "www.github.com".equals(host)) {
+                return path.startsWith("/login")
+                        || path.startsWith("/session")
+                        || path.startsWith("/signup")
+                        || path.startsWith("/auth");
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    static boolean isDirectAssetHost(String url) {
+        if (url == null || url.trim().isEmpty()) return false;
+        try {
+            String host = new URL(url.trim()).getHost();
+            if (host == null) return false;
+            String h = host.toLowerCase(Locale.ROOT);
+            return "release-assets.githubusercontent.com".equals(h)
+                    || "objects.githubusercontent.com".equals(h)
+                    || "objects-origin.githubusercontent.com".equals(h)
+                    || h.endsWith(".blob.core.windows.net")
+                    || h.endsWith(".r2.dev");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    static boolean isDirectBinaryResponse(RedirectProbe p) {
+        if (p == null || (p.code != 200 && p.code != 206)) return false;
+        String disp = p.contentDisposition.toLowerCase(Locale.ROOT);
+        String type = p.contentType.toLowerCase(Locale.ROOT);
+        if (disp.contains("attachment") || disp.contains(".apk")) return true;
+        if (type.contains("application/vnd.android.package-archive") || type.contains("application/octet-stream")) {
+            return true;
+        }
+        return !type.trim().isEmpty() && !type.contains("text/html");
+    }
+
+    static DirectLinkResult resolveDirectDownload(ReleaseInfo info, RedirectProber prober) {
+        if (info == null) return new DirectLinkResult(DEFAULT_RELEASE_PAGE, false);
+        List<String> candidates = new ArrayList<>();
+        if (info.mirrors != null) {
+            for (String m : info.mirrors) {
+                if (isSafeWebUrl(m) && !candidates.contains(m.trim())) candidates.add(m.trim());
+            }
+        }
+        if (isSafeWebUrl(info.downloadUrl) && !candidates.contains(info.downloadUrl.trim())) {
+            candidates.add(info.downloadUrl.trim());
+        }
+        String fallback = candidates.isEmpty() ? DEFAULT_RELEASE_PAGE : candidates.get(0);
+        if (prober == null) return new DirectLinkResult(fallback, false);
+
+        String ua = "Zhifan-Android/" + normalizeVersion(info.currentVersionName);
+        for (String candidate : candidates) {
+            String current = candidate;
+            try {
+                for (int hop = 0; hop < 5; hop++) {
+                    if (isDirectAssetHost(current)) {
+                        return new DirectLinkResult(current, true);
+                    }
+                    RedirectProbe p = prober.probe(current, ua);
+                    if (p == null) break;
+                    if (p.code == 301 || p.code == 302 || p.code == 303 || p.code == 307 || p.code == 308) {
+                        String loc = p.location.trim();
+                        if (loc.isEmpty()) break;
+                        String next = new URL(new URL(current), loc).toString();
+                        if (!isSafeWebUrl(next) || isLoginRedirect(next)) break;
+                        current = next;
+                        if (isDirectAssetHost(current)) {
+                            return new DirectLinkResult(current, true);
+                        }
+                        continue;
+                    }
+                    if (isDirectBinaryResponse(p)) {
+                        return new DirectLinkResult(current, true);
+                    }
+                    break;
+                }
+            } catch (Exception ignored) {}
+        }
+        return new DirectLinkResult(fallback, false);
+    }
+
+    static DirectLinkResult resolveDirectDownloadNow(Context c, ReleaseInfo info) {
+        return resolveDirectDownload(info, HTTP_REDIRECT_PROBER);
+    }
+
+    private static boolean isBrowserPackage(Context c, String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.trim();
+        if (p.isEmpty() || "android".equals(p) || p.equals(c.getPackageName())) return false;
+        return !p.startsWith("com.github.");
+    }
+
+    static boolean openInBrowser(Context c, String url) {
+        if (!isSafeWebUrl(url)) return false;
+        String trimmed = url.trim();
+        PackageManager pm = c.getPackageManager();
+        Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.invalid/"));
+        probe.addCategory(Intent.CATEGORY_BROWSABLE);
+        try {
+            ResolveInfo def = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY);
+            if (def != null && def.activityInfo != null && isBrowserPackage(c, def.activityInfo.packageName)) {
+                Intent target = new Intent(Intent.ACTION_VIEW, Uri.parse(trimmed));
+                target.addCategory(Intent.CATEGORY_BROWSABLE);
+                target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                target.setPackage(def.activityInfo.packageName);
+                c.startActivity(target);
+                return true;
+            }
+        } catch (RuntimeException ignored) {}
+        try {
+            List<ResolveInfo> list = pm.queryIntentActivities(probe, PackageManager.MATCH_ALL);
+            if (list == null || list.isEmpty()) {
+                list = pm.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY);
+            }
+            if (list != null) {
+                for (ResolveInfo ri : list) {
+                    if (ri == null || ri.activityInfo == null) continue;
+                    String pkg = ri.activityInfo.packageName;
+                    if (!isBrowserPackage(c, pkg)) continue;
+                    try {
+                        Intent target = new Intent(Intent.ACTION_VIEW, Uri.parse(trimmed));
+                        target.addCategory(Intent.CATEGORY_BROWSABLE);
+                        target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        target.setPackage(pkg);
+                        c.startActivity(target);
+                        return true;
+                    } catch (RuntimeException ignored) {}
+                }
+            }
+        } catch (RuntimeException ignored) {}
+        return openUrl(c, trimmed);
     }
 
     static boolean openUrl(Context c, String url) {

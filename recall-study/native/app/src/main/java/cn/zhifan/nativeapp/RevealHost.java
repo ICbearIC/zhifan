@@ -69,10 +69,15 @@ final class RevealHost extends FrameLayout {
     }
     private void resolveCloseOrigin(){
         long now=SystemClock.uptimeMillis();
-        if(!touchDragged&&((lastTouchUpMs>0&&now-lastTouchUpMs<=600L)||(lastTouchDownMs>0&&now-lastTouchDownMs<=600L))){
+        boolean notCancelled=lastTouchCancelMs<lastTouchDownMs;
+        boolean recentTap=!touchDragged&&notCancelled&&(
+                (lastTouchUpMs>=lastTouchDownMs&&lastTouchUpMs>0&&now-lastTouchUpMs<=90L)
+                ||(lastTouchDownMs>0&&now-lastTouchDownMs<=90L));
+        if(recentTap){
             originX=touchX;
             originY=touchY;
-        }else if(lastTouchCancelMs>0&&now-lastTouchCancelMs<=650L&&(downRawX<=.12f||downRawX>=.88f)){
+        }else if(lastTouchCancelMs>=lastTouchDownMs&&lastTouchCancelMs>0
+                &&now-lastTouchCancelMs<=500L&&(downRawX<=.12f||downRawX>=.88f)){
             originX=downRawX<=.12f?.06f:.94f;
             originY=clampOriginY(downRawY);
         }else if(modal){
@@ -82,6 +87,7 @@ final class RevealHost extends FrameLayout {
             originX=.08f;
             originY=.08f;
         }
+        lastTouchDownMs=lastTouchUpMs=lastTouchCancelMs=0L;
     }
     private void suspendLight(boolean on){
         if(lightSuspended==on||ui.light==null)return;
@@ -95,6 +101,7 @@ final class RevealHost extends FrameLayout {
             if(!modal){
                 originX=touchX;
                 originY=touchY;
+                lastTouchUpMs=lastTouchCancelMs=0L;
             }
         }else if(!reverse){
             resolveCloseOrigin();

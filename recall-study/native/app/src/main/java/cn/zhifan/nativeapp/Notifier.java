@@ -198,12 +198,23 @@ final class Notifier {
 
     static String summary(Context c) {
         if (!isEnabled(c)) return "已关闭";
-        if (!canPost(c)) return "未授权限";
+        boolean calActive = CalendarSync.isActive(c);
         boolean daily = isDailyOn(c);
         boolean bedtime = isBedtimeOn(c);
         boolean guard = isGuardOn(c);
         boolean ai = isAiOn(c);
         int count = (daily ? 1 : 0) + (bedtime ? 1 : 0) + (guard ? 1 : 0) + (ai ? 1 : 0);
+        if (calActive && (daily || bedtime || guard)) {
+            int leadMin;
+            if (daily) leadMin = dailyMinutes(c);
+            else {
+                leadMin = Integer.MAX_VALUE;
+                if (guard) leadMin = Math.min(leadMin, guardMinutes(c));
+                if (bedtime) leadMin = Math.min(leadMin, bedtimeMinutes(c));
+            }
+            return "日历 · " + formatTime(leadMin) + " · " + count + " 项";
+        }
+        if (!canPost(c)) return "未授权限";
         if (count == 0) return "已开启 · 0 项";
         if (!daily && !bedtime && !guard) {
             return isChannelEnabled(c, CHANNEL_AI) ? "仅 AI 制题" : "渠道已静音";
@@ -355,6 +366,12 @@ final class Notifier {
         if (am == null) return;
         SharedPreferences p = prefs(app);
         boolean enabled = p.getBoolean(KEY_ENABLED, false);
+        boolean calMode = enabled && CalendarSync.isEnabled(app) && CalendarSync.hasPermission(app);
+        if (calMode) {
+            cancelStudyAlarms(am, app);
+            CalendarSync.syncAsync(app, false);
+            return;
+        }
         scheduleOne(am, app, enabled && p.getBoolean(KEY_DAILY_ON, true), ALARM_DAILY, ACTION_DAILY, REQ_DAILY,
                 clampMinute(p.getInt(KEY_DAILY_MIN, DEFAULT_DAILY_MIN)), p.getString(KEY_SENT_DAILY, ""), nowMs,
                 ALARM_DAILY.equals(justFiredAction));
@@ -364,6 +381,30 @@ final class Notifier {
         scheduleOne(am, app, enabled && p.getBoolean(KEY_GUARD_ON, true), ALARM_GUARD, ACTION_DAILY, REQ_GUARD,
                 clampMinute(p.getInt(KEY_GUARD_MIN, DEFAULT_GUARD_MIN)), p.getString(KEY_SENT_GUARD, ""), nowMs,
                 ALARM_GUARD.equals(justFiredAction));
+        if (CalendarSync.hasTrackedData(app)) {
+            CalendarSync.clearAsync(app);
+        }
+    }
+
+    static void restoreLocalStudyAlarms(Context c) {
+        Context app = c.getApplicationContext();
+        AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        SharedPreferences p = prefs(app);
+        boolean enabled = p.getBoolean(KEY_ENABLED, false);
+        long nowMs = System.currentTimeMillis();
+        scheduleOne(am, app, enabled && p.getBoolean(KEY_DAILY_ON, true), ALARM_DAILY, ACTION_DAILY, REQ_DAILY,
+                clampMinute(p.getInt(KEY_DAILY_MIN, DEFAULT_DAILY_MIN)), p.getString(KEY_SENT_DAILY, ""), nowMs, false);
+        scheduleOne(am, app, enabled && p.getBoolean(KEY_BEDTIME_ON, true), ALARM_BEDTIME, ACTION_BEDTIME, REQ_BEDTIME,
+                clampMinute(p.getInt(KEY_BEDTIME_MIN, DEFAULT_BEDTIME_MIN)), p.getString(KEY_SENT_BEDTIME, ""), nowMs, false);
+        scheduleOne(am, app, enabled && p.getBoolean(KEY_GUARD_ON, true), ALARM_GUARD, ACTION_DAILY, REQ_GUARD,
+                clampMinute(p.getInt(KEY_GUARD_MIN, DEFAULT_GUARD_MIN)), p.getString(KEY_SENT_GUARD, ""), nowMs, false);
+    }
+
+    private static void cancelStudyAlarms(AlarmManager am, Context app) {
+        am.cancel(alarmIntent(app, ALARM_DAILY, REQ_DAILY));
+        am.cancel(alarmIntent(app, ALARM_BEDTIME, REQ_BEDTIME));
+        am.cancel(alarmIntent(app, ALARM_GUARD, REQ_GUARD));
     }
 
     private static void setAlarm(AlarmManager am, Context app, long triggerAtMs, PendingIntent pi,
@@ -432,7 +473,7 @@ final class Notifier {
         return trigger;
     }
 
-    private static void recordDiag(Context app, String text, boolean sync) {
+    static void recordDiag(Context app, String text, boolean sync) {
         SharedPreferences.Editor ed = prefs(app).edit()
                 .putLong(KEY_LAST_DIAG_TIME, System.currentTimeMillis())
                 .putString(KEY_LAST_DIAG_TEXT, text == null ? "" : text);
@@ -442,10 +483,18 @@ final class Notifier {
 
     static String nextScheduleSummary(Context c) {
         if (!isEnabled(c)) return "提醒总开关已关闭";
-        if (!canPost(c)) return "系统通知权限未开启，提醒无法显示";
-        if (!isChannelEnabled(c, CHANNEL_STUDY)) return "「学习提醒」渠道被静音/关闭，提醒无法弹出";
-        String mode = canScheduleExact(c) ? "强力准点" : "省电模糊定时（可能延迟 10–60 分钟）";
-        if (!isBatteryUnrestricted(c)) mode += " · 电池受限";
+        boolean calActive = CalendarSync.isActive(c);
+        if (!calActive) {
+            if (!canPost(c)) return "系统通知权限未开启，提醒无法显示";
+            if (!isChannelEnabled(c, CHANNEL_STUDY)) return "「学习提醒」渠道被静音/关闭，提醒无法弹出";
+        }
+        String mode;
+        if (calActive) {
+            mode = "系统日历免后台";
+        } else {
+            mode = canScheduleExact(c) ? "强力准点" : "省电模糊定时（可能延迟 10–60 分钟）";
+            if (!isBatteryUnrestricted(c)) mode += " · 电池受限";
+        }
         long now = System.currentTimeMillis();
         long best = Long.MAX_VALUE;
         String label = "";
@@ -786,7 +835,7 @@ final class Notifier {
         }
     }
 
-    private static JSONObject loadSelectedBank(Context app, String selectedId) {
+    static JSONObject loadSelectedBank(Context app, String selectedId) {
         SharedPreferences appPrefs = prefs(app);
         if (selectedId != null && !selectedId.isEmpty()
                 && FilesHub.isValidCourseId(selectedId) && appPrefs.contains("course." + selectedId)) {
@@ -821,7 +870,7 @@ final class Notifier {
         }
     }
 
-    private static JSONObject loadCourseState(Context app, String courseId) {
+    static JSONObject loadCourseState(Context app, String courseId) {
         SharedPreferences coursePrefs = app.getSharedPreferences("course-" + courseId, Context.MODE_PRIVATE);
         try {
             return new JSONObject(coursePrefs.getString("state", "{}"));
@@ -875,6 +924,16 @@ final class Notifier {
         String action = intent.getStringExtra(EXTRA_ACTION);
         if (ACTION_DAILY.equals(action) || ACTION_BEDTIME.equals(action) || ACTION_AI.equals(action)) {
             return action;
+        }
+        android.net.Uri data = intent.getData();
+        if (data != null && "zhifan".equalsIgnoreCase(data.getScheme()) && "notice".equalsIgnoreCase(data.getHost())) {
+            String path = data.getPath();
+            if (path != null) {
+                while (path.startsWith("/")) path = path.substring(1);
+                if (ACTION_DAILY.equals(path) || ACTION_BEDTIME.equals(path) || ACTION_AI.equals(path)) {
+                    return path;
+                }
+            }
         }
         return null;
     }

@@ -1,9 +1,9 @@
 {
-  "versionName": "2.2.7",
-  "versionCode": 42,
+  "versionName": "2.2.8",
+  "versionCode": 43,
   "publishedAt": "2026-12-26",
-  "changelog": "1. 零门槛「用免费 AI 制题（3 步搞定）」向导置顶：无需配 API，提供课程名一键填充、4 枚出题风格快捷胶囊、可折叠「贴笔记 / 照片合成 PDF」工具、豆包/DeepSeek/Kimi/通义千问快捷入口与一键续批指令。\n2. 剪贴板自动识别与防呆导入：切回知返自动检测剪贴板 AI 题库并弹出绿色「一键导入」横幅；支持手动多行粘贴框兜底与误选 PDF/图片/PPT 引导；修复多代码块错配闭合反引号及 DeepSeek 无效预设（改为 deepseek-chat），超长截断时提供可读提示与纠错话术。\n3. 退出转场按实际操作收拢：移除旧入口坐标栈，改为实时追踪点击返回/保存/关闭钮及系统侧滑边缘位置（并保留中途打断反向衔接）。\n4. 同步包含 v2.2.6 全部更新：三种学习目标深度分化、AlarmManager.setAlarmClock 闹钟级后台离线通知加固、八方向液态光波转场、子页顶栏遮罩加厚、折叠与光效轮廓贴合修复及有机极角天光反光（彻底消除滑动乱窜）。",
-  "downloadUrl": "https://github.com/ICbearIC/zhifan/releases/download/v2.2.7/zhifan-native-2.2.7.apk",
-  "releaseUrl": "https://github.com/ICbearIC/zhifan/releases/tag/v2.2.7",
+  "changelog": "1. 系统日历免后台提醒（CalendarSync）：将未来 3 天每日复习、睡前巩固与考前/断签保护日程同步至系统日历（无本地日历时自动创建专属「知返复习」日历），无需开启自启动或后台高耗电；今日学完自动撤回当日日程，支持「1 分钟后日历测试」、zhifan://notice/* 深链直达及零权限手动写入兜底。\n2. 检查更新免登录 APK 直链跳转（Updater）：自动探测 mirrors 与 GitHub Release 302 签发直链（跳过登录重定向），并通过 <queries> 强制交由真实系统浏览器打开，绕过未登录 GitHub App 拦截。\n3. 像素最近距离八方向波纹与防串台退出（WindowWave / RevealHost）：改按屏幕真实像素距四边距离与四角热区判定方向，消除竖屏宽高比畸变与中心跨点甩角；退出点击回收窗口缩至 90ms 并拦截取消手势，杜绝系统侧滑返回误吃前次无关点击。\n4. 同步包含 v2.2.7 零门槛免费 AI 制题三步向导与剪贴板自动识别导入。",
+  "downloadUrl": "https://github.com/ICbearIC/zhifan/releases/download/v2.2.8/zhifan-native-2.2.8.apk",
+  "releaseUrl": "https://github.com/ICbearIC/zhifan/releases/tag/v2.2.8",
   "mirrors": []
 }

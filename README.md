@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/ICbearIC/zhifan/actions/workflows/android-ci.yml"><img src="https://github.com/ICbearIC/zhifan/actions/workflows/android-ci.yml/badge.svg" alt="Android CI" /></a>
-  <a href="https://github.com/ICbearIC/zhifan/releases/latest"><img src="https://img.shields.io/badge/version-v2.2.7-0062CC?style=flat" alt="Version v2.2.7" /></a>
+  <a href="https://github.com/ICbearIC/zhifan/releases/latest"><img src="https://img.shields.io/badge/version-v2.2.8-0062CC?style=flat" alt="Version v2.2.8" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-34A853?style=flat" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Java-8-E76F00?style=flat" alt="Java 8" />
   <img src="https://img.shields.io/badge/UI%20Deps-Zero-5B6B82?style=flat" alt="Zero UI Dependencies" />
@@ -37,7 +37,7 @@
 普通用户**不需要下载工程源码，也不用装任何开发工具**，直接拿现成安装包即可：
 
 - **最新版下载页**：[GitHub Releases（Latest）](https://github.com/ICbearIC/zhifan/releases/latest)
-- **当前版本直链**：[zhifan-native-2.2.7.apk（知返-原生版-2.2.7.apk · 约 433 KB）](https://github.com/ICbearIC/zhifan/releases/download/v2.2.7/zhifan-native-2.2.7.apk)
+- **当前版本直链**：[zhifan-native-2.2.8.apk（知返-原生版-2.2.8.apk · 约 445 KB）](https://github.com/ICbearIC/zhifan/releases/download/v2.2.8/zhifan-native-2.2.8.apk)
 
 ### 3 步上手
 1. 在安卓手机（**Android 8.0 及以上**）下载 `.apk` 文件并直接点击安装（首次安装若系统提示「未知来源」，允许即可）。
@@ -102,7 +102,7 @@
 .
 ├── LICENSE                    # MITNC-1.0 + NC 协议（禁止 Claude / Anthropic，且仅限非商业用途）
 ├── version.json               # 应用内「检查更新」静态版本清单
-├── CHANGELOG.md               # 1.2.0 → 2.2.7 完整 30 版演进记录
+├── CHANGELOG.md               # 1.2.0 → 2.2.8 完整 31 版演进记录
 ├── CONTRIBUTING.md            # 贡献指南与工程约定
 ├── .github/                   # Android CI 工作流、Issue 与 PR 模板
 ├── docs/screenshots/          # README 展示用实机截图
@@ -153,10 +153,11 @@ cd recall-study\native
 
 ## 近期版本演进
 
-> 完整 30 个版本归档记录（`1.2.0 → 2.2.7`）见 [CHANGELOG.md](CHANGELOG.md)。
+> 完整 31 个版本归档记录（`1.2.0 → 2.2.8`）见 [CHANGELOG.md](CHANGELOG.md)。
 
 | 版本 | versionCode | 核心变更摘要 |
 | :--- | :---: | :--- |
+| **2.2.8** | 43 | 系统日历免后台提醒（`CalendarSync` 与 `zhifan://notice/*` 深链直达）；检查更新免登录 APK 直链并绕过未登录 GitHub App；`WindowWave` 按真实像素最近边/四角热区判定八方向与 `RevealHost` `90ms` 防串台退出 |
 | **2.2.7** | 42 | 新增零门槛「用免费 AI 制题」三步向导与风格胶囊；切回自动识别剪贴板 AI 题库并一键导入（含手动粘贴框与误选文件拦截）；修复多代码块解析、截断提示与 DeepSeek 预设；退出波纹改为按实点/侧滑方向收拢 |
 | **2.2.6** | 41 | 深度分化三种学习目标（考前冲刺 / 长期记忆 / 解题训练）；`setAlarmClock` 加固后台离线通知与防杀引导；八方向液态光波与完整退出转场；子页顶栏遮罩加厚；折叠与光效轮廓贴合修复；有机极角天光反光并消除滑动乱窜 |
 | **2.2.5** | 40 | 新增三档学习模式（极速考点 / 重点精学 / 完整主干）与重要度解析；题库图文拆分存储与流式导出；新增 `GlassSwitch` 与 `GlassLight` 低功耗休眠；支持精准闹钟权限与自检；补齐 CI 门禁与 Host JVM 单测 |
