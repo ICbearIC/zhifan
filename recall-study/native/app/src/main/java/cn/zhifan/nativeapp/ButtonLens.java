@@ -93,8 +93,12 @@ final class ButtonLens {
     boolean isGhost(){return ghost;}
 
     float outlineRadius(Rect b){
-        float bw=Math.max(1f,b.width()-2f*insetX);
-        float bh=Math.max(1f,b.height()-2f*insetY);
+        return outlineRadius(b.width(),b.height());
+    }
+
+    float outlineRadius(int width,int height){
+        float bw=Math.max(1f,width-2f*insetX);
+        float bh=Math.max(1f,height-2f*insetY);
         float max=Math.min(bw,bh)*.5f;
         return maxRadiusPx>0f?Math.min(maxRadiusPx,max):max;
     }

@@ -380,10 +380,9 @@ final class GlassSwitch {
 
         private final RadialGradient shadowGrad;
         private final RadialGradient liveRimGrad;
-        private LinearGradient pearlGrad;
-        private LinearGradient innerBevelGrad;
-        private LinearGradient rimGrad;
-        private float lastW = -1f, lastH = -1f;
+        private final LinearGradient pearlGrad;
+        private final LinearGradient innerBevelGrad;
+        private final LinearGradient rimGrad;
 
         private boolean checked;
         private boolean pressed;
@@ -426,6 +425,21 @@ final class GlassSwitch {
 
             shadowPaint.setShader(shadowGrad);
             liveRim.setShader(liveRimGrad);
+            pearlGrad = new LinearGradient(0f, 0f, 0f, 1f,
+                    dark ? new int[]{0xedf4faff, 0xdbe8f2fc, 0xced8e7f7}
+                         : new int[]{0xf6ffffff, 0xe8f8fbff, 0xe0eef5fc},
+                    new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP);
+            innerBevelGrad = diagShader(0f, 0f, 1f, 1f,
+                    dark ? new int[]{0x14141820, 0x40e8f0fa, 0x1298a8bc, 0x34c0cce0, 0x14141820, 0x1298a8bc, 0x40e8f0fa, 0x14141820}
+                         : new int[]{0x384a6484, 0xc8ffffff, 0x00ffffff, 0x446c84a2, 0x384a6484, 0x00ffffff, 0xc8ffffff, 0x384a6484},
+                    CURVE_STOPS);
+            rimGrad = diagShader(0f, 0f, 1f, 1f,
+                    dark ? new int[]{0xf6fbfeff, 0xdcebf8ff, 0x6c90b6dc, 0x486e92bc, 0x406488b2, 0x486e92bc, 0x6c90b6dc, 0xd8eaf8ff, 0xf2fbfeff}
+                         : new int[]{0xffffffff, 0xf6ffffff, 0x926e88a6, 0x74546e8e, 0x684a6484, 0x926e88a6, 0x74546e8e, 0xf2ffffff, 0xffffffff},
+                    RIM_STOPS);
+            pearlPaint.setShader(pearlGrad);
+            innerBevel.setShader(innerBevelGrad);
+            rimPaint.setShader(rimGrad);
         }
 
         void cancel() {
@@ -531,29 +545,6 @@ final class GlassSwitch {
             return changed;
         }
 
-        private void ensureShaders(RectF r) {
-            float w = r.width(), h = r.height();
-            if (Math.abs(w - lastW) < 0.35f && Math.abs(h - lastH) < 0.35f
-                    && pearlGrad != null && rimGrad != null && innerBevelGrad != null) return;
-            lastW = w;
-            lastH = h;
-            pearlGrad = new LinearGradient(0f, r.top, 0f, r.bottom,
-                    dark ? new int[]{0xedf4faff, 0xdbe8f2fc, 0xced8e7f7}
-                         : new int[]{0xf6ffffff, 0xe8f8fbff, 0xe0eef5fc},
-                    new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP);
-            innerBevelGrad = diagShader(r.left, r.top, w, h,
-                    dark ? new int[]{0x14141820, 0x40e8f0fa, 0x1298a8bc, 0x34c0cce0, 0x14141820, 0x1298a8bc, 0x40e8f0fa, 0x14141820}
-                         : new int[]{0x384a6484, 0xc8ffffff, 0x00ffffff, 0x446c84a2, 0x384a6484, 0x00ffffff, 0xc8ffffff, 0x384a6484},
-                    CURVE_STOPS);
-            rimGrad = diagShader(r.left, r.top, w, h,
-                    dark ? new int[]{0xf6fbfeff, 0xdcebf8ff, 0x6c90b6dc, 0x486e92bc, 0x406488b2, 0x486e92bc, 0x6c90b6dc, 0xd8eaf8ff, 0xf2fbfeff}
-                         : new int[]{0xffffffff, 0xf6ffffff, 0x926e88a6, 0x74546e8e, 0x684a6484, 0x926e88a6, 0x74546e8e, 0xf2ffffff, 0xffffffff},
-                    RIM_STOPS);
-            pearlPaint.setShader(pearlGrad);
-            innerBevel.setShader(innerBevelGrad);
-            rimPaint.setShader(rimGrad);
-        }
-
         @Override public void draw(Canvas c) {
             Rect b = getBounds();
             if (b.isEmpty()) return;
@@ -574,8 +565,6 @@ final class GlassSwitch {
             float cx = pill.centerX(), cy = pill.centerY();
             float clearness = Liquid.clamp(Math.max(pressFrac, travelClear));
 
-            ensureShaders(pill);
-
             // 1. Soft grounded contact shadow
             float shRx = w * (0.55f + 0.06f * clearness);
             float shRy = h * (0.56f + 0.08f * clearness);
@@ -584,6 +573,12 @@ final class GlassSwitch {
             shadowGrad.setLocalMatrix(mat);
             shadowPaint.setAlpha(Math.min(255, Math.round(255f * alphaScale * (0.88f + 0.12f * clearness))));
             c.drawRect(b.left - d * 2f, b.top - d, b.right + d * 2f, b.bottom + d * 3f, shadowPaint);
+
+            mat.setScale(w, h);
+            mat.postTranslate(pill.left, pill.top);
+            pearlGrad.setLocalMatrix(mat);
+            innerBevelGrad.setLocalMatrix(mat);
+            rimGrad.setLocalMatrix(mat);
 
             // 2. Clean crystal pill body (opens to 18% hollow liquid lens on press/slide)
             float pearlAlpha = alphaScale * (1f - 0.82f * clearness);

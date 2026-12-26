@@ -125,6 +125,42 @@ public final class BankIOChecks {
         splitExisting.put("imageIndex", new JSONObject().put(firstImgId, "image/png"));
         JSONObject splitMerged = BankIO.parse(batch(next), splitExisting);
         check(splitMerged.has("imageIndex") && splitMerged.getJSONObject("imageIndex").has(firstImgId), "AI 合并保留已有 imageIndex");
+        JSONObject renamedExisting = new JSONObject(bank.toString());
+        renamedExisting.put("title", "大学英语");
+        String renamedBatch = "{\"课程\":\"大学英语\",\"题目\":[" + next + "]}";
+        JSONObject mergeByOldName = BankIO.parse(batch(next), renamedExisting);
+        check(bank.getString("id").equals(mergeByOldName.getString("id"))
+                && "大学英语".equals(mergeByOldName.getString("title"))
+                && mergeByOldName.getJSONArray("cards").length() == 5, "重命名 AI 课程后按旧课程名追加成功");
+        JSONObject mergeByNewName = BankIO.parse(renamedBatch, renamedExisting);
+        check(bank.getString("id").equals(mergeByNewName.getString("id"))
+                && "大学英语".equals(mergeByNewName.getString("title"))
+                && mergeByNewName.getJSONArray("cards").length() == 5, "重命名 AI 课程后按新课程名追加成功");
+        reject("{\"课程\":\"化学\",\"题目\":[" + next + "]}", renamedExisting, "重命名 AI 课程仍拒绝无关课程名");
+        boolean sizeRejected = false;
+        try { BankIO.checkSize(bank, 48L * 1024 * 1024); }
+        catch (IllegalArgumentException e) { sizeRejected = true; }
+        check(sizeRejected, "拆存图片体积计入 48 MiB 上限");
+        JSONObject unmutated = BankIO.parse(batch(term), null);
+        boolean badImgRejected = false;
+        try { BankIO.bindImages(unmutated, Collections.singletonMap("01.png", "javascript:bad")); }
+        catch (IllegalArgumentException e) { badImgRejected = true; }
+        check(badImgRejected && !unmutated.has("images") && !unmutated.has("attachmentFiles"),
+                "bindImages 校验失败时不半改原对象");
+
+        // Clipboard bank detection, smart multi-fence unwrap, truncation hint & guide prompt composer
+        check(!BankIO.looksLikeBank(prompt), "制题提示词本身不误判为 AI 题库");
+        check(BankIO.looksLikeBank(raw) && "英语".equals(BankIO.clipboardPreviewTitle(raw)), "识别剪贴板 AI 题库并提取课程名");
+        JSONObject mixedFences = BankIO.parse("\u0060\u0060\u0060text\n说明文字\n\u0060\u0060\u0060\n" + raw, null);
+        check(mixedFences.getJSONArray("cards").length() + mixedFences.getJSONArray("quiz").length() > 0, "忽略非题库代码块并提取唯一题库 JSON");
+        boolean truncatedHint = false;
+        try { BankIO.parse("{\"课程\":\"物理\",\"题目\":[{\"题型\":\"闪卡\",\"章节\":\"1\"", null); }
+        catch (IllegalArgumentException e) { truncatedHint = e.getMessage() != null && e.getMessage().contains("截断"); }
+        check(truncatedHint, "截断 JSON 返回可读截断提示");
+        String composed = AiMaker.composeGuidePrompt(prompt, "材料测试", "考前抓重点", "");
+        check(composed.contains("材料测试") && composed.contains("考前抓重点") && composed.contains("上传"), "免费 AI 向导提示词正确拼接");
+        check(AiMaker.normalizeEndpoint("https://dashscope.aliyuncs.com/compatible-mode/v1").endsWith("/chat/completions"), "通义千问预设地址补全");
+
         System.out.println("BankIOChecks (core): " + count + " passed");
     }
 

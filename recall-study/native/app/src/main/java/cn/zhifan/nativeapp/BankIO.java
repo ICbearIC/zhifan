@@ -31,9 +31,10 @@ final class BankIO {
     private static final Pattern PHOTO = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
     private static final Pattern BLANK = Pattern.compile("\\{\\{([^{}]+)\\}\\}");
     private static final Pattern FILE = Pattern.compile("(?i)[^\\\\/:*?\"<>|\\x00-\\x1f]+\\.(jpe?g|png|gif|webp)");
-    private static final Pattern FENCE = Pattern.compile("(?im)^[ \\t]*\u0060{3}(?:jsonc?)?[ \\t]*\\r?\\n([\\s\\S]*?)^[ \\t]*\u0060{3}[ \\t]*\\r?$");
+    private static final Pattern FENCE = Pattern.compile("(?im)^[ \\t]*\u0060{3}[A-Za-z0-9_-]*[ \\t]*\\r?\\n([\\s\\S]*?)^[ \\t]*\u0060{3}[ \\t]*\\r?$");
     private static final Pattern START = Pattern.compile("\\{\\s*\"(?:课程|题目|进度|id|title|origin|defaults|images|topics|cards|quiz)\"\\s*:");
     private static final Pattern HAS_AI = Pattern.compile("\"(?:课程|题目)\"\\s*:");
+    private static final Pattern PROMPT_MARKER = Pattern.compile("你是课程题库整理助手|格式示例（仅演示格式");
     private static final Pattern THINK = Pattern.compile("(?is)<think>.*?</think>");
 
     private BankIO() {}
@@ -75,10 +76,16 @@ final class BankIO {
         String text = raw.trim();
         if ((text.startsWith("{") && text.endsWith("}")) || text.startsWith("[")) return raw;
         Matcher m = FENCE.matcher(text);
-        if (m.find()) {
-            String body = m.group(1).trim();
-            check(!m.find(), "一次只能导入一批，请分别复制每段 JSON。");
-            return body;
+        List<String> fences = new ArrayList<>();
+        while (m.find()) fences.add(m.group(1).trim());
+        if (fences.size() == 1) return fences.get(0);
+        if (fences.size() > 1) {
+            List<String> bankBlocks = new ArrayList<>();
+            for (String block : fences) {
+                if (START.matcher(block).find()) bankBlocks.add(block);
+            }
+            if (bankBlocks.size() == 1) return bankBlocks.get(0);
+            throw new IllegalArgumentException("一次只能导入一批，请分别复制每段 JSON。");
         }
         Matcher start = START.matcher(text);
         int end = text.lastIndexOf('}');
@@ -159,6 +166,56 @@ final class BankIO {
         }
     }
 
+    private static boolean looksTruncatedJson(String s) {
+        if (s == null) return false;
+        String trimmed = s.trim();
+        if (trimmed.isEmpty()) return false;
+        boolean inStr = false, escape = false;
+        int depth = 0;
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (inStr) {
+                if (escape) escape = false;
+                else if (c == '\\') escape = true;
+                else if (c == '"') inStr = false;
+                continue;
+            }
+            if (c == '"') inStr = true;
+            else if (c == '{' || c == '[') depth++;
+            else if (c == '}' || c == ']') depth--;
+        }
+        return inStr || depth > 0 || (trimmed.startsWith("{") && !trimmed.endsWith("}"));
+    }
+
+    static boolean looksLikeBank(String raw) {
+        if (raw == null || raw.length() < 24 || raw.length() > MAX_TEXT) return false;
+        if (PROMPT_MARKER.matcher(raw).find()) return false;
+        String text = THINK.matcher(raw).replaceAll("").trim();
+        if (text.isEmpty()) return false;
+        boolean hasMarker = HAS_AI.matcher(text).find()
+                || (text.contains("\"cards\"") || text.contains("\"quiz\""));
+        if (!hasMarker) return false;
+        Matcher m = FENCE.matcher(text);
+        while (m.find()) {
+            String body = m.group(1).trim();
+            if (START.matcher(body).find()) return true;
+        }
+        return START.matcher(text).find();
+    }
+
+    static String clipboardPreviewTitle(String raw) {
+        if (!looksLikeBank(raw)) return "";
+        String t = aiTitle(raw);
+        if (t != null && !t.isEmpty()) return t;
+        try {
+            JSONObject obj = object(unwrap(raw));
+            String title = str(obj, "title");
+            return title == null ? "" : title;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private static JSONObject parseStrict(String text) throws Exception {
         try (JsonReader r = new JsonReader(new StringReader(text))) {
             Object d = read(r, 0);
@@ -167,7 +224,10 @@ final class BankIO {
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Exception e) {
-            throw new IllegalArgumentException("JSON 格式有误，请检查双引号、换行转义、括号和逗号，确保内容完整。");
+            if (looksTruncatedJson(text)) {
+                throw new IllegalArgumentException("AI 回复可能太长被截断了（结尾括号未闭合）。请点下方「复制纠错话术发给 AI」，让它把每批减到 10 题后重新输出。");
+            }
+            throw new IllegalArgumentException("JSON 格式有误，请检查双引号、换行转义、括号和逗号，或点下方「复制纠错话术发给 AI」让它修正。");
         }
     }
 
@@ -445,6 +505,14 @@ final class BankIO {
         return x.has("options") ? x.getJSONArray("options").getString(x.getInt("answer")).trim() : str(x, "a");
     }
 
+    static boolean matchesAiExisting(String title, JSONObject existing) {
+        if (title == null || title.trim().isEmpty() || existing == null) return false;
+        String t = title.trim();
+        String existingId = existing.optString("id");
+        return aiId(t).equals(existingId)
+                || (existingId.startsWith("ai-") && t.equals(existing.optString("title")));
+    }
+
     private static JSONObject merge(JSONObject raw, JSONObject existing) throws Exception {
         String title = str(raw, "课程");
         check(!title.isEmpty(), "缺少“课程”，请填写这套题库的课程名称。");
@@ -456,7 +524,7 @@ final class BankIO {
             data = new JSONObject().put("id", aiId(title)).put("title", title)
                 .put("defaults", new JSONObject().put("goal","memory").put("date","").put("minutes",15));
         } else {
-            check(title.equals(existing.optString("title")) && aiId(title).equals(existing.optString("id")),
+            check(matchesAiExisting(title, existing),
                 "课程没有匹配，请核对两批的“课程”名称。");
             // Detached preview, with the large immutable image strings shared.
             data = new JSONObject();
@@ -668,7 +736,7 @@ final class BankIO {
         return d;
     }
 
-    private static void size(JSONObject data) throws JSONException {
+    static void checkSize(JSONObject data, long extraImageBytes) throws JSONException {
         JSONObject lean = new JSONObject();
         for (Iterator<String> it = data.keys(); it.hasNext();) {
             String k = it.next();
@@ -682,7 +750,12 @@ final class BankIO {
             String k = it.next();
             bytes += k.length() + images.getString(k).length() + 6;
         }
+        if (extraImageBytes > 0) bytes += extraImageBytes;
         check(bytes <= MAX_FILE, "带图题库超过 48 MiB，请压缩图片或拆分题库。");
+    }
+
+    private static void size(JSONObject data) throws JSONException {
+        checkSize(data, 0L);
     }
 
     private static void photo(String url) {
@@ -740,20 +813,29 @@ final class BankIO {
         Map<String,String> saved = savedFiles(data), urls = new HashMap<>();
         for (Map.Entry<String,String> e : urlsByName.entrySet())
             check(urls.put(norm(e.getKey()), e.getValue()) == null, "选中了同名图片，请只保留一张。");
-        JSONObject images = data.optJSONObject("images");
-        if (images == null) images = new JSONObject();
-        JSONArray pairs = data.optJSONArray("attachmentFiles");
-        if (pairs == null) pairs = new JSONArray();
-        int count = 0;
+        // Validate every matched image and projected size before mutating data.
+        List<String[]> matched = new ArrayList<>();
+        long addedBytes = 0;
         for (String name : missingImages(data)) {
             String key = norm(name);
             if (!urls.containsKey(key)) continue;
             String url = urls.get(key);
             photo(url);
+            matched.add(new String[]{name, url});
+            addedBytes += url.length() + name.length() + 128L;
+        }
+        if (addedBytes > 0) checkSize(data, addedBytes);
+        JSONObject images = data.optJSONObject("images");
+        if (images == null) images = new JSONObject();
+        JSONArray pairs = data.optJSONArray("attachmentFiles");
+        if (pairs == null) pairs = new JSONArray();
+        int count = 0;
+        for (String[] entry : matched) {
+            String name = entry[0], url = entry[1];
             String id = "img-" + UUID.randomUUID();
             images.put(id, url);
             pairs.put(new JSONArray().put(name).put(id));
-            saved.put(key, id);
+            saved.put(norm(name), id);
             count++;
         }
         if (count > 0) data.put("images", images).put("attachmentFiles", pairs);

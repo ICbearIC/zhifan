@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.AtomicFile;
 
@@ -119,7 +120,7 @@ final class Notifier {
     static boolean isAiOn(Context c) { return prefs(c).getBoolean(KEY_AI_ON, true); }
 
     static void setEnabled(Context c, boolean on) {
-        prefs(c).edit().putBoolean(KEY_ENABLED, on).apply();
+        prefs(c).edit().putBoolean(KEY_ENABLED, on).commit();
         if (!on) {
             cancelNotification(c, ID_DAILY);
             cancelNotification(c, ID_BEDTIME);
@@ -129,7 +130,7 @@ final class Notifier {
     }
 
     static void setDailyOn(Context c, boolean on) {
-        prefs(c).edit().putBoolean(KEY_DAILY_ON, on).apply();
+        prefs(c).edit().putBoolean(KEY_DAILY_ON, on).commit();
         if (!on) cancelNotification(c, ID_DAILY);
         syncSchedules(c);
     }
@@ -140,12 +141,12 @@ final class Notifier {
         if (nextTriggerMillis(minuteOfDay, System.currentTimeMillis(), "") < tomorrowStartMillis(System.currentTimeMillis())) {
             ed.remove(KEY_SENT_DAILY);
         }
-        ed.apply();
+        ed.commit();
         syncSchedules(c);
     }
 
     static void setBedtimeOn(Context c, boolean on) {
-        prefs(c).edit().putBoolean(KEY_BEDTIME_ON, on).apply();
+        prefs(c).edit().putBoolean(KEY_BEDTIME_ON, on).commit();
         if (!on) cancelNotification(c, ID_BEDTIME);
         syncSchedules(c);
     }
@@ -156,12 +157,12 @@ final class Notifier {
         if (nextTriggerMillis(minuteOfDay, System.currentTimeMillis(), "") < tomorrowStartMillis(System.currentTimeMillis())) {
             ed.remove(KEY_SENT_BEDTIME);
         }
-        ed.apply();
+        ed.commit();
         syncSchedules(c);
     }
 
     static void setGuardOn(Context c, boolean on) {
-        prefs(c).edit().putBoolean(KEY_GUARD_ON, on).apply();
+        prefs(c).edit().putBoolean(KEY_GUARD_ON, on).commit();
         if (!on) cancelNotification(c, ID_GUARD);
         syncSchedules(c);
     }
@@ -172,12 +173,12 @@ final class Notifier {
         if (nextTriggerMillis(minuteOfDay, System.currentTimeMillis(), "") < tomorrowStartMillis(System.currentTimeMillis())) {
             ed.remove(KEY_SENT_GUARD);
         }
-        ed.apply();
+        ed.commit();
         syncSchedules(c);
     }
 
     static void setAiOn(Context c, boolean on) {
-        prefs(c).edit().putBoolean(KEY_AI_ON, on).apply();
+        prefs(c).edit().putBoolean(KEY_AI_ON, on).commit();
         if (!on) cancelNotification(c, ID_AI);
     }
 
@@ -204,7 +205,10 @@ final class Notifier {
         boolean ai = isAiOn(c);
         int count = (daily ? 1 : 0) + (bedtime ? 1 : 0) + (guard ? 1 : 0) + (ai ? 1 : 0);
         if (count == 0) return "已开启 · 0 项";
-        if (!daily && !bedtime && !guard) return "仅 AI 制题";
+        if (!daily && !bedtime && !guard) {
+            return isChannelEnabled(c, CHANNEL_AI) ? "仅 AI 制题" : "渠道已静音";
+        }
+        if (!isChannelEnabled(c, CHANNEL_STUDY)) return "渠道已静音";
         int leadMin;
         if (daily) leadMin = dailyMinutes(c);
         else {
@@ -244,6 +248,28 @@ final class Notifier {
         if (Build.VERSION.SDK_INT < 31) return true;
         AlarmManager am = (AlarmManager) c.getApplicationContext().getSystemService(Context.ALARM_SERVICE);
         return am != null && am.canScheduleExactAlarms();
+    }
+
+    static boolean isBatteryUnrestricted(Context c) {
+        PowerManager pm = (PowerManager) c.getApplicationContext().getSystemService(Context.POWER_SERVICE);
+        return pm == null || pm.isIgnoringBatteryOptimizations(c.getPackageName());
+    }
+
+    static void openBatterySettings(Context c) {
+        Intent intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            c.startActivity(intent);
+            return;
+        } catch (RuntimeException ignored) {}
+        openAppDetailsSettings(c);
+    }
+
+    static void openAppDetailsSettings(Context c) {
+        Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        fallback.setData(android.net.Uri.parse("package:" + c.getPackageName()));
+        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { c.startActivity(fallback); } catch (RuntimeException ignored) {}
     }
 
     static void openExactAlarmSettings(Context c) {
@@ -329,19 +355,32 @@ final class Notifier {
         if (am == null) return;
         SharedPreferences p = prefs(app);
         boolean enabled = p.getBoolean(KEY_ENABLED, false);
-        scheduleOne(am, app, enabled && p.getBoolean(KEY_DAILY_ON, true), ALARM_DAILY, REQ_DAILY,
+        scheduleOne(am, app, enabled && p.getBoolean(KEY_DAILY_ON, true), ALARM_DAILY, ACTION_DAILY, REQ_DAILY,
                 clampMinute(p.getInt(KEY_DAILY_MIN, DEFAULT_DAILY_MIN)), p.getString(KEY_SENT_DAILY, ""), nowMs,
                 ALARM_DAILY.equals(justFiredAction));
-        scheduleOne(am, app, enabled && p.getBoolean(KEY_BEDTIME_ON, true), ALARM_BEDTIME, REQ_BEDTIME,
+        scheduleOne(am, app, enabled && p.getBoolean(KEY_BEDTIME_ON, true), ALARM_BEDTIME, ACTION_BEDTIME, REQ_BEDTIME,
                 clampMinute(p.getInt(KEY_BEDTIME_MIN, DEFAULT_BEDTIME_MIN)), p.getString(KEY_SENT_BEDTIME, ""), nowMs,
                 ALARM_BEDTIME.equals(justFiredAction));
-        scheduleOne(am, app, enabled && p.getBoolean(KEY_GUARD_ON, true), ALARM_GUARD, REQ_GUARD,
+        scheduleOne(am, app, enabled && p.getBoolean(KEY_GUARD_ON, true), ALARM_GUARD, ACTION_DAILY, REQ_GUARD,
                 clampMinute(p.getInt(KEY_GUARD_MIN, DEFAULT_GUARD_MIN)), p.getString(KEY_SENT_GUARD, ""), nowMs,
                 ALARM_GUARD.equals(justFiredAction));
     }
 
-    private static void setAlarm(AlarmManager am, Context app, long triggerAtMs, PendingIntent pi) {
+    private static void setAlarm(AlarmManager am, Context app, long triggerAtMs, PendingIntent pi,
+                                 String noticeAction, int reqCode) {
         if (canScheduleExact(app)) {
+            Intent show = new Intent(app, MainActivity.class);
+            show.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            show.putExtra(EXTRA_ACTION, noticeAction);
+            PendingIntent showIntent = PendingIntent.getActivity(
+                    app,
+                    reqCode + 100,
+                    show,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            try {
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAtMs, showIntent), pi);
+                return;
+            } catch (RuntimeException ignored) {}
             try {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
                 return;
@@ -351,7 +390,7 @@ final class Notifier {
     }
 
     private static void scheduleOne(AlarmManager am, Context app, boolean active,
-                                    String action, int reqCode, int minuteOfDay, String lastSent,
+                                    String action, String noticeAction, int reqCode, int minuteOfDay, String lastSent,
                                     long nowMs, boolean justFired) {
         PendingIntent pi = alarmIntent(app, action, reqCode);
         am.cancel(pi);
@@ -360,7 +399,7 @@ final class Notifier {
         if (justFired && trigger - nowMs <= 120_000L) {
             trigger = nextTriggerMillis(minuteOfDay, nowMs + 120_000L, lastSent);
         }
-        setAlarm(am, app, trigger, pi);
+        setAlarm(am, app, trigger, pi, noticeAction, reqCode);
     }
 
     static boolean postTestNow(Context c) {
@@ -387,9 +426,9 @@ final class Notifier {
         long trigger = System.currentTimeMillis() + clampedSec * 1000L;
         PendingIntent pi = alarmIntent(app, ALARM_TEST, REQ_TEST);
         am.cancel(pi);
-        setAlarm(am, app, trigger, pi);
+        setAlarm(am, app, trigger, pi, ACTION_DAILY, REQ_TEST);
         recordDiag(app, "已预约 " + clampedSec + " 秒后定时测试（"
-                + (canScheduleExact(app) ? "准点模式" : "模糊定时") + "）", true);
+                + (canScheduleExact(app) ? "强力准点闹钟" : "省电模糊定时（可能延迟）") + "）", true);
         return trigger;
     }
 
@@ -405,7 +444,8 @@ final class Notifier {
         if (!isEnabled(c)) return "提醒总开关已关闭";
         if (!canPost(c)) return "系统通知权限未开启，提醒无法显示";
         if (!isChannelEnabled(c, CHANNEL_STUDY)) return "「学习提醒」渠道被静音/关闭，提醒无法弹出";
-        String mode = canScheduleExact(c) ? "准点模式" : "省电模糊定时（可能延迟 10–60 分钟）";
+        String mode = canScheduleExact(c) ? "强力准点" : "省电模糊定时（可能延迟 10–60 分钟）";
+        if (!isBatteryUnrestricted(c)) mode += " · 电池受限";
         long now = System.currentTimeMillis();
         long best = Long.MAX_VALUE;
         String label = "";
@@ -463,7 +503,25 @@ final class Notifier {
         return map;
     }
 
+    static String courseLearnMode(SharedPreferences coursePrefs) {
+        if (coursePrefs == null) return Planner.LEARN_FULL;
+        String mode = coursePrefs.getString("learnMode", null);
+        if (mode != null) return Planner.normalizeLearnMode(mode);
+        return coursePrefs.getBoolean("learnKeyOnly", false) ? Planner.LEARN_KEY : Planner.LEARN_FULL;
+    }
+
+    static boolean courseLearnVariants(SharedPreferences coursePrefs, String mode) {
+        return coursePrefs != null
+                && Planner.LEARN_FULL.equals(Planner.normalizeLearnMode(mode))
+                && coursePrefs.getBoolean("learnIncludeVariants", false);
+    }
+
     static Message evaluateDaily(JSONObject bank, JSONObject state, long nowMs) {
+        return evaluateDaily(bank, state, nowMs, Planner.LEARN_FULL, true);
+    }
+
+    static Message evaluateDaily(JSONObject bank, JSONObject state, long nowMs,
+                                 String learnMode, boolean includeVariants) {
         if (bank == null || state == null) return null;
         String today = Planner.day(nowMs);
         JSONObject completedDays = MainActivity.obj(state, "completedDays");
@@ -475,17 +533,22 @@ final class Notifier {
         }
         JSONArray items = MainActivity.arr(plan, "items");
         if (items.length() == 0) {
-            if (plan.optInt("unlearned", 0) > 0) {
+            JSONObject learnProg = Planner.learnProgress(bank, MainActivity.obj(state, "records"), learnMode, includeVariants);
+            if (learnProg.optInt("unlearned", 0) > 0) {
                 String course = bank.optString("title", "当前课程");
                 JSONObject stage = Planner.stage(bank, state.optJSONObject("profile"), today);
-                boolean isExam = "exam".equals(stage.optString("goal"));
+                String goal = stage.optString("goal");
+                boolean isExam = "exam".equals(goal);
+                boolean isApply = "apply".equals(goal);
                 int daysLeft = isExam ? stage.optInt("left", -1) : -1;
                 String title = (isExam && daysLeft == 0) ? "今天考试 · 还有新考点未学"
                         : (isExam && daysLeft > 0) ? "距考试还有 " + daysLeft + " 天 · 今日学习"
+                        : isApply ? "今日实战 · " + course
                         : "今日学习 · " + course;
-                return new Message(title,
-                        "今日暂无到期复习，按章学完 1 批新考点即可保持节奏。",
-                        ACTION_DAILY, ID_DAILY, CHANNEL_STUDY);
+                String body = isApply
+                        ? "今日暂无到期复习，按章学完 1 批新考点即可开始实战刷题。"
+                        : "今日暂无到期复习，按章学完 1 批新考点即可保持节奏。";
+                return new Message(title, body, ACTION_DAILY, ID_DAILY, CHANNEL_STUDY);
             }
             return null;
         }
@@ -518,7 +581,7 @@ final class Notifier {
                     if (turn == null || turn.optInt("grade", -1) >= 0) continue;
                     pending++;
                     JSONObject data = lookup.get(turn.optString("id"));
-                    if (data != null) draftSec += Planner.cost(data, timing, false);
+                    if (data != null) draftSec += Planner.cost(data, timing, true);
                 }
                 if (pending > 0) sec = draftSec;
             }
@@ -530,7 +593,9 @@ final class Notifier {
         int mins = Math.max(1, Math.round(sec / 60f));
         String course = bank.optString("title", "当前课程");
         JSONObject stage = Planner.stage(bank, state.optJSONObject("profile"), today);
-        boolean isExam = "exam".equals(stage.optString("goal"));
+        String goal = stage.optString("goal");
+        boolean isExam = "exam".equals(goal);
+        boolean isApply = "apply".equals(goal);
         int daysLeft = isExam ? stage.optInt("left", -1) : -1;
 
         String title;
@@ -538,10 +603,14 @@ final class Notifier {
             title = "今天考试 · 还有 " + remaining + " 题待练";
         } else if (isExam && daysLeft > 0) {
             title = "距考试还有 " + daysLeft + " 天 · 今日复习";
+        } else if (isApply) {
+            title = "今日实战 · " + course;
         } else {
             title = "今日复习 · " + course;
         }
-        String body = "还剩 " + remaining + " 次练习（约 " + mins + " 分钟），点此直接继续。";
+        String body = isApply
+                ? "还剩 " + remaining + " 道实战题（约 " + mins + " 分钟），点此直接开刷。"
+                : "还剩 " + remaining + " 次练习（约 " + mins + " 分钟），点此直接继续。";
         return new Message(title, body, ACTION_DAILY, ID_DAILY, CHANNEL_STUDY);
     }
 
@@ -573,19 +642,24 @@ final class Notifier {
         boolean streakAtRisk = todayAnswers.length() == 0 && streak >= 1;
 
         JSONObject stage = Planner.stage(bank, state.optJSONObject("profile"), today);
-        boolean isExam = "exam".equals(stage.optString("goal"));
+        String goal = stage.optString("goal");
+        boolean isExam = "exam".equals(goal);
+        boolean isApply = "apply".equals(goal);
         int daysLeft = isExam ? stage.optInt("left", -1) : -1;
 
-        Map<String, JSONObject> lookup = buildLookup(bank);
+        JSONObject profile = Planner.config(bank, state.optJSONObject("profile"));
+        Map<String, JSONObject> scopedPool = Planner.pool(bank, profile);
         JSONObject records = MainActivity.obj(state, "records");
         int overdueCount = 0;
+        int weakCount = 0;
         Iterator<String> keys = records.keys();
         while (keys.hasNext()) {
             String id = keys.next();
-            JSONObject q = lookup.get(id);
-            if (q == null || q.optBoolean("extra")) continue;
+            if (!scopedPool.containsKey(id)) continue;
             JSONObject r = records.optJSONObject(id);
-            if (r != null && r.optLong("due", Long.MAX_VALUE) <= nowMs) overdueCount++;
+            if (r == null) continue;
+            if (r.optLong("due", Long.MAX_VALUE) <= nowMs) overdueCount++;
+            if (r.optInt("rating", 2) < 2) weakCount++;
         }
 
         if (isExam && daysLeft >= 0 && daysLeft <= 14 && !completed) {
@@ -601,9 +675,15 @@ final class Notifier {
                     "今天还没作答，花几分钟完成几道复习即可保住连续记录。",
                     ACTION_DAILY, ID_GUARD, CHANNEL_STUDY);
         }
+        if (isApply && todayAnswers.length() == 0 && weakCount >= 5) {
+            return new Message(
+                    "还有 " + weakCount + " 道错题待清零",
+                    "今天还没开刷，集中攻克薄弱实战题能快速提分。",
+                    ACTION_DAILY, ID_GUARD, CHANNEL_STUDY);
+        }
         if (!isExam && todayAnswers.length() == 0 && overdueCount >= 10) {
             return new Message(
-                    "有 " + overdueCount + " 道题已到期",
+                    isApply ? "有 " + overdueCount + " 道实战题已到期" : "有 " + overdueCount + " 道题已到期",
                     "今天还没开始复习，及时清理到期题能减少后续堆积。",
                     ACTION_DAILY, ID_GUARD, CHANNEL_STUDY);
         }
@@ -632,6 +712,7 @@ final class Notifier {
         }
         long nowMs = System.currentTimeMillis();
         try {
+            ensureChannels(app);
             if (!p.getBoolean(KEY_ENABLED, false)) {
                 recordDiag(app, "收到闹钟但总开关已关闭", true);
                 return;
@@ -680,9 +761,12 @@ final class Notifier {
                 return;
             }
             JSONObject state = loadCourseState(app, courseId);
+            SharedPreferences coursePrefs = app.getSharedPreferences("course-" + courseId, Context.MODE_PRIVATE);
+            String learnMode = courseLearnMode(coursePrefs);
+            boolean learnVariants = courseLearnVariants(coursePrefs, learnMode);
 
             Message msg;
-            if (ALARM_DAILY.equals(alarmAction)) msg = evaluateDaily(bank, state, nowMs);
+            if (ALARM_DAILY.equals(alarmAction)) msg = evaluateDaily(bank, state, nowMs, learnMode, learnVariants);
             else if (ALARM_BEDTIME.equals(alarmAction)) msg = evaluateBedtime(bank, state, nowMs);
             else msg = evaluateGuard(bank, state, nowMs);
 
@@ -690,6 +774,8 @@ final class Notifier {
                 p.edit().putString(sentKey, today).commit();
                 post(app, msg);
                 recordDiag(app, label + "已发送：" + msg.title, true);
+            } else if (ALARM_DAILY.equals(alarmAction) && MainActivity.obj(state, "completedDays").has(today)) {
+                recordDiag(app, label + "跳过：今日计划已完成", true);
             } else {
                 recordDiag(app, label + "按规则跳过（当前无需提醒）", true);
             }
@@ -776,6 +862,9 @@ final class Notifier {
                 .setStyle(new Notification.BigTextStyle().bigText(msg.body))
                 .setContentIntent(contentIntent)
                 .setAutoCancel(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setShowWhen(true)
+                .setWhen(System.currentTimeMillis())
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .build();
         nm.notify(msg.id, notification);

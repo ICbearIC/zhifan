@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Zhifan" parent="Base.Theme.Zhifan">
-        <item name="android:windowSplashScreenBackground">#F0F4FA</item>
+        <item name="android:windowSplashScreenBackground">#E4EDF8</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/logo</item>
     </style>
 </resources>

@@ -84,7 +84,7 @@ final class Ui {
     GradientDrawable well(float radiusDp){return well(radiusDp,0);}
     GradientDrawable well(float radiusDp,int accent){
         if(glass){
-            int base=accent==0?(dark?0xff14171e:bg):(dark?0xff14171e:surface);
+            int base=accent==0?bg:(dark?0xff14171e:surface);
             return new Surface(this,base,dp(radiusDp),accent);
         }
         GradientDrawable g=new GradientDrawable();

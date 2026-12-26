@@ -21,6 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Adaptive planner for the shared course and v1 progress formats. Dates are learner-local. */
 public final class Planner {
@@ -28,6 +29,27 @@ public final class Planner {
 
     private static final int[] INTERVALS = {1, 3, 7, 14, 30};
     private static final double[] LEGACY_STABILITY = {0.5, 1.5, 3.7, 7.5, 15.0, 30.0};
+    private static final Pattern CHAPTER_PREFIX = Pattern.compile(
+            "^\\s*第\\s*(?:\\d+|[一二三四五六七八九十百零两]+)\\s*章(?:\\s*[:：·、.．\\-—]\\s*|\\s+|$)");
+
+    public static String chapterLabel(int ch, String rawTitle, String sep) {
+        String clean = rawTitle == null ? "" : CHAPTER_PREFIX.matcher(rawTitle.trim()).replaceFirst("").trim();
+        if (clean.isEmpty()) return "第 " + ch + " 章";
+        return "第 " + ch + " 章" + (sep == null ? " " : sep) + clean;
+    }
+
+    public static String formatCountdown(long remainingMs) {
+        if (remainingMs <= 0L) return "00:00:00";
+        long totalSec = remainingMs / 1000L;
+        long days = totalSec / 86400L;
+        long hours = (totalSec % 86400L) / 3600L;
+        long mins = (totalSec % 3600L) / 60L;
+        long secs = totalSec % 60L;
+        if (days > 0L) {
+            return String.format(java.util.Locale.US, "%d天 %02d:%02d:%02d", days, hours, mins, secs);
+        }
+        return String.format(java.util.Locale.US, "%02d:%02d:%02d", hours, mins, secs);
+    }
     // FSRS-4.5 default parameters (DSR model).
     private static final double[] FSRS_W = {
         0.4872, 1.4003, 3.7145, 13.8206, 5.1618, 1.2298, 0.8975, 0.0310,
@@ -134,6 +156,24 @@ public final class Planner {
     public static String goalLabel(String goal) {
         int index = GOALS.indexOf(goal);
         return GOAL_LABELS[index < 0 ? 1 : index];
+    }
+
+    public static String goalTagline(String goal) {
+        if ("exam".equals(goal)) return "重点与红星优先 · 留存目标 93%–95% · 考前自动收口防漏";
+        if ("apply".equals(goal)) return "计算/选判实战优先 · 实时解题计时 · 闭卷少提示 + 错题变式追击";
+        return "稳健 FSRS 间隔 · 留存目标 90% · 熟卡长周期 + 变式防背题面";
+    }
+
+    public static double targetRetention(String goal, long daysLeft) {
+        if ("exam".equals(goal)) return (daysLeft >= 0 && daysLeft <= 5) ? 0.95 : 0.93;
+        if ("apply".equals(goal)) return 0.91;
+        return 0.90;
+    }
+
+    public static int modeLearnVariantProbeLimit(String goal) {
+        if ("apply".equals(goal)) return 3;
+        if ("exam".equals(goal)) return 1;
+        return 2;
     }
 
     private static LocalDate local(long time) {
@@ -505,14 +545,15 @@ public final class Planner {
         return new ArrayList<>(picked);
     }
 
-    private static int recallGrade(JSONObject last, boolean assisted, int elapsedSec, int expectedSec) {
+    private static int recallGrade(JSONObject last, boolean assisted, int elapsedSec, int expectedSec, boolean apply) {
         if (assisted) return 2;
         if (elapsedSec >= 2 && elapsedSec <= 180 && expectedSec > 0) {
             if (elapsedSec <= Math.max(4, Math.round(expectedSec * 0.35))
                     && (last == null || last.optInt("misses") == 0 || last.optInt("clean") >= 1)) {
                 return 4;
             }
-            if (elapsedSec >= Math.max(25, Math.round(expectedSec * 1.8))) {
+            double slowFactor = apply ? 1.45 : 1.8;
+            if (elapsedSec >= Math.max(apply ? 18 : 25, Math.round(expectedSec * slowFactor))) {
                 return 2;
             }
         }
@@ -533,16 +574,19 @@ public final class Planner {
             JSONObject bank, JSONObject profile, boolean assisted, int elapsedSec, int expectedSec) {
         if (rating < 0 || rating > 2) throw new IllegalArgumentException("评分应为 0、1 或 2");
         LocalDate today = local(now);
+        String goal = "memory";
         boolean exam = false;
         long daysLeft = -1;
         if (bank != null) {
             JSONObject active = stage(bank, profile, today.toString());
-            if ("exam".equals(active.optString("goal")) && !active.isNull("left")) {
+            goal = active.optString("goal", "memory");
+            if ("exam".equals(goal) && !active.isNull("left")) {
                 exam = true;
                 daysLeft = active.optLong("left", -1);
             }
         }
-        double targetR = exam ? (daysLeft <= 5 ? 0.95 : 0.93) : 0.90;
+        boolean apply = "apply".equals(goal);
+        double targetR = targetRetention(goal, daysLeft);
         long tomorrow = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
         double newD, newS;
         int stage, misses, clean;
@@ -565,7 +609,7 @@ public final class Planner {
                 misses = 1;
                 clean = 0;
             } else {
-                int g = recallGrade(last, assisted, elapsedSec, expectedSec);
+                int g = recallGrade(last, assisted, elapsedSec, expectedSec, apply);
                 newD = initDifficulty(g);
                 newS = FSRS_W[g - 1];
                 int ivl = intervalDays(newS, targetR);
@@ -624,7 +668,7 @@ public final class Planner {
                     clean = last.optInt("clean");
                     due = last.optLong("due");
                 } else {
-                    int g = recallGrade(last, assisted, elapsedSec, expectedSec);
+                    int g = recallGrade(last, assisted, elapsedSec, expectedSec, apply);
                     newD = nextDifficulty(oldD, g);
                     newS = nextRecallStability(oldD, oldS, rNow, g);
                     int ivl = intervalDays(newS, targetR);
@@ -665,16 +709,18 @@ public final class Planner {
     /** Card explicitly marked as already known during chapter learning (longer initial interval, exam-capped). */
     public static JSONObject answerKnown(long now, JSONObject bank, JSONObject profile) {
         LocalDate today = local(now);
+        String goal = "memory";
         boolean exam = false;
         long daysLeft = -1;
         if (bank != null) {
             JSONObject active = stage(bank, profile, today.toString());
-            if ("exam".equals(active.optString("goal")) && !active.isNull("left")) {
+            goal = active.optString("goal", "memory");
+            if ("exam".equals(goal) && !active.isNull("left")) {
                 exam = true;
                 daysLeft = active.optLong("left", -1);
             }
         }
-        double targetR = exam ? (daysLeft <= 5 ? 0.95 : 0.93) : 0.90;
+        double targetR = targetRetention(goal, daysLeft);
         double newD = initDifficulty(4);
         double newS = 6.5;
         int ivl = applyExamCap(intervalDays(newS, targetR), newS, exam, daysLeft);
@@ -1122,7 +1168,7 @@ public final class Planner {
             JSONArray result = new JSONArray();
             for (Map.Entry<String,List<Candidate>> entry : sections.entrySet()) {
                 String key = entry.getKey();
-                List<Candidate> ordered = ("weak".equals(key) || "due".equals(key))
+                List<Candidate> ordered = ("weak".equals(key) || "due".equals(key) || "examRisk".equals(key))
                         ? interleaveByChapter(entry.getValue()) : entry.getValue();
                 for (Candidate c : ordered) {
                     result.put(json("id",c.id, "why",c.why, "section",c.section, "sec",c.seconds));
@@ -1132,7 +1178,7 @@ public final class Planner {
         }
     }
 
-    private static Map<String,JSONObject> pool(JSONObject bank, JSONObject profile) {
+    static Map<String,JSONObject> pool(JSONObject bank, JSONObject profile) {
         Set<Integer> ch = chapters(arr(profile,"chapters"), arr(bank,"topics").length());
         Set<String> types = positions(arr(profile,"types")).keySet();
         Map<String,JSONObject> pool = new LinkedHashMap<>();
@@ -1155,8 +1201,14 @@ public final class Planner {
         JSONObject p = config(bank,state.optJSONObject("profile"));
         JSONObject active = stage(bank,p,date), meta = obj(active,"meta");
         String goal = active.optString("goal");
+        int goalIdx = GOALS.indexOf(goal);
+        if (goalIdx < 0) goalIdx = 1;
         boolean exam = goal.equals("exam"), apply = goal.equals("apply");
-        boolean endgame = active.optBoolean("endgame"), near = exam && active.optInt("left") <= 4;
+        boolean endgame = active.optBoolean("endgame");
+        long daysLeft = (exam && !active.isNull("left")) ? active.optLong("left", -1) : -1;
+        long examStartMs = (exam && daysLeft >= 0)
+                ? today.plusDays(daysLeft).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                : now;
         int minutes = p.optInt("minutes");
         if (date.equals(state.optString("date")) && integer(state.opt("todayMinutes"))) {
             minutes = Math.max(5, Math.min(120,state.optInt("todayMinutes")));
@@ -1218,11 +1270,16 @@ public final class Planner {
                 if (isVariant(q) && !conceptKey.isEmpty() && !practicedTodayConcepts.contains(conceptKey)) {
                     boolean weakMatch = weakLearnedConcepts.contains(conceptKey);
                     boolean matureMatch = matureLearnedConcepts.contains(conceptKey);
-                    if (weakMatch || matureMatch) {
+                    boolean allowVariant = exam ? weakMatch : (weakMatch || matureMatch);
+                    if (allowVariant) {
                         int tier = q.optInt("priority", q.optBoolean("key") ? 2 : 1);
                         double jitter = tie(date + "|v|" + id);
-                        double vScore = (weakMatch ? 300 : 100) + tier * 20 + jitter;
-                        String vWhy = weakMatch ? "同考点薄弱 · 换问法巩固" : "防背题面 · 派生变式";
+                        String qKind = kind(q);
+                        double applyVarBonus = (apply && ("quiz".equals(qKind) || "judge".equals(qKind) || "math".equals(qKind))) ? 80.0 : 0.0;
+                        double vScore = (weakMatch ? 300 : 100) + tier * 20 + applyVarBonus + jitter;
+                        String vWhy = apply ? "举一反三 · 实战变式"
+                                : weakMatch ? "同考点薄弱 · 换问法巩固"
+                                : "防背题面 · 派生变式";
                         variantPool.add(new Candidate(q, vScore, vWhy, "variant", cost(q, timing, false)));
                     }
                 }
@@ -1233,25 +1290,35 @@ public final class Planner {
             int tier = q.optInt("priority");
             if (tier <= 0) tier = key ? 2 : 1;
             boolean high = tier == 3 || key || inClass;
-            int priority = exam ? tier * 45 + (key ? 24 : 0) : tier * 8;
+            int priority = exam ? tier * 45 + (key ? 36 : 0) + (inClass ? 50 : 0) : tier * 8;
+            int kindIdx = KINDS.indexOf(kind(q));
+            double kindBonus = kindIdx < 0 ? 0.0 : (WEIGHTS[goalIdx][kindIdx] * (apply ? 0.75 : 0.35));
+            double leechBonus = (apply && leech(r)) ? 85.0 : 0.0;
             double jitter = tie(date + "|" + id);
             boolean finalReview = endgame && high &&
                     (inClass || ChronoUnit.DAYS.between(local(r.optLong("time")),today) >= 2);
+            boolean nearExamRisk = exam && !endgame && daysLeft >= 0 && daysLeft <= 7 && high
+                    && ChronoUnit.DAYS.between(local(r.optLong("time")), today) >= 1
+                    && expectedRetention(r, examStartMs) < 0.88;
             long review = r.optLong("due");
-            if (review > now && !finalReview) continue;
+            if (review > now && !finalReview && !nearExamRisk) continue;
             boolean weak = weak(r);
             // Sibling burying: avoid testing a healthy card on the same concept twice in one day.
             if (!endgame && !weak && !conceptKey.isEmpty() && practicedTodayConcepts.contains(conceptKey)) continue;
             int rating = r.optInt("rating");
             long over = Math.max(0,Math.min(14,ChronoUnit.DAYS.between(local(review),today)));
+            boolean pulledForExam = review > now && (nearExamRisk || finalReview);
             String why = rating == 0 ? "上次没记住" : rating == 1 ? "上次有点模糊"
-                    : weak ? "错后再测" : review <= now ? "到期复习" : "考前回看";
+                    : weak ? "错后再测" : review <= now ? "到期复习"
+                    : pulledForExam && nearExamRisk ? "考前易忘 · 提前巩固" : "考前回看";
+            String sectionKey = weak ? "weak" : (pulledForExam && nearExamRisk) ? "examRisk" : "due";
             double elapsedDays = Math.max(0.0, (now - r.optLong("time")) / MS_PER_DAY);
             double rNow = retrievability(elapsedDays, stability(r));
             double score = (weak ? 500 : 0) + (2-rating)*75 + Math.min(r.optInt("misses"),6)*12
-                    + over*30 + priority + (phase ? 35 : 0) + (endgame && inClass ? 270 : 0)
+                    + over*30 + priority + kindBonus + leechBonus + (phase ? 35 : 0) + (endgame && inClass ? 270 : 0)
+                    + (pulledForExam && nearExamRisk ? 140 : 0)
                     + (1.0 - rNow) * 260.0 + jitter;
-            due.add(new Candidate(q,score,why,weak ? "weak" : "due",cost(q,timing,true)));
+            due.add(new Candidate(q,score,why,sectionKey,cost(q,timing,true)));
         }
         int minSec = Integer.MAX_VALUE;
         Comparator<Candidate> rank = Comparator.comparingDouble((Candidate c) -> c.score).reversed()
@@ -1261,9 +1328,10 @@ public final class Planner {
         for (Candidate c : due) minSec = Math.min(minSec,c.seconds);
 
         chosen.fill(due,chosen.remaining,false,Integer.MAX_VALUE);
+        int variantLimit = exam ? 2 : apply ? 4 : 3;
         int variantAdded = 0;
         for (Candidate vc : variantPool) {
-            if (variantAdded >= 3 || chosen.remaining <= 0) break;
+            if (variantAdded >= variantLimit || chosen.remaining <= 0) break;
             if (chosen.ids.contains(vc.id) || vc.seconds > chosen.remaining) continue;
             if (chosen.concepts.contains(vc.concept)) continue;
             chosen.add(vc);
@@ -1307,5 +1375,77 @@ public final class Planner {
             for (String id : ranked) if (fresh.contains(id)) { result.set(size-1,id); break; }
         }
         return result;
+    }
+
+    /** Mode-specific quick drill queue tailored to exam, memory, or apply goals. */
+    public static List<String> modeQuickDrill(JSONObject bank, JSONObject state, String goal, int limit, long now) {
+        if (bank == null || limit <= 0) return Collections.emptyList();
+        JSONObject safeState = state == null ? new JSONObject() : state;
+        JSONObject profile = config(bank, safeState.optJSONObject("profile"));
+        Map<String, JSONObject> scopedPool = pool(bank, profile);
+        if (scopedPool.isEmpty()) return Collections.emptyList();
+        JSONObject records = obj(safeState, "records");
+        String date = day(now);
+        JSONObject active = stage(bank, profile, date);
+        String effGoal = GOALS.contains(goal) ? goal : active.optString("goal", "memory");
+        long daysLeft = ("exam".equals(effGoal) && !active.isNull("left")) ? active.optLong("left", -1) : -1;
+        long examStartMs = ("exam".equals(effGoal) && daysLeft >= 0)
+                ? local(now).plusDays(daysLeft).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                : now;
+        Set<String> classroom = positions(arr(obj(bank, "exam"), "classroom")).keySet();
+
+        boolean hasPractical = false;
+        if ("apply".equals(effGoal)) {
+            for (JSONObject q : scopedPool.values()) {
+                String k = kind(q);
+                if ("math".equals(k) || "quiz".equals(k) || "judge".equals(k)) {
+                    hasPractical = true;
+                    break;
+                }
+            }
+        }
+
+        List<String> ids = new ArrayList<>();
+        Map<String, Double> scores = new HashMap<>();
+        for (JSONObject q : scopedPool.values()) {
+            String id = q.optString("id");
+            JSONObject r = records.optJSONObject(id);
+            String k = kind(q);
+            boolean key = q.optBoolean("key");
+            boolean inClass = classroom.contains(id);
+            double score;
+            if ("exam".equals(effGoal)) {
+                double ret = r != null ? expectedRetention(r, examStartMs) : 0.0;
+                if (r != null) {
+                    score = (ret < 0.90 ? 400 : 120) + (1.0 - ret) * 260 + (inClass ? 150 : 0) + (key ? 90 : 0)
+                            + (r.optInt("rating", 2) < 2 ? 120 : 0);
+                } else {
+                    score = (inClass ? 220 : 0) + (key ? 140 : 0) + 20;
+                }
+            } else if ("apply".equals(effGoal)) {
+                boolean practical = "math".equals(k) || "quiz".equals(k) || "judge".equals(k);
+                if (hasPractical && !practical) continue;
+                int w = "math".equals(k) ? 80 : "quiz".equals(k) ? 60 : "judge".equals(k) ? 45 : 10;
+                if (r != null) {
+                    boolean weakItem = weak(r);
+                    boolean isDue = r.optLong("due", Long.MAX_VALUE) <= now;
+                    score = (weakItem ? 420 : isDue ? 280 : 90) + (leech(r) ? 100 : 0) + w;
+                } else {
+                    score = 180 + w + (key ? 25 : 0);
+                }
+            } else {
+                if (r != null) {
+                    double ret = expectedRetention(r, now);
+                    boolean isDue = r.optLong("due", Long.MAX_VALUE) <= now;
+                    score = (leech(r) ? 500 : 0) + (weak(r) ? 300 : isDue ? 200 : 60) + (1.0 - ret) * 250;
+                } else {
+                    score = (key ? 25 : 0) + 5;
+                }
+            }
+            scores.put(id, score + tie(date + "|qd|" + effGoal + "|" + id));
+            ids.add(id);
+        }
+        ids.sort(Comparator.comparingDouble((String id) -> scores.get(id)).reversed().thenComparing(id -> id));
+        return ids.size() > limit ? new ArrayList<>(ids.subList(0, limit)) : ids;
     }
 }

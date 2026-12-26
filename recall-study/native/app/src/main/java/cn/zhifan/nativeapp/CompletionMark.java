@@ -319,19 +319,19 @@ final class CompletionMark extends View {
 
         if (glass) {
             // Tinted emerald caustic cast shadow + tight contact depth.
-            causticPool.setAlpha(Math.round(255f * vis * (1f - .2f * pressBoost + .18f * lockPulse)));
+            causticPool.setAlpha(clampAlpha(255f * vis * (1f - .2f * pressBoost + .18f * lockPulse)));
             c.drawCircle(0f, 6.5f, R_CAP + 8f, causticPool);
 
-            contactShadow.setAlpha(Math.round(255f * vis * (1f - .16f * pressBoost)));
+            contactShadow.setAlpha(clampAlpha(255f * vis * (1f - .16f * pressBoost)));
             c.drawCircle(0f, 3.0f, R_CAP + 2.5f, contactShadow);
 
             // Outer clear crystal shell.
-            shellBody.setAlpha(Math.round(255f * vis));
+            shellBody.setAlpha(clampAlpha(255f * vis));
             c.drawCircle(0f, 0f, R_CAP, shellBody);
         }
 
         // Inner translucent emerald jewel core.
-        coreBody.setAlpha(Math.round(255f * vis));
+        coreBody.setAlpha(clampAlpha(255f * vis));
         c.drawCircle(0f, 0f, R_CORE, coreBody);
 
         if (glass) {
@@ -339,7 +339,7 @@ final class CompletionMark extends View {
             c.clipPath(coreClip);
 
             // Internal bottom-right caustic refraction pool.
-            coreCaustic.setAlpha(Math.round(255f * vis * (.92f + .16f * lockPulse)));
+            coreCaustic.setAlpha(clampAlpha(255f * vis * (.92f + .16f * lockPulse)));
             c.drawCircle(0f, 0f, R_CORE, coreCaustic);
 
             // Curved upper-left optical dome specular (shifts subtly with fingertip).
@@ -349,7 +349,7 @@ final class CompletionMark extends View {
             mat.postRotate(-18f);
             mat.postTranslate(hx, hy);
             domeGrad.setLocalMatrix(mat);
-            domeHighlight.setAlpha(Math.round(255f * vis * (1f + .18f * lockPulse)));
+            domeHighlight.setAlpha(clampAlpha(255f * vis * (1f + .18f * lockPulse)));
             c.drawCircle(0f, 0f, R_CORE, domeHighlight);
 
             // Brisk diagonal crystal glint sweep (170..520ms).
@@ -360,7 +360,7 @@ final class CompletionMark extends View {
                 mat.setScale(22f, 22f);
                 mat.postTranslate(shift, shift);
                 glintGrad.setLocalMatrix(mat);
-                glintBand.setAlpha(Math.round(255f * gFade));
+                glintBand.setAlpha(clampAlpha(255f * gFade));
                 c.drawCircle(0f, 0f, R_CORE, glintBand);
             }
 
@@ -419,6 +419,10 @@ final class CompletionMark extends View {
 
         c.restore();
         c.restore();
+    }
+
+    private static int clampAlpha(float v) {
+        return Math.max(0, Math.min(255, Math.round(v)));
     }
 
     private void scatter(Canvas c, float ms) {

@@ -1481,7 +1481,15 @@ final class Recap {
         JSONArray items=plan.optJSONArray("items");
         LinearLayout intro=card(p,phase.optString("title"));
         LinearLayout meta=u.row();
-        String[] badges={dateLabel(date.toString()),"约 "+plan.optInt("minutes")+" 分钟",items.length()+" 题"};
+        int sec=0;
+        for (int i=0;i<items.length();i++) {
+            JSONObject item=items.optJSONObject(i);
+            if (item==null) continue;
+            JSONObject q=a.lookup.get(item.optString("id"));
+            sec+=item.optInt("sec",q==null?0:Planner.cost(q));
+        }
+        String minsLabel=items.length()==0?"0 分钟":"约 "+Math.max(1,Math.round(sec/60f))+" 分钟";
+        String[] badges={dateLabel(date.toString()),minsLabel,items.length()+" 题"};
         for (int i=0;i<badges.length;i++) {
             if (i>0) meta.addView(u.space(7));
             boolean highlight=i==2;

@@ -110,6 +110,44 @@ final class FormulaText {
         c.restore();
     }
 
+    static final class CenteredLayout {
+        private final TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final StaticLayout layout;
+        private final float lineWidth, lineCenter, lineBaseline;
+
+        CenteredLayout(CharSequence formatted, TextPaint sourcePaint) {
+            paint.set(sourcePaint);
+            paint.setTextAlign(Paint.Align.LEFT);
+            int width = Math.max(1, (int) Math.ceil(Layout.getDesiredWidth(formatted, paint)) + 4);
+            layout = StaticLayout.Builder.obtain(formatted, 0, formatted.length(), paint, width)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setIncludePad(false)
+                    .setMaxLines(1)
+                    .build();
+            float left = layout.getLineLeft(0);
+            float right = layout.getLineRight(0);
+            lineWidth = Math.max(1f, right - left);
+            lineCenter = (left + right) * 0.5f;
+            lineBaseline = layout.getLineBaseline(0);
+        }
+
+        void draw(Canvas c, float cx, float baseline, int color, float maxWidth, float scale) {
+            paint.setColor(color);
+            float fit = lineWidth > maxWidth ? (maxWidth / lineWidth) : 1f;
+            float totalScale = fit * scale;
+            c.save();
+            c.translate(cx, baseline);
+            c.scale(totalScale, totalScale);
+            c.translate(-lineCenter, -lineBaseline);
+            layout.draw(c);
+            c.restore();
+        }
+    }
+
+    static CenteredLayout prepareCentered(CharSequence formatted, TextPaint paint) {
+        return new CenteredLayout(formatted, paint);
+    }
+
     private static boolean appendInternal(SpannableStringBuilder out, CharSequence src,
                                           int start, int end, int depth) {
         boolean changed = false;
@@ -136,8 +174,28 @@ final class FormulaText {
                     continue;
                 }
             }
-            // Layer 1: <baseChar> + <topCombiningMark>.
-            if (i + 1 < end && isTopMark(src.charAt(i + 1)) && !isCombiningMark(ch)) {
+            // Layer 1: <baseCodePoint> + <topCombiningMark> (preserve UTF-16 surrogate pairs).
+            if (Character.isHighSurrogate(ch) && i + 1 < end && Character.isLowSurrogate(src.charAt(i + 1))) {
+                char low = src.charAt(i + 1);
+                if (i + 2 < end && isTopMark(src.charAt(i + 2))) {
+                    char mark = src.charAt(i + 2);
+                    int spanStart = out.length();
+                    out.append(ch).append(low).append(mark);
+                    out.setSpan(new OverMarkSpan(new String(new char[]{ch, low}), mark), spanStart, out.length(), SPAN_FLAGS);
+                    changed = true;
+                    i += 3;
+                    lastWasScriptEnd = false;
+                    lastWasOverMark = true;
+                    continue;
+                }
+                out.append(ch).append(low);
+                i += 2;
+                lastWasScriptEnd = false;
+                lastWasOverMark = false;
+                continue;
+            }
+            if (i + 1 < end && isTopMark(src.charAt(i + 1)) && !isCombiningMark(ch)
+                    && !Character.isWhitespace(ch) && !Character.isISOControl(ch)) {
                 char mark = src.charAt(i + 1);
                 int spanStart = out.length();
                 out.append(ch).append(mark);
@@ -198,10 +256,25 @@ final class FormulaText {
         }
 
         if (!isSup) {
-            // 3. Unbraced alphanumeric/Greek run [A-Za-z0-9\u0370-\u03FF]{1,8}
+            // 3. Unbraced subscript run: stop numeric subscripts before letters (H_2O, Fe_2O_3)
+            // and stop lowercase-led subscripts before a new uppercase element (Li_xCoO_2).
             int j = opIdx + 1;
-            while (j < limitEnd && j - (opIdx + 1) < 8 && isScriptWordChar(src.charAt(j))) {
-                j++;
+            if (isDigit(next)) {
+                while (j < limitEnd && j - (opIdx + 1) < 8 && isDigit(src.charAt(j))) {
+                    j++;
+                }
+            } else if (isScriptWordChar(next)) {
+                boolean startedLower = isAsciiLower(next);
+                boolean seenDigit = false;
+                while (j < limitEnd && j - (opIdx + 1) < 8 && isScriptWordChar(src.charAt(j))) {
+                    char cj = src.charAt(j);
+                    if (j > opIdx + 1) {
+                        if (startedLower && isAsciiUpper(cj)) break;
+                        if (seenDigit && !isDigit(cj)) break;
+                    }
+                    if (isDigit(cj)) seenDigit = true;
+                    j++;
+                }
             }
             if (j > opIdx + 1) {
                 return new ScriptMatch(opIdx + 1, j, j);
@@ -260,20 +333,27 @@ final class FormulaText {
             baseIdx--;
             prev = src.charAt(baseIdx);
         }
+        if (prev == ')' || prev == ']') return true;
         if (prev == '*' || prev == '\u2032' || isSuperSubDigit(prev)) {
             return baseIdx > limitStart && isLetterOrGreek(src.charAt(baseIdx - 1));
         }
         if (!isLetterOrGreek(prev)) return false;
-        // Reject snake_case identifiers with >= 3 contiguous ASCII letters before '_'.
+        // Reject snake_case identifiers with >= 3 contiguous ASCII letters before '_',
+        // while still allowing mixed-case chemical formulas followed by a digit (e.g. CoO_2, KMnO_4, CaCl_2).
         int asciiRun = 0;
+        boolean hasUpper = false, hasLower = false;
         for (int k = baseIdx; k >= limitStart; k--) {
             char ck = src.charAt(k);
             if (isAsciiLetter(ck)) {
                 asciiRun++;
-                if (asciiRun >= 3) return false;
+                if (isAsciiUpper(ck)) hasUpper = true;
+                else hasLower = true;
             } else {
                 break;
             }
+        }
+        if (asciiRun >= 3) {
+            return hasUpper && hasLower && opIdx + 1 < src.length() && isDigit(src.charAt(opIdx + 1));
         }
         return true;
     }
@@ -317,8 +397,20 @@ final class FormulaText {
                 || c == '\u2248' || c == '\u2260' || c == '"' || c == '\'';
     }
 
+    private static boolean isDigit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
+    private static boolean isAsciiLower(char c) {
+        return c >= 'a' && c <= 'z';
+    }
+
+    private static boolean isAsciiUpper(char c) {
+        return c >= 'A' && c <= 'Z';
+    }
+
     private static boolean isAsciiLetter(char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        return isAsciiLower(c) || isAsciiUpper(c);
     }
 
     private static boolean isGreek(char c) {
@@ -445,7 +537,8 @@ final class FormulaText {
             if (fm != null) {
                 paint.getFontMetricsInt(fm);
                 float ts = paint.getTextSize();
-                int reqAscent = (int) Math.floor(topMostInk(paint) - ts * 0.05f);
+                int shift = (paint instanceof TextPaint) ? ((TextPaint) paint).baselineShift : 0;
+                int reqAscent = (int) Math.floor(topMostInk(paint) - ts * 0.05f) + Math.min(0, shift);
                 if (reqAscent < fm.ascent) fm.ascent = reqAscent;
                 if (reqAscent < fm.top) fm.top = reqAscent;
             }

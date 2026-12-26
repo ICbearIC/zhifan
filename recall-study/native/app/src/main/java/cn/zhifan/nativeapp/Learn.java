@@ -73,7 +73,7 @@ final class Learn {
             labels[i] = Planner.learnModeLabel(m) + " · " + total + " 题（" + tag + "）";
         }
         new GlassSheet(a)
-                .setTitle("学习模式")
+                .setTitle("新学范围")
                 .setSingleChoiceItems(labels, selected, (d, which) -> {
                     if (which < 0 || which >= MODES.length) return;
                     String chosen = MODES[which];
@@ -275,7 +275,7 @@ final class Learn {
                 row.addView(new Motion.Ring(u, chLearned, Math.max(1, chTotal), false), u.dp(23), u.dp(23));
                 row.addView(u.space(13));
                 LinearLayout mid = u.col();
-                TextView tv = u.text("第 " + ch + " 章  " + title, 16, empty ? u.muted : u.ink, true);
+                TextView tv = u.text(Planner.chapterLabel(ch, title, "  "), 16, empty ? u.muted : u.ink, true);
                 tv.setMaxLines(1);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
                 mid.addView(tv);
@@ -681,17 +681,16 @@ final class Learn {
             List<String> excludedForExtras = new ArrayList<>(batchIds);
             variantQuizCount = 0;
             if (!includeVariants) {
-                List<String> variants = Planner.batchConceptVariants(a.bank, a.records(), chapter, batchIds, 2);
+                String activeGoal = Planner.stage(a.bank, a.profile(), a.today()).optString("goal");
+                int probeLimit = Planner.modeLearnVariantProbeLimit(activeGoal);
+                List<String> variants = Planner.batchConceptVariants(a.bank, a.records(), chapter, batchIds, probeLimit);
                 variantQuizCount = variants.size();
-                if (!variants.isEmpty()) {
-                    int vPos = Math.min(quizQueue.size(), 1);
-                    quizQueue.add(vPos, new QuizTurn(variants.get(0), 0, false, false, true));
-                    excludedForExtras.add(variants.get(0));
-                    if (variants.size() > 1) {
-                        int vPos2 = Math.max(vPos + 1, quizQueue.size() - 1);
-                        quizQueue.add(vPos2, new QuizTurn(variants.get(1), 0, false, false, true));
-                        excludedForExtras.add(variants.get(1));
-                    }
+                for (int vi = 0; vi < variants.size(); vi++) {
+                    String vid = variants.get(vi);
+                    int vPos = vi == 0 ? Math.min(quizQueue.size(), 1)
+                            : Math.max(1, Math.min(quizQueue.size() - 1, quizQueue.size() - vi));
+                    quizQueue.add(vPos, new QuizTurn(vid, 0, false, false, true));
+                    excludedForExtras.add(vid);
                 }
             }
             List<String> rollbacks = Planner.chapterRollbackCards(a.bank, a.state, chapter, excludedForExtras, 2, System.currentTimeMillis());
@@ -1228,7 +1227,7 @@ final class Learn {
                 u.rule(card, 0);
                 JSONArray topics = a.bank.optJSONArray("topics");
                 int ch = q.optInt("ch", 1);
-                String chapterText = join("第 " + ch + " 章", topics == null ? "" : topics.optString(Math.max(0, ch - 1)));
+                String chapterText = Planner.chapterLabel(ch, topics == null ? "" : topics.optString(Math.max(0, ch - 1)), "  ·  ");
                 if (q.optBoolean("key")) chapterText += "  ★ 重点";
                 TextView chapterLabel = u.text(chapterText, 13, u.muted, false);
                 chapterLabel.setMaxLines(2);
@@ -1533,7 +1532,7 @@ final class Learn {
                     }
                 }
                 String letter = String.valueOf((char) ('A' + displayIdx));
-                String label = t.hesitant ? "已标为模糊 · 明日复测" : right ? "已过关" : "错题稍后重测 · 正解 " + letter;
+                String label = t.hesitant ? "已标为模糊 · 1 小时后复测" : right ? "已过关" : "错题稍后重测 · 正解 " + letter;
                 int color = t.hesitant ? u.amber : right ? u.green : u.red;
                 TextView result = u.text(label, 15, color, true);
                 verdictLabel = result;
@@ -1600,7 +1599,7 @@ final class Learn {
                     }
                 }
                 LinearLayout nav = u.row();
-                TextView toChapters = u.button("回章节列表", false, () -> a.endLearning(true));
+                TextView toChapters = u.button("回章节列表", false, () -> a.endLearningToChapters());
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f);
                 lp.rightMargin = u.dp(10);
                 nav.addView(toChapters, lp);

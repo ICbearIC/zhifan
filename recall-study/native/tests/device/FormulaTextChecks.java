@@ -33,6 +33,7 @@ public final class FormulaTextChecks {
         }
     }
 
+    @SuppressWarnings("unchecked")
     private static <T> T[] spans(CharSequence cs, Class<T> cls) {
         if (!(cs instanceof Spanned)) return (T[]) java.lang.reflect.Array.newInstance(cls, 0);
         return ((Spanned) cs).getSpans(0, cs.length(), cls);
@@ -151,6 +152,43 @@ public final class FormulaTextChecks {
         check(hasScript(muCu, false, "m") && !hasScript(muCu, false, "Cu"), "μ_m(Cu) 不误伤括号参数");
         CharSequence iABiao = FormulaText.format("I_A表示电流");
         check(hasScript(iABiao, false, "A") && !hasScript(iABiao, false, "A表"), "I_A表示 只下标 A");
+
+        // Chemical formulas & parenthesized subscripts.
+        CharSequence h2o = FormulaText.format("H_2O");
+        check("H2O".equals(h2o.toString()) && hasScript(h2o, false, "2") && !hasScript(h2o, false, "2O"), "H_2O 仅下标数字 2");
+        CharSequence fe2o3 = FormulaText.format("Fe_2O_3");
+        check("Fe2O3".equals(fe2o3.toString()) && hasScript(fe2o3, false, "2") && hasScript(fe2o3, false, "3"), "Fe_2O_3 双下标正确切分");
+        CharSequence c6h12o6 = FormulaText.format("C_6H_12O_6");
+        check("C6H12O6".equals(c6h12o6.toString()) && hasScript(c6h12o6, false, "6") && hasScript(c6h12o6, false, "12"), "C_6H_12O_6 连续下标");
+        CharSequence lixcoo2 = FormulaText.format("Li_xCoO_2");
+        check("LixCoO2".equals(lixcoo2.toString()) && hasScript(lixcoo2, false, "x") && hasScript(lixcoo2, false, "2"), "Li_xCoO_2 字母下标遇到大写元素截断");
+        CharSequence kAlpha1 = FormulaText.format("K_α1");
+        check(hasScript(kAlpha1, false, "α1"), "K_α1 希腊字母加数字下标");
+        CharSequence caoh2 = FormulaText.format("Ca(OH)_2");
+        check("Ca(OH)2".equals(caoh2.toString()) && hasScript(caoh2, false, "2"), "Ca(OH)_2 右括号下标");
+        CharSequence nh42so4 = FormulaText.format("(NH_4)_2SO_4");
+        check("(NH4)2SO4".equals(nh42so4.toString()) && hasScript(nh42so4, false, "4") && hasScript(nh42so4, false, "2"), "(NH_4)_2SO_4 复合括号下标");
+        CharSequence dgT = FormulaText.format("(ΔG)_T");
+        check("(ΔG)T".equals(dgT.toString()) && hasScript(dgT, false, "T"), "(ΔG)_T 右括号字母下标");
+
+        // Surrogate-pair base with top combining mark.
+        CharSequence mathVec = FormulaText.format("\uD835\uDC4E\u20D7");
+        FormulaText.OverMarkSpan[] mathMarks = spans(mathVec, FormulaText.OverMarkSpan.class);
+        check(mathMarks.length == 1 && "\uD835\uDC4E".equals(mathMarks[0].base), "数学代理对字母顶标不被拆断");
+
+        // Superscript-nested overmark accounts for negative baselineShift.
+        CharSequence supVec = FormulaText.format("x^{a\u20D7}");
+        check(hasScript(supVec, true, "a\u20D7") && spans(supVec, FormulaText.OverMarkSpan.class).length == 1, "x^{a⃗} 上标嵌套顶标");
+        TextPaint shiftPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        shiftPaint.setTextSize(40f);
+        Paint.FontMetricsInt fmNoShift = new Paint.FontMetricsInt();
+        Paint.FontMetricsInt fmShifted = new Paint.FontMetricsInt();
+        FormulaText.OverMarkSpan vecSpan = new FormulaText.OverMarkSpan("a", '\u20D7');
+        shiftPaint.baselineShift = 0;
+        vecSpan.getSize(shiftPaint, "a\u20D7", 0, 2, fmNoShift);
+        shiftPaint.baselineShift = -12;
+        vecSpan.getSize(shiftPaint, "a\u20D7", 0, 2, fmShifted);
+        check(fmShifted.ascent < fmNoShift.ascent, "OverMarkSpan 负 baselineShift 向上扩展 ascent");
 
         // 6. ClozeText integration with combining mark and subscript.
         Ui u = new Ui(c, Ui.LIGHT);

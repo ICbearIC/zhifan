@@ -1,6 +1,6 @@
 # 知返 · 版本改动历史（CHANGELOG）
 
-本文件基于工作区内实际留存的 **28 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.2.5`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
+本文件基于工作区内实际留存的 **30 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.2.7`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
 
 > **归档说明**
 > 1. **`1.2.0` → `1.6.3` 无中间归档**：`1.2.0`（`versionCode 5`）至 `1.6.3`（`versionCode 14`）之间未留存中间版本包，`1.6.3` 条目汇总了相对 `1.2.0` 的累积变更。
@@ -13,6 +13,8 @@
 
 | 版本 | versionCode | 时间（本地文件） | 形态与包名 | 核心主题 | 归档产物 |
 | :--- | :---: | :--- | :--- | :--- | :--- |
+| [2.2.7](#227) | 42 | 2026-12-26 15:07 | 原生 Android (`cn.zhifan.nativeapp`) | 零门槛「免费 AI 制题」三步向导、剪贴板自动识别导入、退出动画按实点方向收拢、DeepSeek 预设与多代码块解析修复 | [APK](知返-原生版-2.2.7.apk)（无 ZIP） |
+| [2.2.6](#226) | 41 | 2026-12-26 14:03 | 原生 Android (`cn.zhifan.nativeapp`) | 三种学习目标深度分化、闹钟级离线通知加固、八方向液态光波与完整退出、顶栏遮罩加厚、轮廓贴合修复与有机极角天光反光 | [APK](知返-原生版-2.2.6.apk)（无 ZIP） |
 | [2.2.5](#225) | 40 | 2026-12-25 16:30 | 原生 Android (`cn.zhifan.nativeapp`) | 三档学习模式（极速考点/重点精学/完整主干）、题库图文拆存、GlassSwitch 与低功耗呼吸场、精准闹钟提醒及 CI 门禁 | [APK](知返-原生版-2.2.5.apk)（无 ZIP） |
 | [2.2.4](#224) | 39 | 2026-12-24 20:09 | 原生 Android (`cn.zhifan.nativeapp`) | FormulaText 矢量公式与组合符号排版、挖空与制题提示词同步升级、明确不可商用仅供学习声明 | [APK](知返-原生版-2.2.4.apk)（无 ZIP） |
 | [2.2.3](#223) | 38 | 2026-12-24 19:14 | 原生 Android (`cn.zhifan.nativeapp`) | 学习模式全套交互反馈与原生开关统一、宿主底栏/收藏键适配与 MITNC-1.0 + NC 许可切换 | [APK](知返-原生版-2.2.3.apk)（无 ZIP） |
@@ -45,6 +47,28 @@
 ---
 
 ## 原生 Android 版（`cn.zhifan.nativeapp`）
+
+## [2.2.7]
+
+- [知返-原生版-2.2.7.apk](知返-原生版-2.2.7.apk)（`versionCode 42`，2026-12-26 15:07，443,323 字节，0 张内置原图）。通过 APK v2、v3 签名验证，与 `2.2.0–2.2.6` 使用同一证书（`7764fdb43a33b5778df3fa9520263c54223daea9eed557d9bb08b27719ef70ca`），可直接覆盖升级。
+- **SHA-256** `80AB3F387FC260151D6DEE17359B76B418932765CC70520A451E9693037CF36D`
+- **零门槛「用免费 AI 制题」三步向导**（`FilesHub.java`、`AiMaker.java`）：「我的题库」主按钮置顶为「用免费 AI 制题（推荐 · 3 步搞定）」，API 自动分批收至进阶行。向导页提供课程名一键填充、4 枚出题偏好快捷胶囊（`考前抓重点` / `偏重挖空背诵` / `多出选择判断` / `含计算步骤`）、可折叠「贴文字笔记 / 选照片合成 1 个 PDF」工具、一键复制/系统分享转发、`豆包 / DeepSeek / Kimi / 通义千问` 2×2 快捷入口及一键续批指令。
+- **剪贴板自动识别与防呆导入**（`BankIO.java`、`MainActivity.java`、`FilesHub.java`、`BankIOChecks.java`）：切回应用窗口时静默检测剪贴板（屏蔽提示词自身），识别到 AI 题库即在顶部弹出绿色「一键导入」横幅并显示课程名预览；读不到剪贴板时自动弹起多行手动粘贴框；「导入题库文件」误选 PDF/图片/PPT/Word 时弹窗引导去免费 AI 向导。
+- **解析容错与 API 预设修复**（`BankIO.java`、`AiMaker.java`）：修复 `BankIO.FENCE` 在多代码块（如 ```` ```text ```` + ```` ```json ````）下错配闭合反引号的 Bug；新增 `looksTruncatedJson()` 识别超长截断并给出「复制纠错话术发给 AI」（自动建议减至每批 10 题）；修复 DeepSeek 无效预设 `"deepseek-flash"` → `"deepseek-chat"`，补齐 6 组识图/文字预设、可折叠小白领 Key 指引与测试连接后一键「保存并使用」。
+- **退出动画按实际操作收拢**（`RevealHost.java`）：移除旧入口坐标栈 `originStack`，改为实时追踪触控点击（返回/保存/完成/关闭钮）与系统左右 `12%` 边缘侧滑返回起点（物理/无触控返回默认收向左上角 `<`、`Photos` 收向右下角关闭钮），并保留中途打断反向衔接，彻底解决列表滚动或按钮位移后退出方向跑偏的问题。
+- **验证**：`node tests/ci-checks.cjs` 6/6 全过（`BankIOChecks (core): 59 passed`）；`build.ps1` 正式签名包通过 v2/v3 校验；MuMu「测试用」通过 `-e unitOnly true` 与实机录屏/截图核验。
+
+## [2.2.6]
+
+- [知返-原生版-2.2.6.apk](知返-原生版-2.2.6.apk)（`versionCode 41`，2026-12-26 14:03，435,131 字节，0 张内置原图）。通过 APK v2、v3 签名验证，与 `2.2.0–2.2.5` 使用同一证书（`7764fdb43a33b5778df3fa9520263c54223daea9eed557d9bb08b27719ef70ca`），可直接覆盖升级。
+- **SHA-256** `2864D620E0EB78F49142E5F3010251E74FB3D8DE111303BE640681F37EF31773`
+- **三种学习目标深度分化**（`Planner.java`、`Learn.java`、`Practice.java`、`Pages.java`、`PlannerChecks.java`）：为 `考前冲刺`、`长期记忆`、`解题训练` 接入差异化调度权重与留存目标；考前 `≤7` 天自动拉取易忘风险已学卡并显示 `考前易忘` 标识；解题模式新增实时 `00:00` 计时与 `"卡壳了？看提示"`；首页、模式抽屉与设置页同步展示当前策略说明与实时规则卡片。
+- **后台关闭应用离线通知加固**（`Notifier.java`、`ReminderBootReceiver.java`、`AndroidManifest.xml`、`MainActivity.java`、`Pages.java`）：调度升级为 `AlarmManager.setAlarmClock`（带精准闹钟回退），配置写入统一改用 `.commit()` 同步落盘，补齐 `QUICKBOOT_POWERON` 广播及 `ensureChannels`、电池无限制与精准闹钟设置引导（零新增权限）。
+- **八方向液态光波与完整退出转场**（`RevealHost.java`、`EdgeBeam.java`、`WindowWave.java`）：将页面波纹开合扩展为上下左右 + 四斜角共 8 个方向，新增零分配 `EdgeBeam.drawCorner(...)` 与纵/斜向折射网格；修复退出波纹中途截断问题，关闭时按原方向完整全行程回缩。
+- **子页顶栏遮罩与悬浮胶囊加厚**（`MainActivity.java`）：`TopScrim` 扩至 `98dp` 四段渐变，返回圆标底衬补齐至 `44dp` 并提高滚动满态不透明度，同步加厚浅色 `HeaderPillDrawable` 玻璃底面，消除上滑透字重叠。
+- **折叠与光效轮廓贴合修复**（`FoldRim.java`、`Motion.java`、`FrameLight.java`、`ButtonLens.java`、`Liquid.java`、`Pages.java`、`MainActivity.java`）：统一半径参数化轮廓与递归圆角解析，修复标题抽屉、`GlassSheet` 弹层及任务折叠面板的蓝光错位与多余内弧。
+- **有机极角天光反光与防滑动乱窜**（`GlassLight.java`、`Surface.java`、`MainActivity.java`）：将机械匀速转圈升级为双路慢速极角天光游走（五次 smootherstep 缓动 + 慢速无理谐波 + 错峰微闪），彻底消除原点奇点 `180°` 甩翻与径向瞬移；分离滚动拖拽与静止按压（`>12dp` 关闭指尖磁吸），加入低通滤波惯性倾角 `scrollTilt` 并柔化展宽反光椭圆。
+- **验证**：`node tests/ci-checks.cjs` 6/6 全过（含 4 处版本同步、零应用 `R.*`、Java 8 扁平编译、6 套 Host JVM 单测与 60/90/120 Hz 弹簧对拍）；`build.ps1` 正式签名包通过 v2/v3 校验；MuMu「测试用」与真机 `V2509A`（Android 16）覆盖升级验证通过。
 
 ## [2.2.5]
 

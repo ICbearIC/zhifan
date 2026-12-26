@@ -114,6 +114,12 @@ public final class UpdateChecks {
         }
         test(rejectedDraft, "reject draft release");
 
+        // versionCode-only manifests compare numerically instead of treating "build N" as 0
+        Updater.ReleaseInfo codeOnlyNewer = Updater.parse("{\"versionCode\":45}", "Custom", "2.2.5", 40);
+        test(codeOnlyNewer.hasUpdate && "build 45".equals(codeOnlyNewer.versionName), "versionCode-only newer manifest detected");
+        Updater.ReleaseInfo codeOnlySame = Updater.parse("{\"versionCode\":40}", "Custom", "2.2.5", 40);
+        test(!codeOnlySame.hasUpdate, "versionCode-only equal manifest not newer");
+
         // 7. Multi-source fallback via fake Transport
         List<Updater.Source> testSources = Arrays.asList(
                 new Updater.Source("S1", "https://s1.invalid/version.json"),

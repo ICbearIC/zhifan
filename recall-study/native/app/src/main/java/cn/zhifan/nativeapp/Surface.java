@@ -14,11 +14,12 @@ final class Surface extends GradientDrawable {
     private final Matrix poolMatrix;
     private final Paint liveRim=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint liveOpp=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint liveGlint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint livePool=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix liveMat=new Matrix();
-    private final float[] sample=new float[4];
+    private final float[] sample=new float[8];
     private final Runnable tick=this::invalidateSelf;
-    private RadialGradient liveRimGrad,liveOppGrad,livePoolGrad;
+    private RadialGradient liveRimGrad,liveOppGrad,liveGlintGrad,livePoolGrad;
     private View host;
     private View.OnAttachStateChangeListener attachListener;
     private final Ui ui;
@@ -34,9 +35,11 @@ final class Surface extends GradientDrawable {
         ui=u;corner=radius;this.accent=accent;this.base=base;
         setCornerRadius(corner);
         liveRim.setStyle(Paint.Style.STROKE);
-        liveRim.setStrokeWidth(Math.max(1f,u.density*1.25f));
+        liveRim.setStrokeWidth(Math.max(1f,u.density*1.20f));
         liveOpp.setStyle(Paint.Style.STROKE);
         liveOpp.setStrokeWidth(Math.max(1f,u.density*0.95f));
+        liveGlint.setStyle(Paint.Style.STROKE);
+        liveGlint.setStrokeWidth(Math.max(1f,u.density*1.05f));
         finish=accent==0&&!u.dark?new GlassFinish(u,base,base==u.bg?GlassFinish.WELL:GlassFinish.PAPER):null;
         if(finish!=null){
             face=keyPool=bouncePool=null;poolMatrix=null;
@@ -92,33 +95,42 @@ final class Surface extends GradientDrawable {
         float[] gStops=new float[]{0f,.30f,.64f,1f};
         if(accent==0){
             liveRimGrad=new RadialGradient(0f,0f,1f,
-                    dark?new int[]{0xbceef8ff,0x6eaad8ff,0x1e60a8ff,0x0060a8ff}
-                        :new int[]{0xffffffff,0xa274b8f8,0x364a92e0,0x004a92e0},
+                    dark?new int[]{0x98e4f3ff,0x529ad0ff,0x165a9ce8,0x005a9ce8}
+                        :new int[]{0xf4ffffff,0x8c84c2fa,0x284e94e0,0x004e94e0},
                     gStops,Shader.TileMode.CLAMP);
             liveOppGrad=new RadialGradient(0f,0f,1f,
-                    dark?new int[]{0x5c7ec2ff,0x2c5c9ee8,0x0a4078c8,0x004078c8}
-                        :new int[]{0x8c4e8cd8,0x464e8cd8,0x124e8cd8,0x004e8cd8},
+                    dark?new int[]{0x6e68b4ff,0x364f8ae0,0x0e3e68c0,0x003e68c0}
+                        :new int[]{0x82589ce8,0x3c5c98e0,0x104c84d0,0x004c84d0},
+                    gStops,Shader.TileMode.CLAMP);
+            liveGlintGrad=new RadialGradient(0f,0f,1f,
+                    dark?new int[]{0xdcf2fbff,0x64a8dcff,0x1464a8ff,0x0064a8ff}
+                        :new int[]{0xffffffff,0x98caeaff,0x1c68b4ff,0x0068b4ff},
                     gStops,Shader.TileMode.CLAMP);
             livePoolGrad=new RadialGradient(0f,0f,1f,
-                    dark?new int[]{0x229ad4ff,0x0e6cb6ff,0x044b98ff,0x004b98ff}
-                        :new int[]{0x46ffffff,0x2268b8f8,0x084a98e8,0x004a98e8},
+                    dark?new int[]{0x1888c8ff,0x0958a2ee,0x024286e0,0x004286e0}
+                        :new int[]{0x3effffff,0x1c70b8f8,0x064894e6,0x004894e6},
                     gStops,Shader.TileMode.CLAMP);
         }else{
-            int rimCol=Ui.alpha(ui.mix(accent,Color.WHITE,dark?.72f:.78f),dark?172:208);
-            int oppCol=Ui.alpha(accent,dark?98:82);
-            int poolCol=Ui.alpha(ui.mix(accent,Color.WHITE,dark?.32f:.42f),dark?16:12);
+            int rimCol=Ui.alpha(ui.mix(accent,Color.WHITE,dark?.72f:.78f),dark?156:196);
+            int oppCol=Ui.alpha(accent,dark?92:78);
+            int glintCol=Ui.alpha(ui.mix(accent,Color.WHITE,dark?.86f:.92f),dark?212:240);
+            int poolCol=Ui.alpha(ui.mix(accent,Color.WHITE,dark?.32f:.42f),dark?14:11);
             liveRimGrad=new RadialGradient(0f,0f,1f,
-                    new int[]{rimCol,Ui.alpha(rimCol,dark?92:108),Ui.alpha(accent,dark?26:28),rimCol&0x00ffffff},
+                    new int[]{rimCol,Ui.alpha(rimCol,dark?80:98),Ui.alpha(accent,dark?22:24),rimCol&0x00ffffff},
                     gStops,Shader.TileMode.CLAMP);
             liveOppGrad=new RadialGradient(0f,0f,1f,
-                    new int[]{oppCol,Ui.alpha(accent,dark?46:38),Ui.alpha(accent,dark?12:10),oppCol&0x00ffffff},
+                    new int[]{oppCol,Ui.alpha(accent,dark?42:34),Ui.alpha(accent,dark?10:8),oppCol&0x00ffffff},
+                    gStops,Shader.TileMode.CLAMP);
+            liveGlintGrad=new RadialGradient(0f,0f,1f,
+                    new int[]{glintCol,Ui.alpha(glintCol,dark?90:108),Ui.alpha(accent,dark?20:22),glintCol&0x00ffffff},
                     gStops,Shader.TileMode.CLAMP);
             livePoolGrad=new RadialGradient(0f,0f,1f,
-                    new int[]{poolCol,Ui.alpha(poolCol,dark?8:6),Ui.alpha(poolCol,dark?2:2),poolCol&0x00ffffff},
+                    new int[]{poolCol,Ui.alpha(poolCol,dark?7:5),Ui.alpha(poolCol,dark?2:2),poolCol&0x00ffffff},
                     gStops,Shader.TileMode.CLAMP);
         }
         liveRim.setShader(liveRimGrad);
         liveOpp.setShader(liveOppGrad);
+        liveGlint.setShader(liveGlintGrad);
         livePool.setShader(livePoolGrad);
         livePool.setDither(true);
     }
@@ -249,40 +261,58 @@ final class Surface extends GradientDrawable {
         Rect b=getBounds();
         int w=b.width(),h=b.height(),a=getAlpha();
         if(w<=0||h<=0||a<=0)return;
-        ui.light.sample(host,sample);
-        float dirX=sample[0],dirY=sample[1],energy=sample[2],glow=sample[3];
-        float gain=(a/255f)*(.30f+.70f*energy);
+        ui.light.sampleSurface(host,sample);
+        float p1x=sample[0],p1y=sample[1],p1Energy=sample[2],p1Spread=sample[3];
+        float p2x=sample[4],p2y=sample[5],p2Energy=sample[6],glint=sample[7];
+        float baseVis=a/255f;
         float cx=b.left+w*.5f,cy=b.top+h*.5f;
+        float ang1=(float)Math.toDegrees(Math.atan2(p1y,p1x))+90f;
+        float ang2=(float)Math.toDegrees(Math.atan2(p2y,p2x))+90f;
 
         if(accent==0){
-            liveMat.setScale(Math.max(w*.64f,120f*ui.density),Math.max(h*.88f,110f*ui.density));
-            liveMat.postTranslate(cx+dirX*w*.54f,cy+dirY*h*.54f);
+            liveMat.setScale(Math.max(w*.56f,108f*ui.density)*p1Spread,Math.max(h*.72f,86f*ui.density));
+            liveMat.postRotate(ang1);
+            liveMat.postTranslate(cx+p1x*w*.50f,cy+p1y*h*.50f);
             livePoolGrad.setLocalMatrix(liveMat);
-            livePool.setAlpha(Math.min(255,Math.round(255f*gain*(.48f+.52f*glow))));
+            livePool.setAlpha(Math.min(255,Math.round(255f*baseVis*(0.16f+0.72f*p1Energy))));
             c.drawRoundRect(b.left,b.top,b.right,b.bottom,corner,corner,livePool);
         }else if(h<ui.dp(90)){
-            liveMat.setScale(Math.max(w*.46f,52f*ui.density),Math.max(h*.52f,42f*ui.density));
-            liveMat.postTranslate(cx+dirX*w*.38f,cy+dirY*h*.34f);
+            liveMat.setScale(Math.max(w*.44f,52f*ui.density)*p1Spread,Math.max(h*.48f,38f*ui.density));
+            liveMat.postRotate(ang1);
+            liveMat.postTranslate(cx+p1x*w*.38f,cy+p1y*h*.34f);
             livePoolGrad.setLocalMatrix(liveMat);
-            livePool.setAlpha(Math.min(255,Math.round(255*gain)));
+            livePool.setAlpha(Math.min(255,Math.round(255f*baseVis*(0.16f+0.72f*p1Energy))));
             c.drawRoundRect(b.left,b.top,b.right,b.bottom,corner,corner,livePool);
         }
 
         float ri=liveRim.getStrokeWidth()*.5f;
-        liveMat.setScale(Math.max(w*.54f,76f*ui.density),Math.max(h*.58f,54f*ui.density));
-        liveMat.postTranslate(cx+dirX*w*.49f,cy+dirY*h*.49f);
+        liveMat.setScale(Math.max(w*.50f,76f*ui.density)*p1Spread,Math.max(h*.34f,30f*ui.density));
+        liveMat.postRotate(ang1);
+        liveMat.postTranslate(cx+p1x*w*.50f,cy+p1y*h*.50f);
         liveRimGrad.setLocalMatrix(liveMat);
-        liveRim.setAlpha(Math.min(255,Math.round(255*gain*(ui.dark?.88f:.96f))));
+        liveRim.setAlpha(Math.min(255,Math.round(255f*baseVis*(0.14f+0.78f*p1Energy)*(ui.dark?.86f:.94f))));
         float rr=Math.max(0f,corner-ri);
         c.drawRoundRect(b.left+ri,b.top+ri,b.right-ri,b.bottom-ri,rr,rr,liveRim);
 
         float oi=liveOpp.getStrokeWidth()*.5f;
-        liveMat.setScale(Math.max(w*.44f,56f*ui.density),Math.max(h*.48f,42f*ui.density));
-        liveMat.postTranslate(cx-dirX*w*.49f,cy-dirY*h*.49f);
+        liveMat.setScale(Math.max(w*.46f,66f*ui.density),Math.max(h*.32f,28f*ui.density));
+        liveMat.postRotate(ang2);
+        liveMat.postTranslate(cx+p2x*w*.50f,cy+p2y*h*.50f);
         liveOppGrad.setLocalMatrix(liveMat);
-        liveOpp.setAlpha(Math.min(255,Math.round(255*gain*.66f)));
+        liveOpp.setAlpha(Math.min(255,Math.round(255f*baseVis*(0.08f+0.64f*p2Energy))));
         float or=Math.max(0f,corner-oi);
         c.drawRoundRect(b.left+oi,b.top+oi,b.right-oi,b.bottom-oi,or,or,liveOpp);
+
+        if(glint>0.02f){
+            float gi=liveGlint.getStrokeWidth()*.5f;
+            liveMat.setScale(Math.max(w*.26f,42f*ui.density),Math.max(h*.18f,16f*ui.density));
+            liveMat.postRotate(ang1);
+            liveMat.postTranslate(cx+p1x*w*.50f,cy+p1y*h*.50f);
+            liveGlintGrad.setLocalMatrix(liveMat);
+            liveGlint.setAlpha(Math.min(255,Math.round(255f*baseVis*glint*(ui.dark?.76f:.88f))));
+            float gr=Math.max(0f,corner-gi);
+            c.drawRoundRect(b.left+gi,b.top+gi,b.right-gi,b.bottom-gi,gr,gr,liveGlint);
+        }
     }
     private void stroke(Canvas c,Paint p){
         Rect b=getBounds();float inset=p.getStrokeWidth()*.5f;

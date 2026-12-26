@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
@@ -46,8 +47,15 @@ final class ClozeText extends TextView {
     private ClozeFlame flame;
     private final Paint number = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint ghostPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Rect visibleRect = new Rect();
+    private final boolean hasHiddenGaps;
     private long flashStart, coverStart;
     private boolean flashing, covering;
+    private final Runnable lightTick = () -> {
+        if (!flashing && !covering && isShown() && getWindowVisibility() == VISIBLE && getLocalVisibleRect(visibleRect)) {
+            invalidate();
+        }
+    };
     private int coverCount;
     private float coverElapsedMs;
     private int answerAlpha = 255;
@@ -107,6 +115,11 @@ final class ClozeText extends TextView {
             after = m.end();
         }
         FormulaText.append(text, source, after, source.length());
+        boolean hidden = false;
+        for (int i = 0; i < gaps.size(); i++) {
+            if (!gaps.get(i).visible) { hidden = true; break; }
+        }
+        hasHiddenGaps = hidden;
         setText(text, BufferType.SPANNABLE);
         setMovementMethod(LinkMovementMethod.getInstance());
         setLongClickable(false);
@@ -119,6 +132,7 @@ final class ClozeText extends TextView {
         final boolean visible;
         final String answer;
         final CharSequence formattedAnswer;
+        FormulaText.CenteredLayout ghostLayout;
         boolean flash, cover;
         int coverOrder;
         float x, baseline, half;
@@ -210,6 +224,19 @@ final class ClozeText extends TextView {
         }
     }
 
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (ui.glass && hasHiddenGaps && ui.light != null) ui.light.register(this, lightTick);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        if (ui.light != null) ui.light.unregister(this, lightTick);
+        flashing = false;
+        covering = false;
+        flame = null;
+        super.onDetachedFromWindow();
+    }
+
     @Override public void onVisibilityAggregated(boolean visible) {
         super.onVisibilityAggregated(visible);
         if (visible) invalidate();
@@ -231,8 +258,7 @@ final class ClozeText extends TextView {
         if (!motion || coverElapsedMs >= totalCoverMs) {
             covering = false;
         }
-        float seconds = motion ? (now % 60000L) * .001f : 0;
-        boolean idle = false;
+        float seconds = !motion ? 0f : ((!flashing && !covering && ui.light != null) ? ui.light.phaseSec() : (now % 60000L) * .001f);
         c.save();
         c.translate(getTotalPaddingLeft(), getTotalPaddingTop());
         for (int i = 0; i < gaps.size(); ++i) {
@@ -240,7 +266,6 @@ final class ClozeText extends TextView {
             if (!g.visible) {
                 if (covering && g.cover) drawCoverGap(c, g, seconds, coverProgress(g));
                 else drawGap(c, g, seconds);
-                idle = true;
             } else if (flashing && g.flash) {
                 unlock(c, g, age);
             }
@@ -251,9 +276,8 @@ final class ClozeText extends TextView {
         answerAlpha = flashing ? Math.round(255*WindowWave.ramp(age,.08f,.30f)) : 255;
         super.onDraw(c);
         if (covering && motion) drawCoverGhosts(c);
-        if (motion && isShown() && getWindowVisibility() == VISIBLE) {
-            if (flashing || covering) postInvalidateOnAnimation();
-            else if (idle) postInvalidateDelayed(34);
+        if (motion && isShown() && getWindowVisibility() == VISIBLE && (flashing || covering)) {
+            postInvalidateOnAnimation();
         }
     }
 
@@ -402,10 +426,15 @@ final class ClozeText extends TextView {
                 c.drawText(g.answer, 0f, 0f, ghostPaint);
                 c.restore();
             } else {
-                ghostPaint.setColor(Ui.alpha(ui.dark ? 0xff8ceaff : 0xff3cb4ff, Math.round(255f * alpha * .38f)));
-                FormulaText.drawCentered(c, g.formattedAnswer, cx, cy - .6f * d, ghostPaint, slotSpan, shrink * 1.04f);
-                ghostPaint.setColor(Ui.alpha(meltColor, Math.round(255f * alpha)));
-                FormulaText.drawCentered(c, g.formattedAnswer, cx, cy, ghostPaint, slotSpan, shrink);
+                if (g.ghostLayout == null) {
+                    g.ghostLayout = FormulaText.prepareCentered(g.formattedAnswer, ghostPaint);
+                }
+                g.ghostLayout.draw(c, cx, cy - .6f * d,
+                        Ui.alpha(ui.dark ? 0xff8ceaff : 0xff3cb4ff, Math.round(255f * alpha * .38f)),
+                        slotSpan, shrink * 1.04f);
+                g.ghostLayout.draw(c, cx, cy,
+                        Ui.alpha(meltColor, Math.round(255f * alpha)),
+                        slotSpan, shrink);
             }
         }
         c.restore();

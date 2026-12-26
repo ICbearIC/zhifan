@@ -28,7 +28,12 @@ final class FilesHub {
     private int added;
     private String importNotice="";
     private String exportTargetId;
+    private LinearLayout banksClipBanner;
     FilesHub(MainActivity a){this.a=a;images=new Photos(a);ai=new AiMaker(a);}
+    void onWindowFocus(){
+        if(banksClipBanner!=null&&banksClipBanner.isAttachedToWindow())ai.refreshClipBanner(banksClipBanner);
+        ai.onWindowFocus();
+    }
     List<String> photoIds(JSONObject q,boolean question){return images.ids(q,question);}
     void photos(JSONObject q,boolean question){images.show(q,question);}
     static byte[] read(InputStream stream,int mb) throws Exception{
@@ -67,7 +72,10 @@ final class FilesHub {
                 final String message=detail==null?"无法处理文件，请核对内容。":detail.substring(0,Math.min(detail.length(),400));
                 GlassSheet d=new GlassSheet(a).setTitle("操作未完成").setMessage(message).setPositiveButton("知道了",null);
                 if(a.bank==null&&bundledId!=null)d.setNeutralButton("打开内置题库",(v,w)->load(""));
-                else if(issue instanceof IllegalArgumentException)d.setNeutralButton("复制修正指令",(v,w)->copy("请修正刚才的题库，错误信息为「"+message+"」。请保持课程名、题干和所有原题不变，只输出修正后的完整 JSON。"));
+                else if(issue instanceof IllegalArgumentException)d.setNeutralButton("复制纠错话术发给 AI",(v,w)->{
+                    copy("刚才生成的题库导入失败，原因：「"+message+"」。请按原格式修正并重新输出完整合法 JSON（如果上次因为太长被截断，请本批只出 10 题并在「进度」写明下一批起点），不要写解释或多余文字。");
+                    a.toast("已复制纠错话术，原样发给 AI 即可");
+                });
                 d.show();
             });
         });
@@ -105,10 +113,26 @@ final class FilesHub {
             throw e;
         }
     }
+    static long splitImageEncodedBytes(Context ctx,JSONObject bank){
+        JSONObject index=bank==null?null:bank.optJSONObject("imageIndex");
+        if(index==null||index.length()==0)return 0L;
+        String id=bank.optString("id");
+        if(!isValidCourseId(id))return 0L;
+        JSONObject inline=bank.optJSONObject("images");
+        long total=0L;
+        for(Iterator<String> it=index.keys();it.hasNext();){
+            String imgId=it.next();
+            if(!BankIO.isValidImageId(imgId)||(inline!=null&&inline.has(imgId)))continue;
+            File f=imageFile(ctx,id,imgId);
+            if(f.isFile())total+=((f.length()+2L)/3L)*4L+imgId.length()+40L;
+        }
+        return total;
+    }
     /** Stores text metadata in bank-<id>.json and decoded image binaries under bank-images/<id>/*.bin. */
     static JSONObject saveLocalBank(Context ctx,JSONObject data)throws Exception{
         String id=data.optString("id");
         if(!isValidCourseId(id))throw new IllegalArgumentException("课程 ID 无效");
+        BankIO.checkSize(data,splitImageEncodedBytes(ctx,data));
         JSONObject nextIndex=new JSONObject();
         File dir=imageDir(ctx,id);
         JSONObject prevIndex=data.optJSONObject("imageIndex");
@@ -167,7 +191,9 @@ final class FilesHub {
     static JSONObject readLocalBank(Context ctx,String courseId,boolean migrateLegacy)throws Exception{
         if(!isValidCourseId(courseId))return null;
         AtomicFile store=bankFile(ctx,courseId);
-        if(!store.getBaseFile().isFile())return null;
+        File base=store.getBaseFile();
+        File bak=new File(base.getPath()+".bak");
+        if(!base.isFile()&&!bak.isFile())return null;
         byte[] raw=read(store.openRead(),48);
         String text=new String(raw,UTF_8);raw=null;
         JSONObject data=new JSONObject(text);text=null;
@@ -217,6 +243,25 @@ final class FilesHub {
         if(!isValidCourseId(id)||!a.prefs.contains("course."+id))return null;
         return readLocalBank(a,id,true);
     }
+    JSONObject existingByAiTitle(String title)throws Exception{
+        if(title==null)return null;
+        String trimmed=title.trim();
+        if(trimmed.isEmpty())return null;
+        JSONObject byId=existing(BankIO.aiId(trimmed));
+        if(byId!=null)return byId;
+        Map<String,?> all=a.prefs.getAll();
+        for(Map.Entry<String,?> e:all.entrySet()){
+            String k=e.getKey();
+            if(!k.startsWith("course."))continue;
+            String id=k.substring(7);
+            if(!id.startsWith("ai-"))continue;
+            if(trimmed.equals(String.valueOf(e.getValue()))){
+                JSONObject found=existing(id);
+                if(found!=null)return found;
+            }
+        }
+        return null;
+    }
     static List<String> importExternalInbox(Context ctx,String bundledId){
         File dir=ctx.getExternalFilesDir("inbox");
         if(dir==null||!dir.isDirectory())return Collections.emptyList();
@@ -256,7 +301,7 @@ final class FilesHub {
     }
     void load(String id,boolean silent){
         final String[] fallbackNotice={null};
-        final boolean[] inboxUpdated={false};
+        final Set<String> inboxIds=new HashSet<>();
         work(silent?null:GlassSheet.busy(a),()->{
             JSONObject builtin=null;
             if(bundledId==null||id.equals(bundledId)||id.isEmpty()){
@@ -265,7 +310,7 @@ final class FilesHub {
             String targetId=id;
             List<String> inboxImported=importExternalInbox(a,bundledId);
             if(!inboxImported.isEmpty()){
-                inboxUpdated[0]=true;
+                inboxIds.addAll(inboxImported);
                 if(targetId.isEmpty()||targetId.equals(bundledId)){
                     targetId=inboxImported.contains("energy-storage")?"energy-storage":inboxImported.get(0);
                 }
@@ -298,7 +343,7 @@ final class FilesHub {
             throw new IOException("这份题库没有保存在本机。");
         },b->{
             a.prefs.edit().putString("selected",b.optString("id")).apply();
-            a.activate(b,inboxUpdated[0]);
+            a.activate(b,inboxIds.contains(b.optString("id")));
             if(fallbackNotice[0]!=null)a.toast(fallbackNotice[0]);
         });
     }
@@ -317,7 +362,7 @@ final class FilesHub {
     void parse(Callable<String> readData,View confirmation){
         work(()->{
             String text=readData.call();String title=BankIO.aiTitle(text);
-            JSONObject existing=title==null?null:existing(BankIO.aiId(title));
+            JSONObject existing=title==null?null:existingByAiTitle(title);
             JSONObject data=BankIO.parse(text,existing);
             data.remove("photoSet");
             if(data.optString("id").equals(bundledId)){
@@ -384,20 +429,76 @@ final class FilesHub {
         u.pad(tip,6,8,6,0);
         l.addView(tip);
         l.addView(u.gap(14));s=u.card();
-        s.addView(u.text("用 AI 整理题库",19,u.ink,true));s.addView(u.gap(9));
-        s.addView(u.text("可直接接入通用 API（豆包方舟、DeepSeek、OpenAI 等）一键制题，也可复制提示词发给豆包后粘贴结果。",15,u.muted,false));s.addView(u.gap(17));
-        s.addView(u.clearButton("AI 直接制题（API）",()->a.open(ai::makerPage)));s.addView(u.gap(10));
-        s.addView(u.button("复制提示词",false,()->work(()->asset("prompt.txt"),this::copy)));s.addView(u.gap(10));
+        s.addView(u.text("添加新课程题库",19,u.ink,true));s.addView(u.gap(7));
+        s.addView(u.text("不用懂技术或配 API：把讲义发给豆包 / DeepSeek / Kimi，复制结果回来一键导入。",14,u.muted,false));
+        banksClipBanner=u.col();banksClipBanner.setClipChildren(false);banksClipBanner.setClipToPadding(false);
+        s.addView(banksClipBanner);
+        ai.refreshClipBanner(banksClipBanner);
+        s.addView(u.gap(15));
+        s.addView(u.clearButton("用免费 AI 制题（推荐 · 3 步搞定）",()->a.open(ai::guidePage)));s.addView(u.gap(10));
         LinearLayout row=u.row();
-        u.weight(row,u.button("粘贴 AI 结果",false,()->{
-            ClipboardManager cm=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
-            ClipData clip=cm.getPrimaryClip();
-            CharSequence value=clip==null||clip.getItemCount()==0?null:clip.getItemAt(0).getText();
-            if(value==null||value.length()==0){a.toast("请先复制 AI 返回的完整题库");return;}
-            parse(value::toString);
-        }));row.addView(u.space(10));u.weight(row,u.button("导入文件",false,()->pick(IMPORT)));s.addView(row);
+        u.weight(row,u.button("粘贴 AI 结果",false,this::pasteOrPromptImport));
+        row.addView(u.space(10));
+        u.weight(row,u.button("导入题库文件",false,()->pick(IMPORT)));
+        s.addView(row);
+        s.addView(u.gap(10));u.rule(s,0);
+        LinearLayout apiRow=u.row();apiRow.setGravity(Gravity.CENTER_VERTICAL);
+        u.pad(apiRow,8,11,8,11);
+        LinearLayout apiText=u.col();
+        apiText.addView(u.text("AI 直接制题（API 自动分批）",15,u.ink,true));
+        apiText.addView(u.gap(3));
+        apiText.addView(u.text(ai.isConfigured()?"已连接 · "+ai.configuredHost():"适合已有 API Key 的用户",12,ai.isConfigured()?u.green:u.muted,false));
+        u.weight(apiRow,apiText);apiRow.addView(u.space(8));
+        apiRow.addView(u.icon("right",u.muted,15));
+        Liquid.installGhost(u,apiRow,16,0,2,()->a.open(ai::makerPage));
+        LinearLayout.LayoutParams apiLp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        apiLp.leftMargin=-u.dp(8);apiLp.rightMargin=-u.dp(8);
+        s.addView(apiRow,apiLp);
         l.addView(s);l.addView(u.gap(17));l.addView(u.button("导出当前题库（含图）",false,()->{exportTargetId=null;pick(EXPORT);}));l.addView(u.gap(8));
         l.addView(u.button("下载标准 JSON 模板",false,()->pick(TEMPLATE)));return a.pageScroll(l);
+    }
+    void pasteOrPromptImport(){
+        try{
+            ClipboardManager cm=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipData clip=cm==null?null:cm.getPrimaryClip();
+            CharSequence value=clip==null||clip.getItemCount()==0?null:clip.getItemAt(0).getText();
+            if(value!=null&&value.length()>0){
+                final String text=value.toString();
+                parse(()->text);
+                return;
+            }
+        }catch(Exception ignored){}
+        a.toast("未读到剪贴板，请直接粘贴到下方输入框");
+        showPasteSheet();
+    }
+    void showPasteSheet(){
+        Ui u=a.u;
+        LinearLayout box=u.col();u.pad(box,4,6,4,6);
+        EditText input=new EditText(a);
+        input.setHint("长按此处粘贴 AI 回复的整段内容（包含 { ... } 即可，前后有多余解释也没关系）");
+        input.setTextSize(14);
+        input.setTextColor(u.ink);
+        input.setHintTextColor(u.muted);
+        input.setGravity(Gravity.TOP|Gravity.START);
+        input.setMinLines(6);
+        input.setMaxLines(10);
+        input.setBackground(u.well(16));
+        u.pad(input,14,12,14,12);
+        box.addView(input,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+        new GlassSheet(a).setTitle("粘贴 AI 生成的题库").setView(box)
+                .setNegativeButton("取消",null)
+                .setPositiveButton("开始检查",(d,w)->{
+                    final String text=input.getText().toString();
+                    if(text.trim().isEmpty()){a.toast("请先粘贴 AI 返回的题库内容");return;}
+                    parse(()->text);
+                }).show();
+    }
+    private static boolean looksLikeWrongFile(String fileName){
+        if(fileName==null)return false;
+        String lower=fileName.trim().toLowerCase(Locale.ROOT);
+        return lower.endsWith(".pdf")||lower.endsWith(".png")||lower.endsWith(".jpg")
+                ||lower.endsWith(".jpeg")||lower.endsWith(".webp")||lower.endsWith(".ppt")
+                ||lower.endsWith(".pptx")||lower.endsWith(".doc")||lower.endsWith(".docx");
     }
     void courseRow(LinearLayout list,String id,String title,boolean builtin){
         Ui u=a.u;if(list.getChildCount()>0)u.rule(list,0);
@@ -807,9 +908,23 @@ final class FilesHub {
                     String label=name(f);if(urls.containsKey(label))throw new IOException("同名图片请只选择一份");
                     urls.put(label,"data:"+opt.outMimeType+";base64,"+Base64.getEncoder().encodeToString(raw));
                 }
-                return BankIO.bindImages(b,urls);
+                int bound=BankIO.bindImages(b,urls);
+                BankIO.checkSize(b,splitImageEncodedBytes(a,b));
+                return bound;
             },n->{a.toast("已匹配 "+n+" 张图");showImport();});
-        }else if(uri!=null&&code==IMPORT)parse(()->new String(input(uri,48),UTF_8));
+        }else if(uri!=null&&code==IMPORT){
+            String pickedName="";
+            try{pickedName=name(uri);}catch(Exception ignored){}
+            if(looksLikeWrongFile(pickedName)){
+                new GlassSheet(a).setTitle("这不是题库文件")
+                        .setMessage("「导入题库文件」只接收已经整理好的 .json 或 .tsv 题库。\n\n如果你选的是 PPT、PDF 或课堂照片，请点下方去「用免费 AI 制题」转换成题库后再导入。")
+                        .setNegativeButton("知道了",null)
+                        .setPositiveButton("去用免费 AI 制题",(d,w)->a.open(ai::guidePage))
+                        .show();
+                return;
+            }
+            parse(()->new String(input(uri,48),UTF_8));
+        }
         else if(uri!=null&&code==RECORDS){
             work(()->Backup.parse(new String(input(uri,5),UTF_8),a.bank,a.lookup.keySet()),b->
                 new GlassSheet(a).setTitle("导入 "+obj(b,"records").length()+" 道题的记录？")
@@ -818,6 +933,7 @@ final class FilesHub {
         }else if(uri!=null&&(code==EXPORT||code==TEMPLATE||code==PROGRESS)){
             final String target=code==EXPORT?exportTargetId:null;
             if(code==EXPORT)exportTargetId=null;
+            final byte[] progressBytes=code==PROGRESS?Backup.export(a.state).toString().getBytes(UTF_8):null;
             work(()->{
                 if(!"content".equals(uri.getScheme()))throw new IOException("请使用系统文件选择器");
                 try(OutputStream out=a.getContentResolver().openOutputStream(uri,"wt")){
@@ -825,7 +941,7 @@ final class FilesHub {
                     if(code==TEMPLATE){
                         out.write(asset("template.json").getBytes(UTF_8));
                     }else if(code==PROGRESS){
-                        out.write(Backup.export(a.state).toString().getBytes(UTF_8));
+                        out.write(progressBytes);
                     }else{
                         JSONObject tb;
                         if(target==null||target.equals(a.courseId()))tb=a.bank;

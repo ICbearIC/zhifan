@@ -159,7 +159,7 @@ final class Library {
 
     private void styleSelector(TextView label, boolean active) {
         label.setTextColor(active ? u.blue : u.ink);
-        label.setTypeface(label.getTypeface(), active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        label.setTypeface(null, active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         View parent = (View) label.getParent();
         Liquid.setAccent(u, parent, active ? u.blue : 0, 18);
         u.pad(parent, 14, 0, 12, 0);

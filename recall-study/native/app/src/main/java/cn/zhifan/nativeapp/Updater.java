@@ -32,8 +32,8 @@ final class Updater {
     private static final String KEY_LAST_CODE = "update.lastCode";
     private static final String KEY_LAST_SOURCE = "update.lastSource";
     private static final String KEY_LAST_HAS_UPDATE = "update.lastHasUpdate";
-    private static final String FALLBACK_VERSION_NAME = "2.2.5";
-    private static final int FALLBACK_VERSION_CODE = 40;
+    private static final String FALLBACK_VERSION_NAME = "2.2.7";
+    private static final int FALLBACK_VERSION_CODE = 42;
     private static final int MAX_CHANGELOG_LEN = 2000;
 
     private Updater() {}
@@ -323,17 +323,15 @@ final class Updater {
         if (versionName.isEmpty() && versionCode <= 0) {
             throw new IllegalArgumentException("缺少有效的版本号字段");
         }
-        if (versionName.isEmpty()) {
-            versionName = "build " + versionCode;
-        }
+        boolean hasUpdate = isNewer(currentName, currentCode, versionName, versionCode);
+        String displayVersionName = versionName.isEmpty() ? ("build " + versionCode) : versionName;
         if (downloadUrl.isEmpty()) {
             downloadUrl = DEFAULT_RELEASE_PAGE;
         }
         if (releaseUrl.isEmpty()) {
             releaseUrl = isSafeWebUrl(downloadUrl) ? downloadUrl : DEFAULT_RELEASE_PAGE;
         }
-        boolean hasUpdate = isNewer(currentName, currentCode, versionName, versionCode);
-        return new ReleaseInfo(versionName, versionCode, publishedAt, changelog, downloadUrl, releaseUrl,
+        return new ReleaseInfo(displayVersionName, versionCode, publishedAt, changelog, downloadUrl, releaseUrl,
                 sourceLabel == null ? "" : sourceLabel, hasUpdate, normalizeVersion(currentName), currentCode);
     }
 

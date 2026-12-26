@@ -60,6 +60,93 @@ final class EdgeBeam {
               float phase,float pulse,float force,float power){
         ribbon(c,width,top,bottom,left,rx,ry,phase,pulse,force,power,false);
     }
+    /** Volumetric rim light for a Top-Left anchored diagonal corner wave.
+     * Caller mirrors canvas transforms for Top-Right, Bottom-Left, and Bottom-Right. */
+    void drawCorner(Canvas c,float width,float height,float anchorR,
+                    float sideRx,float sideRy,float leadRx,float leadRy,
+                    float phase,float pulse,float force,float power){
+        if(pulse<.004f||width<4f||height<4f)return;
+        anchorR=Math.min(anchorR,Math.min(width,height)*.25f);
+        leadRx=Math.min(leadRx,width*.82f);
+        leadRy=Math.min(leadRy,height*.82f);
+        sideRx=Math.min(sideRx,Math.max(0f,width-Math.max(anchorR,leadRx)));
+        sideRy=Math.min(sideRy,Math.max(0f,height-Math.max(anchorR,leadRy)));
+        count=0;
+        point(anchorR,0f,0f,-1f);
+        line(width-sideRx,0f,0f,-1f,FLAT);
+        bend(width-sideRx,sideRy,sideRx,sideRy,-1,TURN);
+        line(width,height-leadRy,1f,0f,SIDE);
+        bend(width-leadRx,height-leadRy,leadRx,leadRy,0,TURN);
+        line(sideRx,height,0f,1f,FLAT);
+        bend(sideRx,height-sideRy,sideRx,sideRy,1,BACK);
+        line(0f,anchorR,-1f,0f,SIDE);
+        bend(anchorR,anchorR,anchorR,anchorR,2,BACK);
+        float perimeter=length[N];
+        float crest=length[FLAT+TURN+SIDE+TURN/2];
+        float upper=length[FLAT+TURN/2];
+        float lower=length[FLAT+2*TURN+SIDE+FLAT+BACK/2];
+        float s=WindowWave.ramp(phase,.19f,.83f);
+        float primary=crest+(upper-crest)*Math.min(1f,.38f+1.08f*s);
+        float secondary=crest+(lower-crest)*Math.min(1f,.30f+1.16f*s);
+        float backSpot=perimeter-anchorR*1.4f-(height-anchorR)*(.16f+.46f*s);
+        float dp=ui.density,unit=Math.min(dp*148f,Math.min(width,height)*.58f);
+        int deep=tone==GREEN?(ui.dark?0x14b86a:0x0e9453)
+                :tone==RED?(ui.dark?0xd94b54:0xc4313b)
+                :(ui.dark?0x247fff:0x034fd6);
+        int cold=tone==GREEN?(ui.dark?0x4ce89f:0x16c470)
+                :tone==RED?(ui.dark?0xff828a:0xeb5660)
+                :(ui.dark?0x64ccff:0x007afb);
+        int hot=tone==GREEN?(ui.dark?0xe8fff4:0x8ef5c4)
+                :tone==RED?(ui.dark?0xffecee:0xffb3b8)
+                :(ui.dark?0xecfdff:0x65caff);
+        int trEnd=FLAT+TURN;
+        int brEnd=FLAT+2*TURN+SIDE;
+        int blEnd=FLAT+2*TURN+SIDE+FLAT+BACK;
+        for(int i=0;i<=N;i++){
+            float at=length[i];
+            float a=spot(at-primary,perimeter,unit*.82f,unit*1.54f);
+            float b=spot(at-secondary,perimeter,unit*1.32f,unit*.74f);
+            float d=spot(at-backSpot,perimeter,unit*.78f,unit*.54f);
+            float bright=Math.min(1f,a+.93f*b+.56f*d);
+            float curve=Math.abs(nx[i]*ny[i])*2f;
+            float front=Liquid.clamp(((x[i]/width+y[i]/height)*.5f-.28f)*1.9f);
+            float band=force*front;
+            float flare=Liquid.clamp(bright+.48f*curve*band);
+            float opacity=pulse*power;
+            float core=dp*(.33f+flare*flare*2.25f+.65f*band);
+            float shine=opacity*(.05f+.91f*flare+.11f*band);
+            float haze=opacity*(.045f+.60f*flare+.29f*band);
+            float reach=dp*(6f+23f*bright+force*(17f+front*22f));
+            if(!ui.dark){
+                core*=1f+bright*.085f;
+                shine*=1.09f;
+                haze*=1.08f;
+            }
+            float radius;
+            if(i<=trEnd)radius=Math.min(sideRx,sideRy);
+            else if(i<=brEnd)radius=Math.min(leadRx,leadRy);
+            else if(i<=blEnd)radius=Math.min(sideRx,sideRy);
+            else radius=anchorR;
+            float limit=Math.min(width,height)*.43f;
+            float outer=Math.min(limit,reach*.33f);
+            if(curve>.001f)limit=Math.min(limit,Math.max(dp*4f,radius*.96f));
+            float inside=Math.min(limit,reach);
+            core=Math.min(core,inside*.36f);
+            float tail=inside-core;
+            row(i,0,-outer,deep,0f);
+            row(i,1,-outer*.46f,deep,haze*.135f);
+            row(i,2,-outer*.18f,cold,haze*.4f);
+            row(i,3,-core*.32f,deep,shine*.88f);
+            row(i,4,core*.38f,hot,shine);
+            row(i,5,core,cold,shine*.93f);
+            row(i,6,core+tail*.055f,deep,haze);
+            row(i,7,core+tail*.15f,cold,haze*.76f);
+            row(i,8,core+tail*.36f,cold,haze*.40f);
+            row(i,9,core+tail*.67f,deep,haze*.13f);
+            row(i,10,inside,deep,0f);
+        }
+        c.drawBitmapMesh(WHITE,N,ROWS-1,vertices,0,colors,0,paint);
+    }
     // The screen rim grows both ways from the entry side. A committed swipe
     // joins the two tips on the opposite edge. Cancellation only retracts them.
     void screen(Canvas c,float w,float h,int side,float y,float pull,float t,boolean accepted){

@@ -75,7 +75,7 @@ final class Practice {
         final String id;
         final int repeats;
         final boolean repeat;
-        int grade = -1, pick = -1;
+        int grade = -1, pick = -1, elapsedSec = -1;
         boolean open, hint, usedHint, hesitant;
         long thinkingMs;
         boolean timingFinished;
@@ -102,6 +102,7 @@ final class Practice {
             hint = x.optBoolean("hint");
             usedHint = x.optBoolean("usedHint");
             hesitant = x.optBoolean("hesitant");
+            elapsedSec = x.optInt("elapsedSec", -1);
             if (x.has("priorRecord")) priorRecord = x.optString("priorRecord", null);
             JSONArray ord = x.optJSONArray("order");
             if (ord != null && ord.length() > 0) {
@@ -122,6 +123,7 @@ final class Practice {
             if (hint) x.put("hint", true);
             if (usedHint) x.put("usedHint", true);
             if (hesitant) x.put("hesitant", true);
+            if (elapsedSec > 0) x.put("elapsedSec", elapsedSec);
             if (priorRecord != null) x.put("priorRecord", priorRecord);
             if (order != null && order.length > 0) {
                 JSONArray ord = new JSONArray();
@@ -331,10 +333,23 @@ final class Practice {
             }
             if (valid) return t.order;
         }
-        boolean canShuffle = !review && t.grade < 0 && (t.repeat || a.records().optJSONObject(t.id) != null);
+        String g = activeGoal();
+        boolean canShuffle = !review && t.grade < 0 && (t.repeat || a.records().optJSONObject(t.id) != null || "exam".equals(g) || "apply".equals(g));
         int[] order = buildChoiceOrder(q, canShuffle);
         if (canShuffle) t.order = order;
         return order;
+    }
+
+    private String activeGoal() {
+        return Planner.stage(a.bank, a.profile(), a.today()).optString("goal", "memory");
+    }
+
+    private long activeExamStartMs() {
+        JSONObject active = Planner.stage(a.bank, a.profile(), a.today());
+        if (!"exam".equals(active.optString("goal")) || active.isNull("left")) return 0L;
+        long left = Math.max(0L, active.optLong("left", 0L));
+        return java.time.LocalDate.parse(a.today()).plusDays(left)
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
 
     void setActive(boolean visible) {
@@ -371,6 +386,7 @@ final class Practice {
     private void grade(Turn t, int rating, int choice) {
         if (past >= 0 || t != current() || t.grade >= 0 || SystemClock.uptimeMillis() < guardedUntil) return;
         int elapsed = captureElapsed(t);
+        t.elapsedSec = elapsed;
         if (rating == 2 && choice >= 0) {
             JSONObject snap = a.recordSnapshot(t.id);
             t.priorRecord = snap == null ? null : snap.toString();
@@ -1057,6 +1073,35 @@ final class Practice {
             TextView num = u.text(n + " / " + count, 14, u.muted, true);
             u.pad(num, 0, 0, 12, 0);
             line.addView(num);
+            if ("apply".equals(activeGoal()) && past < 0 && t.grade < 0 && !t.open) {
+                TextView timer = u.text("00:00", 12.5f, u.blue, true);
+                timer.setFontFeatureSettings("tnum");
+                timer.setBackground(u.well(10, u.blue));
+                u.pad(timer, 7, 2, 7, 2);
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(WRAP, WRAP);
+                tlp.rightMargin = u.dp(8);
+                line.addView(timer, tlp);
+                final Runnable[] tickHolder = new Runnable[1];
+                tickHolder[0] = new Runnable() {
+                    @Override public void run() {
+                        if (!timer.isAttachedToWindow() || past >= 0 || current() != t || t.grade >= 0 || t.open) return;
+                        long extra = (timedTurn == t && active) ? Math.max(0L, SystemClock.elapsedRealtime() - startedAt) : 0L;
+                        long sec = Math.max(0L, (t.thinkingMs + extra) / 1000L);
+                        timer.setText(String.format(java.util.Locale.US, "%02d:%02d", sec / 60L, sec % 60L));
+                        timer.postDelayed(this, 1000L);
+                    }
+                };
+                timer.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(View v) {
+                        v.removeCallbacks(tickHolder[0]);
+                        v.post(tickHolder[0]);
+                    }
+                    @Override public void onViewDetachedFromWindow(View v) {
+                        v.removeCallbacks(tickHolder[0]);
+                    }
+                });
+                if (timer.isAttachedToWindow()) timer.post(tickHolder[0]);
+            }
             if (past >= 0 || t.grade < 0)
                 line.addView(link(past >= 0 ? "下题" : "跳过", (past >= 0 || queue.size() > 1 || t.grade >= 0) ? () -> move(1) : null));
             container.addView(line, MATCH, WRAP);
@@ -1094,7 +1139,7 @@ final class Practice {
             exit.setMinHeight(u.dp(40));
             bar.addView(exit);
             String purpose = t.repeat ? "再练一次" : title;
-            if ("今日练习".equals(purpose) && a.plan() != null) {
+            if (("今日复习".equals(purpose) || "今日练习".equals(purpose)) && a.plan() != null) {
                 JSONArray tasks = a.plan().optJSONArray("items");
                 if (tasks != null) for (int i = 0; i < tasks.length(); i++) {
                     JSONObject item = tasks.optJSONObject(i);
@@ -1118,7 +1163,7 @@ final class Practice {
             LinearLayout tags = u.row();
             int ch = q.optInt("ch", 1);
             JSONArray topics = a.bank.optJSONArray("topics");
-            String chapter = join("第 " + ch + " 章", topics == null ? "" : topics.optString(ch-1));
+            String chapter = Planner.chapterLabel(ch, topics == null ? "" : topics.optString(ch-1), "  ·  ");
             if (q.optBoolean("key")) {
                 JSONObject exam = a.bank.optJSONObject("exam");
                 chapter += exam != null && exam.has("stars") ? "  ★ 红星" : "  ★ 重点";
@@ -1164,15 +1209,17 @@ final class Practice {
             body = termDetail;
 
             if (!t.open) {
-                String help = "PPT 原文".equals(source) ? "按老师的原句背诵，再逐字核对"
+                boolean applyMode = "apply".equals(activeGoal());
+                String help = applyMode ? "解题模式：先独立列式或口述思路，再核对解析。"
+                        : "PPT 原文".equals(source) ? "按老师的原句背诵，再逐字核对"
                         : "PPT 勘误".equals(source) ? "按勘误稿背诵，翻卡后可对照原图" : "试着说清定义和条件";
                 centered(body, help, 14, u.muted, false, 16);
                 String manualHint = q.optString("hint").trim();
                 String answerText = q.optString("a").trim();
                 String cue = !manualHint.isEmpty() ? manualHint
-                        : (answerText.length() >= 28 ? autoScaffold(answerText) : "");
+                        : (!applyMode && answerText.length() >= 28 ? autoScaffold(answerText) : "");
                 if (!cue.isEmpty()) {
-                    String openLabel = !manualHint.isEmpty() ? "给我提示" : "给我骨架提示";
+                    String openLabel = applyMode ? "卡壳了？看提示" : (!manualHint.isEmpty() ? "给我提示" : "给我骨架提示");
                     String closeLabel = !manualHint.isEmpty() ? "收起提示" : "收起骨架提示";
                     body.addView(link(t.hint ? closeLabel : openLabel, () -> {
                         t.hint = !t.hint;
@@ -1312,18 +1359,20 @@ final class Practice {
                 addPersonalNote(detailSection, t, q, review);
                 addSiblingCompare(detailSection, t, q);
             } else if (!review) {
-                if (term || math) paragraph(detailSection, term ? "先试着复述，再核对答案。" : "写下公式、代入过程和单位。", 14, u.muted, false, 17);
+                boolean applyMode = "apply".equals(activeGoal());
+                if (applyMode) paragraph(detailSection, "解题模式：先独立列式作答，再核对解析。", 14, u.muted, false, 17);
+                else if (term || math) paragraph(detailSection, term ? "先试着复述，再核对答案。" : "写下公式、代入过程和单位。", 14, u.muted, false, 17);
                 String manualHint = q.optString("hint").trim();
                 String answerText = q.optString("a").trim();
                 String cue = "";
-                String openLabel = "给我提示", closeLabel = "收起提示";
+                String openLabel = applyMode ? "卡壳了？看提示" : "给我提示", closeLabel = "收起提示";
                 if (!manualHint.isEmpty()) {
                     cue = manualHint;
                 } else if (math) {
                     cue = mathFirstStep(answerText);
-                    openLabel = "先核对公式 / 第一步";
+                    openLabel = applyMode ? "卡壳了？看提示" : "先核对公式 / 第一步";
                     closeLabel = "收起第一步";
-                } else if (("cards".equals(type) || "terms".equals(type)) && answerText.length() >= 28) {
+                } else if (!applyMode && ("cards".equals(type) || "terms".equals(type)) && answerText.length() >= 28) {
                     cue = autoScaffold(answerText);
                     openLabel = "给我骨架提示";
                     closeLabel = "收起骨架提示";
@@ -1497,6 +1546,12 @@ final class Practice {
             }
             String letter = String.valueOf((char)('A' + displayIdx));
             String label = t.hesitant ? "已标为模糊 · 稍后复测" : right ? "答对了" : "正确答案  " + letter;
+            if ("apply".equals(activeGoal()) && t.elapsedSec > 0) {
+                int exp = Planner.cost(q, a.state.optJSONObject("timing"), a.records().has(t.id));
+                String pace = t.elapsedSec <= Math.max(4, Math.round(exp * 0.55)) ? " · 流畅"
+                        : t.elapsedSec >= Math.max(18, Math.round(exp * 1.45)) ? " · 偏慢" : "";
+                label += "  ·  " + t.elapsedSec + "秒" + pace;
+            }
             int color = t.hesitant ? u.amber : right ? u.green : u.red;
             TextView result = u.text(label, t.hesitant ? 15 : 17, color, true);
             verdictLabel = result;
@@ -1515,8 +1570,18 @@ final class Practice {
 
         private void addLeechBadge(LinearLayout parent, JSONObject q, boolean center) {
             JSONObject r = a.records().optJSONObject(q.optString("id"));
-            if (!Planner.leech(r)) return;
-            TextView pill = u.text("易忘 · 已错 " + r.optInt("misses") + " 次", 12, u.amber, true);
+            if (r == null) return;
+            String badgeText = null;
+            if (Planner.leech(r)) {
+                badgeText = "易忘 · 已错 " + r.optInt("misses") + " 次";
+            } else if ("exam".equals(activeGoal())) {
+                long examMs = activeExamStartMs();
+                if (examMs > 0L && Planner.expectedRetention(r, examMs) < 0.85) {
+                    badgeText = "考前易忘";
+                }
+            }
+            if (badgeText == null) return;
+            TextView pill = u.text(badgeText, 12, u.amber, true);
             pill.setBackground(u.well(18, u.amber));
             u.pad(pill, 11, 4, 11, 4);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
@@ -1693,6 +1758,26 @@ final class Practice {
             paragraph(card, "本轮完成", 25, u.ink, true, 0).setGravity(Gravity.CENTER);
             String summary = "共 " + last.size() + " 题，答对或记住了 " + known + " 题";
             paragraph(card, summary, 16, u.muted, false, 8).setGravity(Gravity.CENTER);
+            String g = activeGoal();
+            String modeNote;
+            if ("exam".equals(g)) {
+                JSONObject st = Planner.stage(a.bank, a.profile(), a.today());
+                long left = st.isNull("left") ? 0L : Math.max(0L, st.optLong("left", 0L));
+                int pct = (int) Math.round(Planner.targetRetention("exam", left) * 100.0);
+                modeNote = "考前冲刺 · 距考试 " + left + " 天（重点留存目标 " + pct + "%）";
+            } else if ("apply".equals(g)) {
+                int acc = last.isEmpty() ? 0 : (int) Math.round(known * 100.0 / last.size());
+                int timeSum = 0, timeCnt = 0;
+                for (Turn tr : trail) {
+                    if (tr.grade >= 0 && tr.elapsedSec > 0) { timeSum += tr.elapsedSec; timeCnt++; }
+                }
+                modeNote = timeCnt > 0
+                        ? "解题训练 · 正确率 " + acc + "% · 平均用时 " + Math.round((float) timeSum / timeCnt) + " 秒/题"
+                        : "解题训练 · 正确率 " + acc + "%";
+            } else {
+                modeNote = "长期记忆 · 已同步更新 FSRS 记忆间隔";
+            }
+            paragraph(card, modeNote, 13, u.blue, false, 6).setGravity(Gravity.CENTER);
             card.addView(u.gap(24));
             if (!trail.isEmpty()) card.addView(link("回看本轮", () -> move(-1)));
             List<String> retry = weak.isEmpty() ? new ArrayList<>(ids) : weak;

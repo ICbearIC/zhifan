@@ -241,7 +241,10 @@ public final class MainActivity extends Activity {
     View backdropHost(){return root;}
     void colors(){
         // Match platform dialogs and controls to the explicit palette too.
-        setTheme(u.dark?android.R.style.Theme_Material_NoActionBar:getApplicationInfo().theme);
+        boolean sysDark=Ui.night(getResources().getConfiguration());
+        setTheme(u.dark==sysDark?getApplicationInfo().theme
+                :(u.dark?android.R.style.Theme_Material_NoActionBar
+                        :android.R.style.Theme_Material_Light_NoActionBar));
         if(Build.VERSION.SDK_INT>=29)root.setForceDarkAllowed(false);
         getWindow().setStatusBarColor(u.tint);getWindow().setNavigationBarColor(u.wash);
         getWindow().getDecorView().setSystemUiVisibility(u.dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
@@ -332,6 +335,14 @@ public final class MainActivity extends Activity {
         refreshOnResume=true;
         Notifier.openExactAlarmSettings(this);
     }
+    void openBatterySettings(){
+        refreshOnResume=true;
+        Notifier.openBatterySettings(this);
+    }
+    void openAppDetailsSettings(){
+        refreshOnResume=true;
+        Notifier.openAppDetailsSettings(this);
+    }
     boolean inForeground(){return resumed;}
     @Override public boolean dispatchTouchEvent(MotionEvent ev){
         if(u!=null&&u.light!=null)u.light.onTouch(ev.getRawX(),ev.getRawY(),ev.getActionMasked());
@@ -353,6 +364,10 @@ public final class MainActivity extends Activity {
             if(state!=null&&!stack.isEmpty())display(stack.peek().get(),0);
         }
         if(practice!=null)practice.setActive(true);
+    }
+    @Override public void onWindowFocusChanged(boolean hasFocus){
+        super.onWindowFocusChanged(hasFocus);
+        if(hasFocus&&resumed&&files!=null)files.onWindowFocus();
     }
     @Override public void onPause(){
         resumed=false;
@@ -430,7 +445,9 @@ public final class MainActivity extends Activity {
                 if(lookup.containsKey(id)&&!answers.has(id))left.add(id);
             }
             if(!left.isEmpty()){begin(left,"今日复习",true,null);return;}
-            if(plan().optInt("unlearned")>0&&!obj(state,"completedDays").has(date)){
+            String mode=learnMode();
+            JSONObject learnProg=Planner.learnProgress(bank,records(),mode,effectiveLearnVariants(mode));
+            if(learnProg.optInt("unlearned")>0&&!obj(state,"completedDays").has(date)){
                 open(()->Learn.chaptersPage(this));
             }else{
                 toast("今日计划已完成");
@@ -469,6 +486,26 @@ public final class MainActivity extends Activity {
         if(arr(plan(),"items").length()>0)state.optJSONObject("completedDays").remove(date);
         checkComplete();save();Notifier.syncSchedules(this);home(0);
     }
+    void setExamDateQuick(String isoDate){
+        JSONObject next;
+        try{next=new JSONObject(profile().toString());}catch(Exception e){next=new JSONObject();}
+        set(next,"date",isoDate==null?"":isoDate);
+        if("exam".equals(next.optString("goal"))){
+            replan(next);
+        }else{
+            set(state,"profile",Planner.config(bank,next));
+            save();Notifier.syncSchedules(this);home(0);
+        }
+    }
+    void setPlanGoalQuick(String goal,String optionalIsoDate){
+        JSONObject next;
+        try{next=new JSONObject(profile().toString());}catch(Exception e){next=new JSONObject();}
+        set(next,"goal",goal);
+        if(optionalIsoDate!=null)set(next,"date",optionalIsoDate);
+        replan(next);
+    }
+    float lastTouchX(){return root==null?.5f:root.lastTouchX();}
+    float lastTouchY(){return root==null?.5f:root.lastTouchY();}
     void save(){
         if(progress==null||state==null)return;
         saveDirty=true;
@@ -754,6 +791,22 @@ public final class MainActivity extends Activity {
         }
         learning=null;parkedLearn=null;tabs=null;restorePage();
     }
+    void endLearningToChapters(){
+        if(learning==null)return;
+        boolean fromChapters=!stack.isEmpty();
+        if(!learning.isPreview()){
+            if(learning.isComplete())saveLearnDraft(null);
+            else saveLearnDraft(learning.draft());
+        }
+        learning=null;parkedLearn=null;tabs=null;
+        if(fromChapters){
+            restorePage();
+        }else{
+            hideKeyboard();
+            stack.push(()->Learn.chaptersPage(this));
+            display(stack.peek().get(),-1);
+        }
+    }
     void endLearningToHome(){
         if(learning==null)return;
         if(!learning.isPreview())saveLearnDraft(learning.isComplete()?null:learning.draft());
@@ -832,13 +885,13 @@ public final class MainActivity extends Activity {
     private void warmTabs(FrameLayout host){
         // Pre-layout the second tab while idle so first contact has no view creation.
         FrameLayout owner=body;View[] pool=tabs;
-        host.postOnAnimation(()->{
+        host.postDelayed(()->{
             if(body!=owner||tabs!=pool||practice!=null||learning!=null||!owner.isAttachedToWindow())return;
             int other=1-tab;
             if(pool[other]!=null)return;
             View v=other==0?pages.home():pages.me();pool[other]=v;
             v.setVisibility(View.INVISIBLE);owner.addView(v);
-        });
+        },420L);
     }
     void tab(int index){
         if(u!=null&&u.light!=null)u.light.wake();
@@ -962,7 +1015,7 @@ public final class MainActivity extends Activity {
 
             scrim=new TopScrim(ui);
             scrim.setAlpha(0f);
-            addView(scrim,new LayoutParams(MATCH_PARENT,ui.dp(82),Gravity.TOP));
+            addView(scrim,new LayoutParams(MATCH_PARENT,ui.dp(98),Gravity.TOP));
 
             LinearLayout bar=ui.row();
             bar.setClipChildren(false);
@@ -976,7 +1029,7 @@ public final class MainActivity extends Activity {
                 backBg=new HeaderPillDrawable(ui);
                 backFrost.setBackground(backBg);
                 backFrost.setAlpha(0f);
-                backHost.addView(backFrost,new LayoutParams(ui.dp(40),ui.dp(40),Gravity.CENTER));
+                backHost.addView(backFrost,new LayoutParams(ui.dp(44),ui.dp(44),Gravity.CENTER));
             }else{
                 backFrost=null;
                 backBg=null;
@@ -1033,7 +1086,7 @@ public final class MainActivity extends Activity {
             scrim.setAlpha(next);
             if(pillBg!=null)pillBg.setFraction(next);
             if(backBg!=null)backBg.setFraction(next);
-            if(backFrost!=null)backFrost.setAlpha(next*.92f);
+            if(backFrost!=null)backFrost.setAlpha(next*.98f);
             float scale=1f-.035f*next;
             titlePill.setPivotY(titlePill.getHeight()*.5f);
             titlePill.setScaleX(scale);
@@ -1057,17 +1110,26 @@ public final class MainActivity extends Activity {
         @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
             super.onSizeChanged(w,h,oldw,oldh);
             if(h<=0)return;
-            paint.setShader(new LinearGradient(0,0,0,h,
-                    new int[]{Ui.alpha(ui.tint,ui.glass?(ui.dark?232:236):252),
-                              Ui.alpha(ui.tint,ui.glass?(ui.dark?156:168):210),
-                              Ui.alpha(ui.tint,0)},
-                    new float[]{0f,.58f,1f},Shader.TileMode.CLAMP));
+            int mid=ui.mix(ui.tint,ui.bg,.35f);
+            paint.setShader(ui.glass
+                    ? new LinearGradient(0,0,0,h,
+                            new int[]{Ui.alpha(ui.tint,ui.dark?250:252),
+                                      Ui.alpha(ui.tint,ui.dark?240:244),
+                                      Ui.alpha(mid,ui.dark?182:186),
+                                      Ui.alpha(mid,0)},
+                            new float[]{0f,.48f,.76f,1f},Shader.TileMode.CLAMP)
+                    : new LinearGradient(0,0,0,h,
+                            new int[]{Ui.alpha(ui.tint,255),
+                                      Ui.alpha(ui.tint,248),
+                                      Ui.alpha(ui.tint,204),
+                                      Ui.alpha(ui.tint,0)},
+                            new float[]{0f,.52f,.78f,1f},Shader.TileMode.CLAMP));
         }
         @Override protected void onDraw(Canvas c){
             c.drawRect(0,0,getWidth(),getHeight(),paint);
         }
     }
-    private static final class HeaderPillDrawable extends Drawable {
+    static final class HeaderPillDrawable extends Drawable {
         private final Ui ui;
         private final Paint face=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint caustic=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1120,7 +1182,7 @@ public final class MainActivity extends Activity {
             super.onBoundsChange(b);
             if(b.isEmpty())return;
             face.setShader(new LinearGradient(b.left,b.top,b.left,b.bottom,
-                    ui.dark?new int[]{0xff282d38,0xff1c202a}:new int[]{0xd8ffffff,0xa2ecf4fc,0xc2e4eef9},
+                    ui.dark?new int[]{0xff282d38,0xff1c202a}:new int[]{0xf2ffffff,0xd8eff6fd,0xe8e8f1fb},
                     ui.dark?null:new float[]{0f,.52f,1f},Shader.TileMode.CLAMP));
             causticGrad=new LinearGradient(b.left,b.top,b.right,b.bottom,
                     ui.dark?new int[]{0x26d8ebff,0x00ffffff,0x1a72b4ff}:new int[]{0xb8ffffff,0x00ffffff,0x4884b8f0},
@@ -1137,7 +1199,7 @@ public final class MainActivity extends Activity {
             float w=b.width(),h=b.height(),r=h*.5f;
             ui.light.sample(host,sample);
             float dx=sample[0],dy=sample[1],energy=sample[2];
-            int baseAlpha=ui.dark?Math.round(196+48*fraction):Math.round(186+48*fraction);
+            int baseAlpha=Math.round(212+40*fraction);
             face.setAlpha(baseAlpha);
             c.drawRoundRect(b.left,b.top,b.right,b.bottom,r,r,face);
             if(causticGrad!=null){
@@ -1151,10 +1213,12 @@ public final class MainActivity extends Activity {
             c.drawRoundRect(b.left+d,b.top+d,b.right-d,b.bottom-d,Math.max(0f,r-d),Math.max(0f,r-d),rim);
             if(ui.glass&&ValueAnimator.areAnimatorsEnabled()){
                 float ld=liveRim.getStrokeWidth()*.5f;
-                rimMat.setScale(Math.max(w*.45f,h*.9f),Math.max(h*.62f,20f*ui.density));
+                float ang=(float)Math.toDegrees(Math.atan2(dy,dx))+90f;
+                rimMat.setScale(Math.max(w*.38f,h*.82f),Math.max(h*.34f,14f*ui.density));
+                rimMat.postRotate(ang);
                 rimMat.postTranslate(b.left+w*.5f+dx*w*.48f,b.top+h*.5f+dy*h*.48f);
                 liveRimGrad.setLocalMatrix(rimMat);
-                liveRim.setAlpha(Math.min(255,Math.round(255*(.26f+.74f*energy)*(ui.dark?.90f:.98f))));
+                liveRim.setAlpha(Math.min(255,Math.round(255*(.16f+.74f*energy)*(ui.dark?.88f:.96f))));
                 c.drawRoundRect(b.left+ld,b.top+ld,b.right-ld,b.bottom-ld,Math.max(0f,r-ld),Math.max(0f,r-ld),liveRim);
             }
         }

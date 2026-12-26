@@ -400,6 +400,15 @@ public final class Verify extends Instrumentation {
                     check(a.u.light.countForHost(sw)==1,"glass switch registers with GlassLight on attach");
                     sw.toggle();
                     check(sw.isChecked(),"glass switch toggles cleanly");
+                    android.graphics.drawable.Drawable thumb=sw.getThumbDrawable();
+                    Bitmap swBmp=Bitmap.createBitmap(160,80,Bitmap.Config.ARGB_8888);
+                    Canvas swCanvas=new Canvas(swBmp);
+                    int tw=Math.max(1,thumb.getIntrinsicWidth()),th=Math.max(1,thumb.getIntrinsicHeight());
+                    thumb.setBounds(0,0,tw,th);
+                    thumb.draw(swCanvas);
+                    thumb.setBounds(60,0,60+tw,th);
+                    thumb.draw(swCanvas);
+                    swBmp.recycle();
                     vg.removeView(sw);
                     check(a.u.light.countForHost(sw)==0,"glass switch unregisters cleanly on detach");
                 });
@@ -481,16 +490,18 @@ public final class Verify extends Instrumentation {
         check(find(root(),"按章学习")!=null&&find(root(),"选择章节 ›")!=null&&find(root(),"今日暂无复习")!=null,
                 "home prioritizes Learn when review is empty");
         tap("选择章节 ›");
-        check(find(root(),"仅学重点")!=null&&find(root(),"浏览包含派生变式")!=null,"learn filter switches present");
-        // Toggle both native Switch preferences in-place (Switch.performClick can ignore click when no listener or non-clickable wrapper; call toggle() on Switch).
+        check(find(root(),"极速考点")!=null&&find(root(),"重点精学")!=null&&find(root(),"完整主干")!=null
+                &&find(root(),"浏览包含派生变式")!=null,"learn 3-tier mode controls present");
         tapSwitch("浏览包含派生变式");
         check(a.learnIncludeVariants(),"includeVariants enabled");
         tapSwitch("浏览包含派生变式");
         check(!a.learnIncludeVariants(),"includeVariants disabled");
-        tapSwitch("仅学重点");
-        check(a.learnKeyOnly(),"keyOnly enabled");
-        tapSwitch("仅学重点");
-        check(!a.learnKeyOnly(),"keyOnly disabled");
+        tap("极速考点");
+        check(Planner.LEARN_CONCEPT.equals(a.learnMode())&&find(root(),"浏览包含派生变式")==null,"concept mode selected and hides variant switch");
+        tap("重点精学");
+        check(Planner.LEARN_KEY.equals(a.learnMode())&&a.learnKeyOnly()&&find(root(),"浏览包含派生变式")==null,"key mode selected");
+        tap("完整主干");
+        check(Planner.LEARN_FULL.equals(a.learnMode())&&!a.learnKeyOnly()&&find(root(),"浏览包含派生变式")!=null,"full mode restored");
 
         tap("第 1 章  基础概念");
         check(a.records().length()==0&&find(root(),"本来就会")!=null,"browse starts without writing records");
@@ -618,7 +629,10 @@ public final class Verify extends Instrumentation {
             JSONObject profile=new JSONObject().put("goal","exam").put("minutes",15)
                     .put("date",java.time.LocalDate.now().plusDays(18).toString());
             ui(()->{
-                try{seedDueRecords("t01","t02","t03","t04","p27a","p27b","g001");}
+                try{
+                    seedDueRecords("t01","t02","t03","t04","p27a","p27b","g001");
+                    MainActivity.set(a.state,"todayLearned",new JSONArray().put("t01").put("t02").put("t03").put("t04"));
+                }
                 catch(Exception e){throw new AssertionError(e);}
                 a.replan(profile);
             });
@@ -631,6 +645,22 @@ public final class Verify extends Instrumentation {
             check(export.getJSONObject("images").length()==FIXTURE_IMAGES,"all pictures");
             check(BankIO.parse(export.toString(),null).getJSONArray("cards").length()==FIXTURE_CARDS,"export/import");
             snapshot("home");
+            check(find(root(),"设置考试倒计时")==null,"exam countdown placeholder hidden when date set");
+            String courseTitle=a.bank.optString("title");
+            check(find(root(),"切换题库")==null,"title drawer initially folded");
+            tap(courseTitle);
+            check(find(root(),"切换题库")!=null&&find(root(),"长期记忆")!=null&&find(root(),"考前冲刺")!=null,"title drawer expands on tap");
+            snapshot("home-title-open");
+            tap("长期记忆");
+            check(find(root(),"设置考试倒计时")==null,"exam countdown hidden in memory mode");
+            tap(courseTitle);
+            tap("考前冲刺");
+            check(find(root(),"切换题库")==null,"title drawer collapses after switching back to exam mode");
+            check(find(root(),"睡前 5 分钟巩固")!=null&&find(root(),"去巩固")==null,"bedtime folded during active review");
+            tap("睡前 5 分钟巩固");
+            check(find(root(),"去巩固")!=null&&find(root(),"今日新学全刷 · 4 题")!=null,"bedtime expands on tap");
+            snapshot("home-bedtime-open");
+            tap("睡前 5 分钟巩固");
             String firstGroup=find(root(),"到期复习")!=null?"到期复习":find(root(),"薄弱题复测")!=null?"薄弱题复测":"名词解释";
             tap(firstGroup);snapshot("fold");tap(firstGroup);
             tap("我");snapshot("me");

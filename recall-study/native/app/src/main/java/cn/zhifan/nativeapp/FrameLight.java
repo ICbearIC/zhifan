@@ -13,6 +13,7 @@ import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.view.View;
 import android.view.animation.PathInterpolator;
 
@@ -28,9 +29,11 @@ final class FrameLight extends Drawable implements View.OnAttachStateChangeListe
     private final Paint glint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final View host;
     private final boolean opening;
-    private final float w, radius, dp, beamPower;
+    private final float w, dp, beamPower;
+    private final float baseRadius;
+    private final boolean capsuleRadius;
     private final Matrix shadeMatrix = new Matrix();
-    private float h, left, rx, ry;
+    private float h, radius, left, rx, ry;
     private final ValueAnimator flight = ValueAnimator.ofFloat(0, 1);
     private float scale;
     private int alpha = 255;
@@ -41,15 +44,30 @@ final class FrameLight extends Drawable implements View.OnAttachStateChangeListe
     }
 
     static void illuminate(View card, Ui ui, boolean opening, int tone) {
-        if (!ui.glass || !ValueAnimator.areAnimatorsEnabled()) return;
-        // The incoming card has just replaced the outgoing face. Wait for its
-        // first measurement to account for long answers and the fixed footer.
-        card.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+        if (card == null || !ui.glass || !ValueAnimator.areAnimatorsEnabled()) return;
+        if (card.isAttachedToWindow() && card.getWidth() > 0 && card.getHeight() > 0 && !card.isLayoutRequested()) {
+            new FrameLight(card, ui, opening, tone);
+            return;
+        }
+        final boolean[] fired = {false};
+        final View.OnLayoutChangeListener listener = new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View v, int l, int t, int r, int b,
                                                  int ol, int ot, int or, int ob) {
+                if (fired[0]) return;
+                fired[0] = true;
                 v.removeOnLayoutChangeListener(this);
                 if (r > l && b > t && v.isAttachedToWindow() && ValueAnimator.areAnimatorsEnabled())
                     new FrameLight(v, ui, opening, tone);
+            }
+        };
+        card.addOnLayoutChangeListener(listener);
+        card.post(() -> {
+            if (fired[0]) return;
+            fired[0] = true;
+            card.removeOnLayoutChangeListener(listener);
+            if (card.isAttachedToWindow() && card.getWidth() > 0 && card.getHeight() > 0
+                    && ValueAnimator.areAnimatorsEnabled()) {
+                new FrameLight(card, ui, opening, tone);
             }
         });
     }
@@ -60,8 +78,10 @@ final class FrameLight extends Drawable implements View.OnAttachStateChangeListe
         w = card.getWidth();
         dp = ui.density;
         beamPower = tone == EdgeBeam.RED ? .62f : .86f;
-        radius = card.getBackground() instanceof GradientDrawable
-                ? ((GradientDrawable)card.getBackground()).getCornerRadius() : ui.dp(24);
+        Drawable bg = card.getBackground();
+        capsuleRadius = isCapsuleBackground(bg);
+        baseRadius = resolveRadius(bg, ui, w, card.getHeight());
+        radius = Math.min(baseRadius, Math.min(w, Math.max(1, card.getHeight())) * .5f);
         int arc = tone == EdgeBeam.GREEN ? (ui.dark ? 0xff2ce08a : 0xff14a85e)
                 : tone == EdgeBeam.RED ? (ui.dark ? 0xffff6e76 : 0xffd9414a)
                 : (ui.dark ? 0xff419aff : 0xff095fe7);
@@ -101,8 +121,42 @@ final class FrameLight extends Drawable implements View.OnAttachStateChangeListe
         paint.getShader().setLocalMatrix(shadeMatrix);
     }
 
+    private static boolean isCapsuleBackground(Drawable bg) {
+        if (bg instanceof MainActivity.HeaderPillDrawable) return true;
+        if (bg instanceof LayerDrawable) {
+            LayerDrawable ld = (LayerDrawable) bg;
+            for (int i = ld.getNumberOfLayers() - 1; i >= 0; i--) {
+                if (isCapsuleBackground(ld.getDrawable(i))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static float resolveRadius(Drawable bg, Ui ui, float w, float h) {
+        if (bg instanceof GradientDrawable) {
+            float r = ((GradientDrawable) bg).getCornerRadius();
+            if (r > 0f) return r;
+        }
+        if (bg instanceof Liquid) {
+            return ((Liquid) bg).cornerRadiusPx(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+        }
+        if (bg instanceof LayerDrawable) {
+            LayerDrawable ld = (LayerDrawable) bg;
+            for (int i = ld.getNumberOfLayers() - 1; i >= 0; i--) {
+                Drawable layer = ld.getDrawable(i);
+                if (layer != null) return resolveRadius(layer, ui, w, h);
+            }
+        }
+        if (bg instanceof MainActivity.HeaderPillDrawable) {
+            return Math.min(w, h) * .5f;
+        }
+        return ui.dp(24);
+    }
+
     private void resize(int height) {
         h = height;
+        radius = capsuleRadius ? Math.min(w, h) * .5f : Math.min(baseRadius, Math.min(w, h) * .5f);
+        left = rx = ry = radius;
         falloff(top, w, 0, .31f);
         falloff(bottom, 0, h, .23f);
         setBounds(0, 0, (int)w, height);
@@ -122,25 +176,9 @@ final class FrameLight extends Drawable implements View.OnAttachStateChangeListe
 
     private void update(float p) {
         phase = p;
-        if (p < .17f) {
-            float t = p/.17f;
-            scale = .64f + .27f*t;
-            intensity = .69f*t;
-            left = 18*dp;
-            rx = Math.min(w*.5f,w*(.55f-.34f*t));
-            ry = h*(.50f-.14f*t);
-        } else if (p < .44f) {
-            float t = (p-.17f)/.27f;
-            scale = .91f + .09f*t;
-            intensity = .69f + .22f*t;
-            left = 18*dp + (radius - 18*dp)*t;
-            rx = .21f*w*(1-t) + radius*t;
-            ry = .36f*h*(1-t) + radius*t;
-        } else {
-            scale = 1;
-            intensity = .91f*(1-p)/.56f;
-            left = rx = ry = radius;
-        }
+        scale = 1f;
+        left = rx = ry = radius;
+        intensity = WindowWave.ramp(p, 0f, .18f) * (1f - WindowWave.ramp(p, .34f, 1f)) * .92f;
         invalidateSelf();
     }
 
@@ -155,42 +193,23 @@ final class FrameLight extends Drawable implements View.OnAttachStateChangeListe
     @Override public void draw(Canvas c) {
         if (intensity <= 0) return;
         float opacity = alpha * intensity;
-        c.save();
-        c.scale(scale,1); // transform-origin: left center
-        top.setAlpha(Math.round(opacity*.12f));
-        bottom.setAlpha(Math.round(opacity*.10f));
-        glint.setAlpha(Math.round(opacity*.90f));
-        if(scale==1) {
-            face(c,radius,radius,opacity);
-        } else {
-            // Only the advancing edge is elliptical. Two hardware round rects
-            // with non-overlapping scissor boxes avoid rasterizing a card-sized
-            // asymmetric path and its stencil on each frame.
-            float split=w-rx;
-            c.save();c.clipRect(0,0,split,h);
-            face(c,left,left,opacity);c.restore();
-            c.save();c.clipRect(split,0,w,h);
-            face(c,rx,ry,opacity);c.restore();
-        }
-        if (opening) beam.draw(c,w,0,h,left,rx,ry,phase,opacity/255f,1-WindowWave.ramp(phase,.16f,.64f),beamPower);
-        c.restore();
+        top.setAlpha(Math.round(opacity * .12f));
+        bottom.setAlpha(Math.round(opacity * .10f));
+        glint.setAlpha(Math.round(opacity * .90f));
+        face(c, radius, radius, opacity);
+        if (opening) beam.draw(c, w, 0, h, radius, radius, radius, phase, opacity / 255f, 1 - WindowWave.ramp(phase, .16f, .72f), beamPower);
     }
 
     private void face(Canvas c, float x, float y, float opacity) {
-        if(scale==1) {
-            c.drawRect(w*.56f,0,w,h*.44f,top);
-            c.drawRect(0,h*.67f,w*.33f,h,bottom);
-        } else {
-            c.save();c.clipRect(w*.56f,0,w,h*.44f);
-            c.drawRoundRect(0,0,w,h,x,y,top);c.restore();
-            c.save();c.clipRect(0,h*.67f,w*.33f,h);
-            c.drawRoundRect(0,0,w,h,x,y,bottom);c.restore();
-        }
-        sides.setAlpha(Math.round(opacity*.07f));
-        inset(c,sides,x,y,9);
-        sides.setAlpha(Math.round(opacity*.14f));
-        inset(c,sides,x,y,4.5f);
-        inset(c,glint,x,y,1.5f);
+        c.save(); c.clipRect(w * .56f, 0, w, h * .44f);
+        c.drawRoundRect(0, 0, w, h, x, y, top); c.restore();
+        c.save(); c.clipRect(0, h * .67f, w * .33f, h);
+        c.drawRoundRect(0, 0, w, h, x, y, bottom); c.restore();
+        sides.setAlpha(Math.round(opacity * .07f));
+        inset(c, sides, x, y, 9);
+        sides.setAlpha(Math.round(opacity * .14f));
+        inset(c, sides, x, y, 4.5f);
+        inset(c, glint, x, y, 1.5f);
     }
 
     private void inset(Canvas c, Paint paint, float x, float y, float width) {

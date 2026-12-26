@@ -297,6 +297,72 @@ public final class PlannerChecks {
         test(synthShifted.getInt("phase")==0 && synthShifted.getJSONArray("timeline").getJSONObject(0)
                 .getString("end").equals("2026-12-25"),"合成考试改期同步调整阶段");
 
+        // Mode differentiation checks: targetRetention, goalTagline, apply weighting, exam near-risk pull, modeQuickDrill.
+        test(Planner.targetRetention("exam", 3) == 0.95 && Planner.targetRetention("exam", 12) == 0.93
+                && Planner.targetRetention("apply", 0) == 0.91 && Planner.targetRetention("memory", 0) == 0.90,
+                "三模式留存目标区分");
+        test(Planner.goalTagline("exam").contains("93%–95%") && Planner.goalTagline("apply").contains("计时")
+                && Planner.goalTagline("memory").contains("90%"), "三模式生效说明文案");
+        test(Planner.modeLearnVariantProbeLimit("apply") == 3 && Planner.modeLearnVariantProbeLimit("exam") == 1
+                && Planner.modeLearnVariantProbeLimit("memory") == 2, "三模式变式探测上限区分");
+
+        JSONArray diffCards = new JSONArray()
+                .put(new JSONObject().put("id", "d_card").put("ch", 1).put("kind", "cards").put("seconds", 150).put("concept", "K1"))
+                .put(new JSONObject().put("id", "d_cloze").put("ch", 1).put("kind", "cloze").put("seconds", 150).put("concept", "K2"))
+                .put(new JSONObject().put("id", "d_math").put("ch", 1).put("kind", "math").put("seconds", 150).put("concept", "K3"))
+                .put(new JSONObject().put("id", "d_key_future").put("ch", 1).put("kind", "terms").put("seconds", 150).put("key", true).put("concept", "K4"));
+        JSONObject diffBank = new JSONObject().put("id", "diff").put("topics", new JSONArray().put("一"))
+                .put("cards", diffCards).put("quiz", new JSONArray().put(new JSONObject().put("id", "d_quiz").put("ch", 1)
+                        .put("options", new JSONArray().put("A").put("B").put("C").put("D")).put("answer", 0).put("seconds", 150).put("concept", "K5")));
+        JSONObject diffDue = new JSONObject().put("rating", 2).put("stage", 1).put("clean", 1).put("misses", 0)
+                .put("lastMiss", 0).put("time", at("2026-12-28")).put("due", now).put("d", 5.0).put("s", 2.0);
+        JSONObject diffRecs = new JSONObject()
+                .put("d_card", diffDue).put("d_cloze", diffDue).put("d_math", diffDue).put("d_quiz", diffDue);
+        JSONObject applyState = new JSONObject().put("date", "2026-12-31").put("records", diffRecs)
+                .put("profile", new JSONObject().put("goal", "apply").put("minutes", 5));
+        List<String> applyIds = ids(Planner.build(diffBank, applyState, now, null));
+        test(applyIds.size() == 2 && applyIds.contains("d_math") && applyIds.contains("d_quiz"),
+                "解题训练优先排计算与选择题");
+        JSONObject memoryState = new JSONObject().put("date", "2026-12-31").put("records", diffRecs)
+                .put("profile", new JSONObject().put("goal", "memory").put("minutes", 5));
+        List<String> memoryIds = ids(Planner.build(diffBank, memoryState, now, null));
+        test(memoryIds.contains("d_cloze") && memoryIds.contains("d_card"), "长期记忆优先排挖空与闪卡");
+
+        // Near-exam (<= 7 days) pulls already-learned high-priority at-risk card into examRisk; 0 records still stays empty.
+        JSONObject examRiskBank = new JSONObject(diffBank.toString()).put("exam", new JSONObject().put("date", "2027-01-05"));
+        test(Planner.build(examRiskBank, new JSONObject().put("profile", new JSONObject().put("goal", "exam").put("date", "2027-01-05")), now, null)
+                .getJSONArray("items").length() == 0, "考前模式零记录仍不塞未学新题");
+        JSONObject futureRiskRec = new JSONObject().put("rating", 2).put("stage", 2).put("clean", 2).put("misses", 0)
+                .put("lastMiss", 0).put("time", at("2026-12-28")).put("due", at("2027-01-03")).put("d", 5.0).put("s", 5.0);
+        JSONObject examRiskState = new JSONObject().put("date", "2026-12-31")
+                .put("profile", new JSONObject().put("goal", "exam").put("date", "2027-01-05").put("minutes", 10))
+                .put("records", new JSONObject().put("d_key_future", futureRiskRec));
+        JSONObject examRiskPlan = Planner.build(examRiskBank, examRiskState, now, null);
+        test(examRiskPlan.getJSONArray("items").length() == 1
+                && "examRisk".equals(examRiskPlan.getJSONArray("items").getJSONObject(0).getString("section")),
+                "临考 7 天内预拉取已学高风险重点题");
+
+        List<String> applyDrill = Planner.modeQuickDrill(diffBank, applyState, "apply", 2, now);
+        test(applyDrill.size() == 2 && applyDrill.contains("d_math") && applyDrill.contains("d_quiz"),
+                "解题训练专项快练仅取实战题型");
+        List<String> examDrill = Planner.modeQuickDrill(examRiskBank, examRiskState, "exam", 2, now);
+        test(!examDrill.isEmpty() && "d_key_future".equals(examDrill.get(0)), "考前重点抽测置顶高风险重点");
+        List<String> memDrill = Planner.modeQuickDrill(diffBank, new JSONObject().put("records", new JSONObject()
+                .put("d_card", new JSONObject().put("rating", 0).put("misses", 4).put("d", 8.0).put("s", 1.0).put("time", now).put("due", now))),
+                "memory", 2, now);
+        test(!memDrill.isEmpty() && "d_card".equals(memDrill.get(0)), "长期记忆专攻置顶顽固题");
+
+        // Chapter prefix deduplication checks.
+        test("第 1 章 晶体学基础".equals(Planner.chapterLabel(1, "第1章 晶体学基础", " ")), "章节前缀去重（阿拉伯数字+空格）");
+        test("第 1 章  绪论".equals(Planner.chapterLabel(1, "第一章：绪论", "  ")), "章节前缀去重（中文数字+冒号）");
+        test("第 1 章  基础概念".equals(Planner.chapterLabel(1, "基础概念", "  ")), "章节无前缀时原样拼接");
+        test("第 1 章".equals(Planner.chapterLabel(1, "第1章", " ")), "章节仅含编号时不留尾分隔符");
+        test("第 1 章 第1章与第2章对比".equals(Planner.chapterLabel(1, "第1章与第2章对比", " ")), "正文含多章对比时不误截");
+        test("00:00:00".equals(Planner.formatCountdown(0L)), "倒计时零值");
+        test("00:00:00".equals(Planner.formatCountdown(-5000L)), "倒计时负值钳制");
+        test("03:23:49".equals(Planner.formatCountdown((3 * 3600L + 23 * 60L + 49L) * 1000L)), "倒计时不足一日格式");
+        test("17天 03:05:09".equals(Planner.formatCountdown((17 * 86400L + 3 * 3600L + 5 * 60L + 9L) * 1000L)), "倒计时含天数格式");
+
         if (courseJson!=null && !courseJson.trim().isEmpty()) {
             bank=new JSONObject(courseJson);
             if ("example-deck".equals(bank.optString("id"))) {

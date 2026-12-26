@@ -116,6 +116,9 @@ final class Liquid extends Drawable {
             GlassLight.updateSheen(u,v,accent,radiusDp);
         }
     }
+    float cornerRadiusPx(int width,int height){
+        return button!=null?button.outlineRadius(width,height):Math.min(width,height)*.5f;
+    }
     void updateAccent(Ui u,int accent,float radiusDp,float insetXDp,float insetYDp){
         if(button==null)return;
         button.setAccent(u,accent,radiusDp,insetXDp,insetYDp);

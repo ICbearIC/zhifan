@@ -117,6 +117,18 @@ public final class NoticeChecks {
         Notifier.Message examDaily = Notifier.evaluateDaily(bank, examState, dayMs);
         test(examDaily != null && examDaily.title.contains("7 天"), "exam daily includes countdown");
 
+        // Apply mode copy (daily + weak guard)
+        JSONObject applyState = baseState("2026-12-23", "apply", "");
+        Notifier.Message applyDaily = Notifier.evaluateDaily(bank, applyState, dayMs);
+        test(applyDaily != null && applyDaily.title.contains("今日实战") && applyDaily.body.contains("实战刷题"),
+                "apply daily uses practical copy");
+        JSONObject applyWeakState = baseState("2026-12-23", "apply", "");
+        for (int i = 1; i <= 5; i++) {
+            applyWeakState.getJSONObject("records").put("c" + i, new JSONObject().put("rating", 0).put("due", dayMs - 3600_000L));
+        }
+        Notifier.Message applyGuard = Notifier.evaluateGuard(bank, applyWeakState, dayMs);
+        test(applyGuard != null && applyGuard.title.contains("5 道错题待清零"), "apply guard triggers on weak count");
+
         // 5. evaluateBedtime
         test(Notifier.evaluateBedtime(bank, state, dayMs) == null, "bedtime null without records or weak");
         JSONObject weakState = new JSONObject(state.toString());
@@ -156,6 +168,24 @@ public final class NoticeChecks {
         JSONObject splitBank = sampleBank(12).put("imageIndex", new JSONObject().put("img1", "image/jpeg"));
         Notifier.Message splitDaily = Notifier.evaluateDaily(splitBank, state, dayMs);
         test(splitDaily != null && Notifier.ACTION_DAILY.equals(splitDaily.action), "evaluateDaily works on split bank metadata");
+
+        // learnMode alignment: LEARN_KEY with zero key-marked cards skips daily learn prompt
+        test(Notifier.evaluateDaily(bank, state, dayMs, Planner.LEARN_KEY, false) == null,
+                "daily learn reminder skips when zero unlearned in LEARN_KEY mode");
+
+        // Guard overdue count honors profile chapter scope
+        JSONObject twoChBank = sampleBank(12);
+        twoChBank.getJSONArray("topics").put("第二章");
+        JSONObject ch2State = baseState("2026-12-23", "memory", "");
+        for (int i = 1; i <= 10; i++) {
+            String cid = "ch2_" + i;
+            twoChBank.getJSONArray("cards").put(new JSONObject()
+                    .put("id", cid).put("ch", 2).put("kind", "terms")
+                    .put("concept", "二章概念" + i).put("q", "问题 " + cid).put("a", "答案 " + cid));
+            ch2State.getJSONObject("records").put(cid, new JSONObject().put("due", dayMs - 3600_000L));
+        }
+        test(Notifier.evaluateGuard(twoChBank, ch2State, dayMs) == null,
+                "guard overdue count respects profile chapter scope");
         System.out.println("NoticeChecks (core): " + count + " passed");
     }
 
@@ -241,6 +271,8 @@ public final class NoticeChecks {
                 test(Notifier.nextScheduleSummary(c).contains("下次提醒") || Notifier.nextScheduleSummary(c).contains("当前未开启"), "nextScheduleSummary valid");
                 test(Notifier.isChannelEnabled(c, Notifier.CHANNEL_STUDY), "study channel enabled");
                 Notifier.canScheduleExact(c);
+                Notifier.isBatteryUnrestricted(c);
+                test(Notifier.isEnabled(c), "commit persists enabled state synchronously");
             } else {
                 test("未授权限".equals(Notifier.summary(c)), "summary missing permission");
             }

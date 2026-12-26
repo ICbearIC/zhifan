@@ -1,9 +1,9 @@
 {
-  "versionName": "2.2.5",
-  "versionCode": 40,
-  "publishedAt": "2026-12-25",
-  "changelog": "1. 按章学习新增三档学习模式（极速考点 / 重点精学 / 完整主干）及首页胶囊 + 章节页三段切换条，按课程独立记忆并支持跨模式同考点防重学；BankIO 与通用制题提示词新增重要度（1~3）解析。\n2. 题库存储升级为文本 JSON + 独立图片二进制拆分存储（兼容旧版自动迁移），降低大图题库内存占用。\n3. 新增液态玻璃开关 GlassSwitch 与 GlassLight 闲置休眠低功耗优化。\n4. 离线定时通知支持 SCHEDULE_EXACT_ALARM 精准闹钟权限检测、设置引导与自检测试。\n5. 补齐 tests/ci-checks.cjs、纯 Java Host JVM 单测与 GitHub Actions CI 门禁。",
-  "downloadUrl": "https://github.com/ICbearIC/zhifan/releases/download/v2.2.5/zhifan-native-2.2.5.apk",
-  "releaseUrl": "https://github.com/ICbearIC/zhifan/releases/tag/v2.2.5",
+  "versionName": "2.2.7",
+  "versionCode": 42,
+  "publishedAt": "2026-12-26",
+  "changelog": "1. 零门槛「用免费 AI 制题（3 步搞定）」向导置顶：无需配 API，提供课程名一键填充、4 枚出题风格快捷胶囊、可折叠「贴笔记 / 照片合成 PDF」工具、豆包/DeepSeek/Kimi/通义千问快捷入口与一键续批指令。\n2. 剪贴板自动识别与防呆导入：切回知返自动检测剪贴板 AI 题库并弹出绿色「一键导入」横幅；支持手动多行粘贴框兜底与误选 PDF/图片/PPT 引导；修复多代码块错配闭合反引号及 DeepSeek 无效预设（改为 deepseek-chat），超长截断时提供可读提示与纠错话术。\n3. 退出转场按实际操作收拢：移除旧入口坐标栈，改为实时追踪点击返回/保存/关闭钮及系统侧滑边缘位置（并保留中途打断反向衔接）。\n4. 同步包含 v2.2.6 全部更新：三种学习目标深度分化、AlarmManager.setAlarmClock 闹钟级后台离线通知加固、八方向液态光波转场、子页顶栏遮罩加厚、折叠与光效轮廓贴合修复及有机极角天光反光（彻底消除滑动乱窜）。",
+  "downloadUrl": "https://github.com/ICbearIC/zhifan/releases/download/v2.2.7/zhifan-native-2.2.7.apk",
+  "releaseUrl": "https://github.com/ICbearIC/zhifan/releases/tag/v2.2.7",
   "mirrors": []
 }

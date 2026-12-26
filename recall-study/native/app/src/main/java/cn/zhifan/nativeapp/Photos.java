@@ -269,6 +269,7 @@ final class Photos {
             nav.addView(control("关闭", "close", this::dismiss), ui.dp(54), ui.dp(54));
             root.addView(nav);
             curtain=new RevealHost(a,true);
+            curtain.setInitialOrigin(a.lastTouchX(),a.lastTouchY());
             curtain.addView(root,MATCH_PARENT,MATCH_PARENT);
             getWindow().setWindowAnimations(0);
             getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));

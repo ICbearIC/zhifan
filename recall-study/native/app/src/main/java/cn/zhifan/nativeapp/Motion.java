@@ -757,16 +757,16 @@ final class Motion {
             if(w<=0||h<=0)return;
             reset();
             int m=getPaddingLeft();
+            clip.reset();clip.addRoundRect(0,0,w,h,h*.5f,h*.5f,Path.Direction.CW);
+            float bevel=Math.min(h*.25f,u.dp(6));
+            inner.reset();inner.addRoundRect(bevel,bevel,w-bevel,h-bevel,h*.5f-bevel,h*.5f-bevel,Path.Direction.CW);
+            if(!u.glass)return;
             pressureLight.setShader(highlight);counterLight.setShader(counter);
             int tint=u.dark?0xff121823:0xfff4f8fc;
             contrast.setShader(new RadialGradient(0,0,1,
                     new int[]{Ui.alpha(tint,95),Ui.alpha(tint,68),Ui.alpha(tint,0)},
                     new float[]{0,.43f,1},Shader.TileMode.CLAMP));
             shell.setBounds(0,0,w,h);
-            clip.reset();clip.addRoundRect(0,0,w,h,h*.5f,h*.5f,Path.Direction.CW);
-            float bevel=Math.min(h*.25f,u.dp(6));
-            inner.reset();inner.addRoundRect(bevel,bevel,w-bevel,h-bevel,h*.5f-bevel,h*.5f-bevel,Path.Direction.CW);
-            if(!u.glass)return;
             caustic=GlassRail.lensLip(Math.max(1,(w-2*m)/2),Math.max(1,h-2*m),u.dark);
             halo=makeHalo(caustic.getWidth(),caustic.getHeight());
             resting=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
@@ -1011,7 +1011,9 @@ final class Motion {
         }
         protected void onDraw(Canvas g){
             float r=(getWidth()-width-2)/2,h=getWidth()/2f;
-            p.setColor(u.dark?0xff36363a:width>u.dp(3)?0xffe6e9ee:0xffc7cace);g.drawCircle(h,h,r,p);
+            p.setColor(u.dark ? (width > u.dp(3) ? 0xff3b4250 : 0xff545d6e)
+                    : (width > u.dp(3) ? 0xffcdd9e8 : 0xffb7c4d4));
+            g.drawCircle(h,h,r,p);
             if(ratio>=1&&width<=u.dp(3)){p.setStyle(Paint.Style.FILL);p.setColor(0xff15a358);g.drawCircle(h,h,h,p);p.setStyle(Paint.Style.STROKE);return;}
             p.setColor(ratio>=1?(u.dark?u.green:0xff18b25f):u.blue);
             if(ratio>0)g.drawArc(h-r,h-r,h+r,h+r,-90,360*ratio,false,p);
@@ -1028,11 +1030,18 @@ final class Motion {
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private int natural,widthSpec;
         private float glow;
+        private float insetL,insetT,insetR,insetB,radiusDp=16f;
+        private boolean topRounded;
         private ValueAnimator motion;
         float fraction;
         boolean open;
         Fold(Ui u){
             super(u.c);this.u=u;setVisibility(GONE);setClipChildren(true);
+        }
+        Fold contour(float lDp,float tDp,float rDp,float bDp,float radiusDp,boolean topRounded){
+            insetL=lDp;insetT=tDp;insetR=rDp;insetB=bDp;
+            this.radiusDp=radiusDp;this.topRounded=topRounded;
+            return this;
         }
         void toggle(){
             open=!open;
@@ -1050,7 +1059,7 @@ final class Motion {
             measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.UNSPECIFIED);
             if(natural<=0){settle();return;}
             if(beam==null)beam=new EdgeBeam(u);
-            FoldRim.get(u,w); // Prepare the two static strips before the animation clock starts.
+            FoldRim.get(u,Math.max(1,w-u.dp(insetL)-u.dp(insetR)),radiusDp); // Prepare the two static strips before the animation clock starts.
             final boolean opening=open;
             motion=ValueAnimator.ofFloat(0,1);
             motion.setDuration(duration(natural/u.density,opening));
@@ -1099,15 +1108,32 @@ final class Motion {
             int h=getHeight(),w=getWidth();
             if(h<=0||w<=0)return;
             if(motion==null){super.dispatchDraw(g);return;}
-            float r=u.dp(16);
-            crop.rewind();crop.addRoundRect(0,-r,w,h,r,r,Path.Direction.CW);
+            float cl=u.dp(insetL),ct=u.dp(insetT),cr=w-u.dp(insetR),cb=h-u.dp(insetB);
+            int cw=Math.round(cr-cl),ch=Math.round(cb-ct);
+            if(cw<=2||ch<=2){
+                g.save();g.clipRect(0,0,w,h);
+                super.dispatchDraw(g);
+                g.restore();
+                return;
+            }
+            float r=u.dp(radiusDp);
+            float effR=Math.min(r,Math.min(cw,ch)*.5f);
+            crop.rewind();
+            if(topRounded)crop.addRoundRect(cl,ct,cr,cb,effR,effR,Path.Direction.CW);
+            else crop.addRoundRect(cl,ct-effR,cr,cb,effR,effR,Path.Direction.CW);
             g.save();g.clipPath(crop);
             super.dispatchDraw(g);
             if(glow>0){
-                crop.rewind();crop.addRoundRect(0,0,w,h,r,r,Path.Direction.CW);g.clipPath(crop);
                 paint.setAlpha(Math.round(glow*134));
-                FoldRim.get(u,w).draw(g,h,paint);
-                beam.draw(g,w,0,h,r,r,r,fraction,glow,1-fraction,.96f);
+                g.save();g.translate(cl,ct);
+                FoldRim.get(u,cw,radiusDp).draw(g,ch,paint,topRounded);
+                if(topRounded){
+                    beam.draw(g,cw,0,ch,effR,effR,effR,fraction,glow,1-fraction,.96f);
+                }else{
+                    g.clipRect(0,0,cw,ch);
+                    beam.draw(g,cw,-effR,ch,effR,effR,effR,fraction,glow,1-fraction,.96f);
+                }
+                g.restore();
             }
             g.restore();
         }
