@@ -15,6 +15,7 @@ import android.os.SystemClock;
 import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewParent;
 
 import java.util.ArrayList;
 import java.util.Random;
@@ -434,7 +435,12 @@ final class GlassLight {
             starSrcY = sy;
             starHasSrc = true;
         } else if (!lit) {
+            // No star anchor present (e.g. exiting Practice/Learn back to Home): clear immediately
+            // so Home's bottom dock never carries a phantom gold glow after the star is gone.
             starHasSrc = false;
+            starBlend = 0f;
+            starBurst = 1f;
+            return;
         }
         if (!ui.glass || !ValueAnimator.areAnimatorsEnabled()) {
             starBlend = starTarget;
@@ -594,7 +600,7 @@ final class GlassLight {
         // 1) Continuous real-time drag light (tracks moving pull-down orb cleanly inside nearby glass).
         if (liveAllowed) {
             caustic.draw(c, left, top, w, h, cornerRadius, hx, hy, liveSrcX, liveSrcY,
-                    false, 0f, maxR, 215f * ui.density, lE, reactiveToneColor(liveTone),
+                    false, 0f, maxR, 145f * ui.density, lE, reactiveToneColor(liveTone),
                     ui.dark, ui.density, alpha, surfaceGain, 0f, 0f, 0f, overlayMode);
         }
 
@@ -624,7 +630,7 @@ final class GlassLight {
                 float restEnergy = sRest * (1f - suppress);
                 if (restEnergy > 0.014f) {
                     caustic.draw(c, left, top, w, h, cornerRadius, hx, hy, sx, sy,
-                            false, 0f, maxR, 140f * ui.density, restEnergy, gold,
+                            false, 0f, maxR, 96f * ui.density, restEnergy, gold,
                             ui.dark, ui.density, alpha, surfaceGain, 0f, 0f, 0f, overlayMode);
                 }
             }
@@ -634,27 +640,78 @@ final class GlassLight {
         if (hasEmitter) {
             for (int i = 0; i < emitters.size(); i++) {
                 LocalEmitter e = emitters.get(i);
-                if (!e.active || e.energy <= 0.012f || e.radiusPx <= 1f || e.source == host) continue;
-                if (e.source != null && (!e.source.isAttachedToWindow() || !e.source.isShown())) continue;
+                if (!e.active || e.energy <= 0.012f || e.radiusPx <= 1f) continue;
+                if (!emitterVisibleTo(e.source, host)) continue;
                 float cx = clamp(e.screenX, hx, hx + w);
                 float cy = clamp(e.screenY, hy, hy + h);
                 float dist = (float) Math.hypot(e.screenX - cx, e.screenY - cy);
-                if (dist > e.radiusPx * 2.15f) continue;
+                if (dist > e.radiusPx * 2.55f) continue;
                 caustic.draw(c, left, top, w, h, cornerRadius, hx, hy, e.screenX, e.screenY,
                         false, 0f, maxR, e.radiusPx, e.energy, e.color,
-                        ui.dark, ui.density, alpha, surfaceGain * 1.18f, 0f, 0f, 0f, overlayMode);
+                        ui.dark, ui.density, alpha, surfaceGain * (ui.dark ? 1.24f : 1.38f), 0f, 0f, 0f, overlayMode);
             }
         }
     }
 
+    /** Returns the direct child of containerType holding v, or null if v is not under containerType. */
+    private static View planeChild(View v, Class<?> containerType) {
+        View cur = v;
+        while (cur != null) {
+            ViewParent p = cur.getParent();
+            if (containerType.isInstance(p)) return cur;
+            cur = p instanceof View ? (View) p : null;
+        }
+        return null;
+    }
+
+    /** Ensures local emitters (like Home's living flame) stay strictly on their own page/tab plane
+     *  and never bleed onto an entering/exiting page during RevealHost or Motion.Content transitions. */
+    static boolean sameLightPlane(View source, View host) {
+        if (source == null) return true;
+        if (source == host) return false;
+        if (host != null && source.getRootView() != host.getRootView()) return false;
+        View srcPage = planeChild(source, RevealHost.class);
+        View hostPage = planeChild(host, RevealHost.class);
+        if (srcPage != null && hostPage != null && srcPage != hostPage) return false;
+        View srcTab = planeChild(source, Motion.Content.class);
+        View hostTab = planeChild(host, Motion.Content.class);
+        if (srcTab != null && hostTab != null && srcTab != hostTab) return false;
+        return true;
+    }
+
+    static boolean emitterVisibleTo(View source, View host) {
+        if (source == null) return true;
+        if (!source.isAttachedToWindow() || !source.isShown()) return false;
+        return sameLightPlane(source, host);
+    }
+
     private boolean hasActiveEmitter(View host) {
+        boolean any = false;
         for (int i = 0; i < emitters.size(); i++) {
             LocalEmitter e = emitters.get(i);
-            if (!e.active || e.energy <= 0.012f || e.source == host) continue;
-            if (e.source != null && (!e.source.isAttachedToWindow() || !e.source.isShown())) continue;
-            return true;
+            if (e.sampler != null && e.source != null && emitterVisibleTo(e.source, host)
+                    && (!e.active || suspendDepth > 0)
+                    && e.source.getWidth() > 0 && e.source.getHeight() > 0) {
+                // Keep newly-laid-out emitters live during RevealHost transitions (while the
+                // Choreographer tick is suspended) so returning to Home glows from frame 0.
+                e.sampler.sample((float) timeSec, e);
+            }
+            if (!e.active || e.energy <= 0.012f) continue;
+            if (!emitterVisibleTo(e.source, host)) continue;
+            any = true;
         }
-        return false;
+        return any;
+    }
+
+    void refreshEmitter(View source) {
+        if (source == null) return;
+        for (int i = 0; i < emitters.size(); i++) {
+            LocalEmitter e = emitters.get(i);
+            if (e.source == source && e.sampler != null) {
+                e.sampler.sample((float) timeSec, e);
+                return;
+            }
+        }
     }
 
     void registerEmitter(View source, EmitterSampler sampler) {

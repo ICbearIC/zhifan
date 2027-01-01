@@ -80,13 +80,14 @@ final class GlassCaustic {
                     new float[]{0f, 0.38f, 0.74f, 1f}, Shader.TileMode.CLAMP);
             shaftPaint.setXfermode(SCREEN_MODE);
         } else {
-            // Ultra-sheer crystal-clear daylight internal light shaft (zero milky blob, zero harsh white spot).
-            int sheerCore = mix(Color.WHITE, baseColor, 0.32f);
-            int prismTint = mix(Color.WHITE, baseColor, 0.50f);
-            int sheerTail = mix(Color.WHITE, baseColor, 0.62f);
+            // Crystal-clear daylight internal light shaft with enough chroma to shine cleanly
+            // over cool blue sky glass without neutralizing to gray.
+            int sheerCore = mix(Color.WHITE, baseColor, 0.48f);
+            int prismTint = mix(Color.WHITE, baseColor, 0.68f);
+            int sheerTail = mix(Color.WHITE, baseColor, 0.80f);
             shaftGrad = new RadialGradient(0f, 0f, 1f,
-                    new int[]{Ui.alpha(sheerCore, 66), Ui.alpha(prismTint, 44),
-                              Ui.alpha(sheerTail, 16), 0x00ffffff},
+                    new int[]{Ui.alpha(sheerCore, 88), Ui.alpha(prismTint, 58),
+                              Ui.alpha(sheerTail, 22), 0x00ffffff},
                     new float[]{0f, 0.36f, 0.72f, 1f}, Shader.TileMode.CLAMP);
             shaftPaint.setXfermode(null);
         }
@@ -171,6 +172,20 @@ final class GlassCaustic {
         return Math.max(0f, -18f * dp + (maxR + 110f * dp) * travel);
     }
 
+    /** Steep physical near-field decay for point lights (flame, lit star, drag orb):
+     *  vivid right beside the source, warm catch on adjacent card, clean crystal far away. */
+    static float pointFalloff(float d, float range) {
+        float u = Math.max(0f, d) / Math.max(1f, range);
+        return (1f / (1f + u * u * (1.20f + 0.95f * u))) * (float) Math.exp(-0.32f * u);
+    }
+
+    /** Radial spreading attenuation for expanding flash waves:
+     *  punchy near the origin (~1.18x), tapering steeply across screen distance (~0.20x far). */
+    static float waveAtten(float d, float dp) {
+        float u = Math.max(0f, d) / Math.max(1f, 235f * dp);
+        return 0.16f + 1.02f / (1f + u * u * u * 1.35f);
+    }
+
     void draw(Canvas c, float left, float top, float w, float h, float cornerRadius,
               float hostScreenX, float hostScreenY, float srcX, float srcY,
               boolean waveMode, float wavePhase, float maxR, float sigma,
@@ -221,7 +236,7 @@ final class GlassCaustic {
         float invTrailSig2 = 1f / Math.max(1f, trailSigma * trailSigma);
         float echoSigma = 105f * dp;
         float invEchoSig2 = 1f / Math.max(1f, echoSigma * echoSigma);
-        float proxRange = Math.max(125f * dp, sigma);
+        float proxRange = Math.max(44f * dp, sigma);
 
         if (waveMode) {
             float leadGap = minDist > waveR ? minDist - waveR : 0f;
@@ -234,10 +249,10 @@ final class GlassCaustic {
                         ? 0f : Math.min(Math.abs(minDist - echoR), Math.abs(maxDist - echoR)))
                     : Float.MAX_VALUE;
             float maxEcho = hasEcho ? echoAmp * (float) Math.exp(-(gapEcho * gapEcho) * invEchoSig2) : 0f;
-            if (baseEnergy * Math.min(1f, primaryGate + maxEcho) < 0.015f) return;
+            if (baseEnergy * waveAtten(minDist, dp) * Math.min(1f, primaryGate + maxEcho) < 0.015f) return;
         } else {
-            float maxProx = 1f / (1f + (float) Math.pow(minDist / proxRange, 2.2));
-            if (baseEnergy * maxProx < 0.016f) return;
+            float maxProx = pointFalloff(minDist, proxRange);
+            if (baseEnergy * maxProx < 0.014f) return;
         }
 
         float r = Math.min(Math.max(0f, cornerRadius), Math.min(w, h) * 0.495f);
@@ -248,20 +263,21 @@ final class GlassCaustic {
         float g = Math.max(0.55f, Math.min(1.42f, gain));
         float limit = Math.max(2f * dp, Math.min(r * 0.80f, Math.min(w, h) * 0.40f));
 
-        // Refined pearl-crystal bevel palette: luminous yet gentle (no harsh chalk-white glare,
-        // no dark mud, no closed opaque marker border).
-        int pearlLip = mix(Color.WHITE, baseColor, dark ? 0.24f : 0.24f);
-        int iceCore = mix(Color.WHITE, baseColor, dark ? 0.36f : 0.34f);
-        int prismWall = mix(Color.WHITE, baseColor, dark ? 0.48f : 0.44f);
-        int innerCaustic = mix(Color.WHITE, baseColor, dark ? 0.34f : 0.38f);
-        int dispersionCol = mix(Color.WHITE, baseColor, dark ? 0.54f : 0.52f);
+        // Refined crystal bevel palette: light-mode point lights carry richer chroma so warm
+        // fire/gold clearly overcomes the cool sky-blue backdrop instead of cancelling to gray.
+        boolean richDayPoint = !dark && !waveMode;
+        int pearlLip = mix(Color.WHITE, baseColor, richDayPoint ? 0.52f : 0.24f);
+        int iceCore = mix(Color.WHITE, baseColor, richDayPoint ? 0.68f : (dark ? 0.36f : 0.38f));
+        int prismWall = mix(Color.WHITE, baseColor, richDayPoint ? 0.82f : (dark ? 0.48f : 0.48f));
+        int innerCaustic = mix(Color.WHITE, baseColor, richDayPoint ? 0.74f : (dark ? 0.34f : 0.42f));
+        int dispersionCol = mix(Color.WHITE, baseColor, richDayPoint ? 0.88f : (dark ? 0.54f : 0.56f));
 
-        float aLip = Math.min(0.84f, (dark ? 0.74f : 0.74f) * g) * alphaScale;
-        float aCore = Math.min(0.70f, (dark ? 0.58f : 0.58f) * g) * alphaScale;
-        float aPrism = Math.min(0.42f, (dark ? 0.28f : 0.34f) * g) * alphaScale;
-        float aCaustic = Math.min(0.60f, (dark ? 0.46f : 0.48f) * g) * alphaScale;
-        float aDisp = Math.min(0.32f, (dark ? 0.24f : 0.24f) * g) * alphaScale;
-        float aScatter = Math.min(0.11f, (dark ? 0.08f : 0.08f) * g) * alphaScale;
+        float aLip = Math.min(richDayPoint ? 0.94f : 0.84f, (richDayPoint ? 0.88f : 0.74f) * g) * alphaScale;
+        float aCore = Math.min(richDayPoint ? 0.84f : 0.70f, (richDayPoint ? 0.74f : 0.58f) * g) * alphaScale;
+        float aPrism = Math.min(richDayPoint ? 0.58f : 0.42f, (richDayPoint ? 0.46f : (dark ? 0.28f : 0.34f)) * g) * alphaScale;
+        float aCaustic = Math.min(richDayPoint ? 0.72f : 0.60f, (richDayPoint ? 0.62f : (dark ? 0.46f : 0.48f)) * g) * alphaScale;
+        float aDisp = Math.min(richDayPoint ? 0.44f : 0.32f, (richDayPoint ? 0.34f : 0.24f) * g) * alphaScale;
+        float aScatter = Math.min(richDayPoint ? 0.16f : 0.11f, (richDayPoint ? 0.12f : 0.08f) * g) * alphaScale;
 
         float peakEdgeEnergy = 0f;
 
@@ -285,12 +301,12 @@ final class GlassCaustic {
                     float dE = d - echoR;
                     echoW = echoAmp * (float) Math.exp(-(dE * dE) * invEchoSig2);
                 }
-                // Smooth additive superposition eliminates sharp kinks when echo meets primary tail.
+                // Smooth additive superposition with physical radial distance attenuation.
                 float combined = Math.min(1f, wave + echoW * 0.55f);
-                vEnergy = combined < 0.015f ? 0f : baseEnergy * combined;
+                vEnergy = combined < 0.015f ? 0f : Liquid.clamp(baseEnergy * combined * waveAtten(d, dp));
             } else {
-                float prox = 1f / (1f + (float) Math.pow(d / proxRange, 2.25));
-                vEnergy = prox < 0.018f ? 0f : baseEnergy * prox;
+                float prox = pointFalloff(d, proxRange);
+                vEnergy = prox < 0.014f ? 0f : Liquid.clamp(baseEnergy * prox * 1.12f);
             }
             if (vEnergy > peakEdgeEnergy) peakEdgeEnergy = vEnergy;
 
@@ -298,18 +314,26 @@ final class GlassCaustic {
             if (vEnergy > 0.008f) {
                 float dot = edgeNx[i] * ux + edgeNy[i] * uy;
                 float curv = edgeCurv[i];
-                // Smooth broad directional falloff along facing/opposite facets (parallel sides stay 0).
+                // Facing wall catches crisp near specular; opposite back wall catches softer exit focus.
                 if (dot > 0.05f) {
-                    float cIn = (float) Math.pow(dot, 2.15) * (0.66f + 0.44f * curv);
+                    float cIn = waveMode
+                            ? (float) Math.pow(dot, 2.10) * (0.72f + 0.46f * curv)
+                            : (float) Math.pow(dot, 2.00) * (0.76f + 0.48f * curv);
                     entryFacet = Liquid.clamp(vEnergy * cIn);
                 } else if (dot < -0.05f) {
-                    float cOut = (float) Math.pow(-dot, 2.25) * (0.50f + 0.62f * curv);
+                    float cOut = waveMode
+                            ? (float) Math.pow(-dot, 2.25) * (0.50f + 0.62f * curv)
+                            : (float) Math.pow(-dot, 2.40) * (0.30f + 0.36f * curv);
                     exitFacet = Liquid.clamp(vEnergy * cOut);
                 }
             }
 
-            float spec = Liquid.clamp(entryFacet + exitFacet * 0.96f);
-            float caustic = Liquid.clamp(entryFacet * 0.92f + exitFacet * 1.08f);
+            float spec = waveMode
+                    ? Liquid.clamp(entryFacet * 1.06f + exitFacet * 0.94f)
+                    : Liquid.clamp(entryFacet * 1.10f + exitFacet * 0.46f);
+            float caustic = waveMode
+                    ? Liquid.clamp(entryFacet * 0.96f + exitFacet * 1.04f)
+                    : Liquid.clamp(entryFacet * 1.04f + exitFacet * 0.44f);
 
             // Smooth, gentle pearl-crystal cut-acrylic bevel (follows true perimeter continuously).
             setRow(i, 0, 0f, limit, pearlLip, 0f);
@@ -334,9 +358,9 @@ final class GlassCaustic {
             float me = echoAmp > 0.015f
                     ? echoAmp * (float) Math.exp(-((midDist - echoR) * (midDist - echoR)) * invEchoSig2)
                     : 0f;
-            midEnergy = baseEnergy * Math.min(1f, mw + me * 0.55f);
+            midEnergy = Liquid.clamp(baseEnergy * Math.min(1f, mw + me * 0.55f) * waveAtten(midDist, dp));
         } else {
-            midEnergy = baseEnergy / (1f + (float) Math.pow(midDist / proxRange, 2.25));
+            midEnergy = Liquid.clamp(baseEnergy * pointFalloff(midDist, proxRange));
         }
 
         int saved = c.save();
@@ -346,9 +370,14 @@ final class GlassCaustic {
         slabPath.addRoundRect(slabRect, r, r, Path.Direction.CW);
         c.clipPath(slabPath);
 
-        // 1) Silky monotonic internal lightguide shaft (strictly inside glass, zero floating white spot).
-        float bodyEnergy = Math.max(midEnergy, peakEdgeEnergy * 0.65f);
-        float bodyGain = overlayMode ? 0.14f : 1.0f;
+        // 1) Silky internal lightguide shaft:
+        //    - waveMode: glides monotonically from entry E0 to exit X0 with distance attenuation;
+        //    - point light (!waveMode): hugs the nearest entry corner/edge and decays smoothly
+        //      within physical proxRange so far regions of large cards stay clean crystal glass.
+        float bodyEnergy = waveMode
+                ? Math.max(midEnergy, peakEdgeEnergy * 0.64f)
+                : peakEdgeEnergy;
+        float bodyGain = overlayMode ? (waveMode ? 0.14f : 0.38f) : 1.0f;
         if (bodyEnergy > 0.015f && bodyGain > 0.01f) {
             float rayDx = midX - srcX;
             float rayDy = midY - srcY;
@@ -368,25 +397,38 @@ final class GlassCaustic {
             float ey = h * 0.5f - rayDy * tBox;
             float xx = w * 0.5f + rayDx * tBox;
             float xy = h * 0.5f + rayDy * tBox;
-
-            float dE = (float) Math.hypot(hostScreenX + ex - srcX, hostScreenY + ey - srcY);
-            float dX = (float) Math.hypot(hostScreenX + xx - srcX, hostScreenY + xy - srcY);
-            float transit = waveMode
-                    ? Liquid.clamp((waveR - dE) / Math.max(24f * dp, dX - dE))
-                    : 0.18f;
-            // Smoothstep eases the internal shaft monotonically from entry E0 to opposite exit X0.
-            float smoothT = transit * transit * (3f - 2f * transit);
-            float bx = ex + (xx - ex) * (0.12f + 0.76f * smoothT);
-            float by = ey + (xy - ey) * (0.12f + 0.76f * smoothT);
             float span = (float) Math.hypot(xx - ex, xy - ey);
-            float rx = Math.max(42f * dp, span * 0.62f);
-            float ry = Math.max(26f * dp, Math.min(w, h) * 0.54f);
+
+            float bx, by, rx, ry, shaftScale;
+            if (waveMode) {
+                float dE = (float) Math.hypot(hostScreenX + ex - srcX, hostScreenY + ey - srcY);
+                float dX = (float) Math.hypot(hostScreenX + xx - srcX, hostScreenY + xy - srcY);
+                float transit = Liquid.clamp((waveR - dE) / Math.max(24f * dp, dX - dE));
+                float smoothT = transit * transit * (3f - 2f * transit);
+                bx = ex + (xx - ex) * (0.12f + 0.76f * smoothT);
+                by = ey + (xy - ey) * (0.12f + 0.76f * smoothT);
+                rx = Math.max(42f * dp, span * 0.62f);
+                ry = Math.max(26f * dp, Math.min(w, h) * 0.54f);
+                shaftScale = dark ? 0.90f : 0.88f;
+            } else {
+                float nearLocalX = cNearX - hostScreenX;
+                float nearLocalY = cNearY - hostScreenY;
+                float inDx = w * 0.5f - nearLocalX;
+                float inDy = h * 0.5f - nearLocalY;
+                float inLen = (float) Math.hypot(inDx, inDy);
+                float nudge = Math.min(10f * dp, inLen * 0.22f);
+                bx = inLen > 1f ? nearLocalX + (inDx / inLen) * nudge : nearLocalX;
+                by = inLen > 1f ? nearLocalY + (inDy / inLen) * nudge : nearLocalY;
+                rx = Math.min(Math.max(30f * dp, span * 0.44f), proxRange * 1.15f);
+                ry = Math.min(Math.max(22f * dp, Math.min(w, h) * 0.44f), proxRange * 0.85f);
+                shaftScale = dark ? 0.80f : 0.76f;
+            }
 
             mat.setScale(rx, ry);
             mat.postRotate(rayDeg + skewDeg * 0.35f);
             mat.postTranslate(bx, by);
             shaftGrad.setLocalMatrix(mat);
-            float shaftA = Liquid.clamp(bodyEnergy * bodyGain * alphaScale * g * (dark ? 0.90f : 0.88f));
+            float shaftA = Liquid.clamp(bodyEnergy * bodyGain * alphaScale * g * shaftScale);
             shaftPaint.setAlpha(Math.round(255f * shaftA));
             c.drawRect(0f, 0f, w, h, shaftPaint);
         }

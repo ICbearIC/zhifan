@@ -6,6 +6,7 @@ param(
     [string]$Output=(Join-Path $PSScriptRoot 'ZhifanNative.apk'),
     [string]$KeyDir=(Join-Path $PSScriptRoot '.local-signing'),
     [string]$Course='',
+    [string]$CloudUrl='',
     [switch]$TestBuild,
     [switch]$Beta,
     [string]$BetaVersionName='2.3.0-beta.1',
@@ -13,6 +14,14 @@ param(
 )
 $ErrorActionPreference='Stop'
 if ($TestBuild -and $Beta) { throw 'Cannot combine -TestBuild and -Beta.' }
+if ($TestBuild -and $CloudUrl) { throw 'Cannot combine -TestBuild and -CloudUrl.' }
+$NormalizedCloudUrl = ''
+if ($CloudUrl) {
+    $NormalizedCloudUrl = $CloudUrl.Trim().TrimEnd('/')
+    if ($NormalizedCloudUrl -notmatch '^https://[^\s?#]+$') {
+        throw "Invalid -CloudUrl (must start with https:// without query/fragment): $CloudUrl"
+    }
+}
 if (!$Sdk) { $Sdk=$env:ANDROID_SDK_ROOT }
 if (!$Sdk -or !$Jdk) { throw 'Set ANDROID_HOME and JAVA_HOME first.' }
 $root=Split-Path $PSScriptRoot -Parent
@@ -45,6 +54,17 @@ try {
     [IO.File]::WriteAllText((Join-Path $stage 'AndroidManifest.xml'),$manifest,[Text.UTF8Encoding]::new($false))
     Copy-Item -LiteralPath (Join-Path $main 'res') -Destination . -Recurse
     Get-ChildItem -LiteralPath (Join-Path $main 'java') -File -Filter '*.java' -Recurse | ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination .}
+    if ($NormalizedCloudUrl) {
+        $authFile = Join-Path $stage 'AuthStore.java'
+        $authSrc = Get-Content -Raw -Encoding UTF8 -LiteralPath $authFile
+        $escapedUrl = $NormalizedCloudUrl.Replace('\', '\\').Replace('"', '\"')
+        $marker = 'static final String DEFAULT_BASE_URL = "";'
+        if (!$authSrc.Contains($marker)) {
+            throw 'AuthStore.java DEFAULT_BASE_URL marker not found for -CloudUrl injection.'
+        }
+        $authSrc = $authSrc.Replace($marker, "static final String DEFAULT_BASE_URL = `"$escapedUrl`";")
+        [IO.File]::WriteAllText($authFile, $authSrc, [Text.UTF8Encoding]::new($false))
+    }
     if($TestBuild) {
         Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'tests/device') -File -Filter '*.java' | ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination .}
         $manifest=(Get-Content -Raw -Encoding UTF8 -LiteralPath AndroidManifest.xml).Replace('package="cn.zhifan.nativeapp"','package="cn.zhifan.nativeapp.tests"').Replace('".MainActivity"','"cn.zhifan.nativeapp.MainActivity"').Replace('android.intent.category.LAUNCHER','cn.zhifan.nativeapp.TEST').Replace('android:exported="true"','android:exported="false"').Replace('</manifest>','<instrumentation android:name="cn.zhifan.nativeapp.Verify" android:targetPackage="cn.zhifan.nativeapp.tests"/></manifest>')

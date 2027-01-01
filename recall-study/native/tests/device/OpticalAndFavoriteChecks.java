@@ -108,8 +108,9 @@ final class OpticalAndFavoriteChecks {
         ok(persistCol == gl.reactiveToneColor(EdgeBeam.GOLD), "star ambient persists after refresh");
         ok(out[2] > 0.1f, "star ambient intensity positive");
         gl.setStarLight(false, Float.NaN, Float.NaN, false);
+        ok(gl.sampleReactive(null, out) == 0, "clearing star light without anchor clears immediately without phantom bleed");
         gl.refresh();
-        ok(gl.sampleReactive(null, out) == 0, "clearing star light returns 0");
+        ok(gl.sampleReactive(null, out) == 0, "clearing star light stays 0 after refresh");
 
         // 3) Degradation paths: !ui.glass and !ui.glassGlow always return 0.
         Ui flatUi = new Ui(c, Ui.LIGHT);
@@ -402,6 +403,60 @@ final class OpticalAndFavoriteChecks {
                 lowBmp.recycle();
                 highBmp.recycle();
             }
+
+            // 8b) Physical near-strong / far-weak attenuation across both point lights and expanding waves.
+            Bitmap falloffBmp = Bitmap.createBitmap(420, 140, Bitmap.Config.ARGB_8888);
+            try {
+                int fireCol = dark ? 0xffff8e28 : 0xffff7a18;
+                float range = 82f * fu.density;
+                ok(GlassCaustic.pointFalloff(15f * fu.density, range) > GlassCaustic.pointFalloff(140f * fu.density, range) * 8f,
+                        "Point-light falloff exhibits steep near-strong far-weak contrast");
+                ok(GlassCaustic.waveAtten(20f * fu.density, fu.density) > GlassCaustic.waveAtten(450f * fu.density, fu.density) * 2.5f,
+                        "Wave attenuation cleanly weakens from near source to far edge");
+                // Source sits right beside the top-right corner of a wide card.
+                neighborCaustic.draw(new Canvas(falloffBmp), 0f, 0f, 420f, 140f, 24f,
+                        0f, 0f, 432f, 16f,
+                        false, 0f, 900f, range, 0.95f, fireCol,
+                        dark, fu.density, 255, 1.24f, 0f, 0f, 0f, false);
+                int nearCorner = maxAlphaInBox(falloffBmp, 370, 0, 419, 46);
+                int farCorner = maxAlphaInBox(falloffBmp, 0, 88, 56, 139);
+                ok(nearCorner > 90 && nearCorner > farCorner * 3 + 25,
+                        "Wide glass slab glows strongly near emitter and stays clean at far corner (dark="
+                                + dark + ", near=" + nearCorner + ", far=" + farCorner + ")");
+            } finally {
+                falloffBmp.recycle();
+            }
+        }
+        // 8c) Cross-page and cross-tab LocalEmitter isolation (outgoing Home flame never bleeds onto Practice).
+        if (c instanceof MainActivity) {
+            MainActivity ma = (MainActivity) c;
+            RevealHost rh = new RevealHost(ma, false);
+            FrameLayout homePage = new FrameLayout(c);
+            FrameLayout practicePage = new FrameLayout(c);
+            View flameSrc = new View(c);
+            View homeCard = new View(c);
+            View practiceCard = new View(c);
+            homePage.addView(flameSrc);
+            homePage.addView(homeCard);
+            practicePage.addView(practiceCard);
+            rh.addView(practicePage);
+            rh.addView(homePage);
+            ok(GlassLight.sameLightPlane(flameSrc, homeCard), "Emitter illuminates glass on same RevealHost page");
+            ok(!GlassLight.sameLightPlane(flameSrc, practiceCard), "Outgoing Home flame never bleeds onto entering Practice page");
+
+            Motion.Content tabHost = new Motion.Content(ma);
+            FrameLayout tabHome = new FrameLayout(c);
+            FrameLayout tabMe = new FrameLayout(c);
+            View tabFlame = new View(c);
+            View tabHomeCard = new View(c);
+            View tabMeCard = new View(c);
+            tabHome.addView(tabFlame);
+            tabHome.addView(tabHomeCard);
+            tabMe.addView(tabMeCard);
+            tabHost.addView(tabHome);
+            tabHost.addView(tabMe);
+            ok(GlassLight.sameLightPlane(tabFlame, tabHomeCard), "Emitter illuminates glass on same tab");
+            ok(!GlassLight.sameLightPlane(tabFlame, tabMeCard), "Home flame never bleeds onto adjacent Me tab");
         }
         Ui flatFlameUi = new Ui(c, Ui.LIGHT);
         flatFlameUi.apply(Ui.LIGHT, false, false);

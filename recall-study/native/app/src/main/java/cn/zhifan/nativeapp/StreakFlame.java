@@ -66,9 +66,10 @@ final class StreakFlame extends View {
         float w = getWidth(), h = getHeight();
         out.screenX = loc[0] + w * (.52f + .16f * swayFrac);
         out.screenY = loc[1] + h * (.58f - .10f * surge01);
-        // Light radius and intensity breathe directly with live flame size!
-        out.radiusPx = d * (104f + 42f * surge01);
-        out.energy = (ui.dark ? 0.50f : 0.56f) + (ui.dark ? 0.50f : 0.44f) * surge01;
+        // Calibrated candle reach: intense on adjacent pill (~30 dp), warm glint on upper card
+        // corner (~100 dp), fading cleanly to untouched cool crystal across the rest of the screen.
+        out.radiusPx = d * (96f + 34f * surge01);
+        out.energy = (ui.dark ? 0.64f : 0.78f) + (ui.dark ? 0.36f : 0.22f) * surge01;
         out.color = emitterCol;
         out.active = true;
     }
@@ -144,6 +145,13 @@ final class StreakFlame extends View {
 
     @Override protected void onMeasure(int w, int h) {
         setMeasuredDimension(resolveSize(widthPx, w), resolveSize(heightPx, h));
+    }
+
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        if (days > 0 && ui.glass && ui.light != null && r > l && b > t) {
+            ui.light.refreshEmitter(this);
+        }
     }
 
     @Override protected void onAttachedToWindow() {
