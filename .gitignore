@@ -1,5 +1,7 @@
 # Signing keys & local secrets (NEVER commit)
 .zhifan-signing/
+.zhifan-cloud/
+/recall-study/cloud-api/
 recall-study/native/.local-signing/
 **/local.properties
 *.jks

@@ -121,9 +121,9 @@ final class GlassFinish {
         if(blue){
             tint=new int[]{0xff2883f9,0xff086ef0,base,0xff0055c9,0xff187be8};
         }else if(well){
-            tint=new int[]{0xdaf6faff,0xbce2eef9,0xb0d8e6f4,0xa8d2e2f2,0xb8e4effa};
+            tint=new int[]{0xcaf6ffff,0x82def3ff,0x6cd2eeff,0x76d9f2ff,0xa8eefaff};
         }else{
-            tint=new int[]{0xe8ffffff,Ui.alpha(base,194),Ui.alpha(base,146),Ui.alpha(base,130),Ui.alpha(base,192)};
+            tint=new int[]{0xe6ffffff,Ui.alpha(base,186),Ui.alpha(base,140),Ui.alpha(base,128),Ui.alpha(base,184)};
         }
         // Project both endpoints to opposite corners regardless of aspect ratio.
         // Otherwise the last stop clips diagonally across a very wide choice.
@@ -138,23 +138,36 @@ final class GlassFinish {
             pool(bounce,b.right-.17f*w,b.bottom-.035f*h,.36f*w,.31f*h,-7,0x9123daff);
         }
 
-        // The large white reflection is backed by a cool, narrower return.
+        // Subtle, sheer diagonal specular edge on daylight paper/well:
+        // no thick chalky white double-ring — just a crisp 0.85dp icy hairline + soft cool-blue anchor.
         ax=.59f/w;ay=.41f/h;scale=1/(ax*ax+ay*ay);
         float x=b.left+ax*scale, y=b.top+ay*scale;
-        int white=blue?0xe5ffffff:0xffffffff;
-        int low=blue?0x9220478e:0x8e385a80;
-        int cool=blue?0x948cd9ff:0x6e5078a6;
-        int soft=blue?0x678de1ff:0xa8d4eaff;
-        rim.setShader(new LinearGradient(b.left,b.top,x,y,
-                new int[]{white,white,soft,cool,low,soft,cool,white,white},
-                new float[]{0,.125f,.23f,.31f,.44f,.58f,.71f,.88f,1},Shader.TileMode.CLAMP));
-        rim.setStrokeWidth(Math.max(1,density*(blue?1f:well?.90f:1.05f)));
-        int deep=blue?0x4202358b:well?0x284a6e98:0x40426892;
-        int bright=blue?0x6e61e5ff:0xe4ffffff;
-        curve.setShader(new LinearGradient(b.left,b.top,x,y,
-                new int[]{deep,bright,0x00ffffff,bright,deep,0x00ffffff,bright,deep},
-                new float[]{0,.19f,.27f,.42f,.59f,.67f,.76f,1},Shader.TileMode.CLAMP));
-        curve.setStrokeWidth(Math.max(1,density*(blue?3f:small?2.1f:3.2f)));
+        if(blue){
+            int white=0xe5ffffff, low=0x9220478e, cool=0x948cd9ff, soft=0x678de1ff;
+            rim.setShader(new LinearGradient(b.left,b.top,x,y,
+                    new int[]{white,white,soft,cool,low,soft,cool,white,white},
+                    new float[]{0,.125f,.23f,.31f,.44f,.58f,.71f,.88f,1},Shader.TileMode.CLAMP));
+            rim.setStrokeWidth(Math.max(1,density*1f));
+            curve.setShader(new LinearGradient(b.left,b.top,x,y,
+                    new int[]{0x4202358b,0x6e61e5ff,0x00ffffff,0x6e61e5ff,0x4202358b,0x00ffffff,0x6e61e5ff,0x4202358b},
+                    new float[]{0,.19f,.27f,.42f,.59f,.67f,.76f,1},Shader.TileMode.CLAMP));
+            curve.setStrokeWidth(Math.max(1,density*3f));
+        }else{
+            int rimPeak=well?0xa4ffffff:0xb8ffffff;
+            int rimSoft=well?0x6cd8edff:0x82e6f3ff;
+            int rimCool=well?0x3e6898cc:0x466c9ad0;
+            int rimLow=well?0x2c5682b2:0x325884b4;
+            rim.setShader(new LinearGradient(b.left,b.top,x,y,
+                    new int[]{rimPeak,rimSoft,rimCool,rimLow,rimCool,rimSoft,rimPeak},
+                    new float[]{0,.14f,.30f,.50f,.70f,.86f,1},Shader.TileMode.CLAMP));
+            rim.setStrokeWidth(Math.max(1,density*(well?.80f:.85f)));
+            int innerMist=well?0x28ffffff:0x3cffffff;
+            int innerCool=well?0x104a78a8:0x0e4672a0;
+            curve.setShader(new LinearGradient(b.left,b.top,x,y,
+                    new int[]{innerCool,innerMist,0x00ffffff,innerMist,innerCool,0x00ffffff,innerMist,innerCool},
+                    new float[]{0,.18f,.30f,.46f,.60f,.72f,.84f,1},Shader.TileMode.CLAMP));
+            curve.setStrokeWidth(Math.max(1,density*(small?1.05f:1.15f)));
+        }
     }
 
     private static void pool(Paint p,float x,float y,float rx,float ry,float angle,int color){

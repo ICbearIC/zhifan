@@ -35,11 +35,11 @@ final class Surface extends GradientDrawable {
         ui=u;corner=radius;this.accent=accent;this.base=base;
         setCornerRadius(corner);
         liveRim.setStyle(Paint.Style.STROKE);
-        liveRim.setStrokeWidth(Math.max(1f,u.density*1.20f));
+        liveRim.setStrokeWidth(Math.max(1f,u.density*(u.dark?1.10f:.90f)));
         liveOpp.setStyle(Paint.Style.STROKE);
-        liveOpp.setStrokeWidth(Math.max(1f,u.density*0.95f));
+        liveOpp.setStrokeWidth(Math.max(1f,u.density*.85f));
         liveGlint.setStyle(Paint.Style.STROKE);
-        liveGlint.setStrokeWidth(Math.max(1f,u.density*1.05f));
+        liveGlint.setStrokeWidth(Math.max(1f,u.density*.90f));
         finish=accent==0&&!u.dark?new GlassFinish(u,base,base==u.bg?GlassFinish.WELL:GlassFinish.PAPER):null;
         if(finish!=null){
             face=keyPool=bouncePool=null;poolMatrix=null;
@@ -96,19 +96,19 @@ final class Surface extends GradientDrawable {
         if(accent==0){
             liveRimGrad=new RadialGradient(0f,0f,1f,
                     dark?new int[]{0x98e4f3ff,0x529ad0ff,0x165a9ce8,0x005a9ce8}
-                        :new int[]{0xf4ffffff,0x8c84c2fa,0x284e94e0,0x004e94e0},
+                        :new int[]{0xa4ffffff,0x6484c2fa,0x1e4e94e0,0x004e94e0},
                     gStops,Shader.TileMode.CLAMP);
             liveOppGrad=new RadialGradient(0f,0f,1f,
                     dark?new int[]{0x6e68b4ff,0x364f8ae0,0x0e3e68c0,0x003e68c0}
-                        :new int[]{0x82589ce8,0x3c5c98e0,0x104c84d0,0x004c84d0},
+                        :new int[]{0x68589ce8,0x305c98e0,0x0c4c84d0,0x004c84d0},
                     gStops,Shader.TileMode.CLAMP);
             liveGlintGrad=new RadialGradient(0f,0f,1f,
                     dark?new int[]{0xdcf2fbff,0x64a8dcff,0x1464a8ff,0x0064a8ff}
-                        :new int[]{0xffffffff,0x98caeaff,0x1c68b4ff,0x0068b4ff},
+                        :new int[]{0xb8ffffff,0x6ecaeaff,0x1668b4ff,0x0068b4ff},
                     gStops,Shader.TileMode.CLAMP);
             livePoolGrad=new RadialGradient(0f,0f,1f,
                     dark?new int[]{0x1888c8ff,0x0958a2ee,0x024286e0,0x004286e0}
-                        :new int[]{0x3effffff,0x1c70b8f8,0x064894e6,0x004894e6},
+                        :new int[]{0x28ffffff,0x1470b8f8,0x054894e6,0x004894e6},
                     gStops,Shader.TileMode.CLAMP);
         }else{
             int rimCol=Ui.alpha(ui.mix(accent,Color.WHITE,dark?.72f:.78f),dark?156:196);
@@ -145,53 +145,58 @@ final class Surface extends GradientDrawable {
         rim.setStrokeWidth(Math.max(1,ui.density*(small?.92f:.85f)));
         inside.setStrokeWidth(ui.density*(small?2.2f:3.2f));
         if(accent!=0){
-            // Clear polished semantic glass: hollow crystal center + razor-sharp hairline rim.
+            // Thin clear-ice semantic glass card: crisp frosted-white/obsidian center + asymmetric
+            // 0.59/0.41 diagonal specular rim (never heavy solid-painted blue/yellow slabs).
             int[] tint=ui.dark
                     ?new int[]{
-                        Ui.alpha(ui.mix(accent,Color.WHITE,.18f),34),
-                        Ui.alpha(accent,18),
-                        Ui.alpha(accent,36)}
+                        Ui.alpha(ui.mix(0xff1e222b,accent,.13f),228),
+                        Ui.alpha(ui.mix(0xff171a22,accent,.07f),214),
+                        Ui.alpha(ui.mix(0xff1c202a,accent,.14f),224)}
                     :new int[]{
-                        Ui.alpha(Color.WHITE,110),
-                        Ui.alpha(accent,22),
-                        Ui.alpha(accent,34)};
+                        0xe2ffffff,
+                        Ui.alpha(ui.mix(Color.WHITE,accent,.06f),192),
+                        Ui.alpha(ui.mix(Color.WHITE,accent,.11f),206)};
             face.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,tint,
-                new float[]{0f,.50f,1f},Shader.TileMode.CLAMP));
+                new float[]{0f,.52f,1f},Shader.TileMode.CLAMP));
 
-            int keyCol=ui.dark?Ui.alpha(ui.mix(accent,Color.WHITE,.85f),26):0x68ffffff;
-            int bounceCol=ui.dark?Ui.alpha(accent,32):Ui.alpha(accent,24);
-            setPool(keyPool,box.left+.20f*w,box.top+.01f*h,.34f*w,.18f*h,-8,keyCol);
-            setPool(bouncePool,box.right-.20f*w,box.bottom-.03f*h,.30f*w,.24f*h,-6,bounceCol);
+            int keyCol=ui.dark?Ui.alpha(ui.mix(accent,Color.WHITE,.82f),24):0x84ffffff;
+            int bounceCol=ui.dark?Ui.alpha(accent,28):Ui.alpha(accent,28);
+            setPool(keyPool,box.left+.18f*w,box.top+.02f*h,.38f*w,.26f*h,-8,keyCol);
+            setPool(bouncePool,box.right-.18f*w,box.bottom-.03f*h,.34f*w,.28f*h,-6,bounceCol);
 
-            rim.setStrokeWidth(Math.max(1f,ui.density*.95f));
-            inside.setStrokeWidth(Math.max(1f,ui.density*1.0f));
+            float ax=.59f/Math.max(1,w), ay=.41f/Math.max(1,h), sc=1f/(ax*ax+ay*ay);
+            float ex=box.left+ax*sc, ey=box.top+ay*sc;
+            rim.setStrokeWidth(Math.max(1f,ui.density*.85f));
+            inside.setStrokeWidth(Math.max(1f,ui.density*(small?1.10f:1.25f)));
             if(ui.dark){
-                rim.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,
+                rim.setShader(new LinearGradient(box.left,box.top,ex,ey,
                     new int[]{
-                        Ui.alpha(ui.mix(accent,Color.WHITE,.86f),204),
-                        Ui.alpha(accent,124),
-                        Ui.alpha(accent,58),
-                        Ui.alpha(ui.mix(accent,Color.WHITE,.46f),158)},
-                    new float[]{0f,.28f,.64f,1f},Shader.TileMode.CLAMP));
-                inside.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,
+                        Ui.alpha(ui.mix(accent,Color.WHITE,.86f),196),
+                        Ui.alpha(ui.mix(accent,Color.WHITE,.32f),116),
+                        Ui.alpha(accent,54),
+                        Ui.alpha(ui.mix(accent,Color.WHITE,.52f),156)},
+                    new float[]{0f,.28f,.62f,1f},Shader.TileMode.CLAMP));
+                inside.setShader(new LinearGradient(box.left,box.top,ex,ey,
                     new int[]{
-                        Ui.alpha(ui.mix(accent,Color.WHITE,.60f),24),
-                        Ui.alpha(accent,4),
+                        Ui.alpha(ui.mix(accent,Color.WHITE,.65f),26),
+                        Ui.alpha(accent,6),
                         Ui.alpha(accent,18)},
                     new float[]{0f,.50f,1f},Shader.TileMode.CLAMP));
             }else{
-                rim.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,
+                rim.setShader(new LinearGradient(box.left,box.top,ex,ey,
                     new int[]{
-                        0xfaffffff,
-                        Ui.alpha(accent,118),
-                        Ui.alpha(accent,68),
-                        Ui.alpha(ui.mix(accent,Color.WHITE,.55f),204)},
-                    new float[]{0f,.28f,.64f,1f},Shader.TileMode.CLAMP));
-                inside.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,
+                        0xb8ffffff,
+                        0x96f0f8ff,
+                        Ui.alpha(ui.mix(accent,Color.WHITE,.34f),84),
+                        Ui.alpha(accent,54),
+                        Ui.alpha(ui.mix(accent,Color.WHITE,.40f),96),
+                        0xb4ffffff},
+                    new float[]{0f,.14f,.34f,.54f,.76f,1f},Shader.TileMode.CLAMP));
+                inside.setShader(new LinearGradient(box.left,box.top,ex,ey,
                     new int[]{
-                        0x58ffffff,
-                        Ui.alpha(accent,14),
-                        0x38ffffff},
+                        0x44ffffff,
+                        Ui.alpha(accent,10),
+                        0x34ffffff},
                     new float[]{0f,.50f,1f},Shader.TileMode.CLAMP));
             }
             return;
@@ -313,6 +318,10 @@ final class Surface extends GradientDrawable {
             float gr=Math.max(0f,corner-gi);
             c.drawRoundRect(b.left+gi,b.top+gi,b.right-gi,b.bottom-gi,gr,gr,liveGlint);
         }
+
+        // Thick-acrylic internal lightguide behind all card & option text (zero surface border painting).
+        float gain = w < 220f * ui.density ? 1.20f : 1.02f;
+        ui.light.drawReactiveGlass(c,host,b.left,b.top,w,h,corner,a,false,gain);
     }
     private void stroke(Canvas c,Paint p){
         Rect b=getBounds();float inset=p.getStrokeWidth()*.5f;

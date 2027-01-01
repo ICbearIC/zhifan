@@ -63,6 +63,7 @@ final class Practice {
     private List<Turn> trail = new ArrayList<>();
     private final String title;
     private int past = -1;
+    private int correctStreak;
     private boolean reviewOpen;
     // Looking back must never change the pending turn, even for a skipped card.
     private final Set<Integer> reviewGaps = new HashSet<>();
@@ -80,7 +81,7 @@ final class Practice {
         long thinkingMs;
         boolean timingFinished;
         int[] order;
-        String priorRecord;
+        String priorRecord, priorWrong;
         final Set<Integer> shown = new HashSet<>();
 
         Turn(String id, boolean repeat) {
@@ -104,6 +105,7 @@ final class Practice {
             hesitant = x.optBoolean("hesitant");
             elapsedSec = x.optInt("elapsedSec", -1);
             if (x.has("priorRecord")) priorRecord = x.optString("priorRecord", null);
+            if (x.has("priorWrong")) priorWrong = x.optString("priorWrong", null);
             JSONArray ord = x.optJSONArray("order");
             if (ord != null && ord.length() > 0) {
                 order = new int[ord.length()];
@@ -125,6 +127,7 @@ final class Practice {
             if (hesitant) x.put("hesitant", true);
             if (elapsedSec > 0) x.put("elapsedSec", elapsedSec);
             if (priorRecord != null) x.put("priorRecord", priorRecord);
+            if (priorWrong != null) x.put("priorWrong", priorWrong);
             if (order != null && order.length > 0) {
                 JSONArray ord = new JSONArray();
                 for (int v : order) ord.put(v);
@@ -154,6 +157,9 @@ final class Practice {
                 move(direction, false);
             }
             @Override void onSettled() { updateTimer(); }
+            @Override boolean canPullFavorite() { return current() != null; }
+            @Override boolean isCurrentFavorited() { Turn t = current(); return t != null && a.saved(t.id); }
+            @Override void onPullFavorite(float srcX, float srcY) { toggleFavorite(true, srcX, srcY); }
         };
         root = new Page(u, area);
         styleFavorite();
@@ -302,6 +308,64 @@ final class Practice {
         try { return new JSONObject(raw); } catch (JSONException e) { return null; }
     }
 
+    private void openReviewRegradeSheet(Turn t) {
+        if (past < 0 || current() != t) return;
+        new GlassSheet(a)
+                .setTitle("重新评估掌握度")
+                .setSingleChoiceItems(RATINGS, t.grade >= 0 ? t.grade : -1, (d, which) -> regradeInReview(t, which))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void regradeInReview(Turn t, int newRating) {
+        if (past < 0 || current() != t || newRating < 0 || newRating > 2 || newRating == t.grade) return;
+        if (t.priorRecord == null) {
+            JSONObject snap = a.recordSnapshot(t.id);
+            t.priorRecord = snap == null ? "" : snap.toString();
+        }
+        if (t.priorWrong == null) {
+            JSONObject wSnap = a.wrongEntrySnapshot(t.id);
+            t.priorWrong = wSnap == null ? "" : wSnap.toString();
+        }
+        int oldGrade = t.grade;
+        t.grade = newRating;
+        t.hesitant = (newRating == 1);
+        a.regrade(t.id, parsePrior(t.priorRecord), parsePrior(t.priorWrong), newRating);
+
+        String toastMsg;
+        if (newRating == 0 || newRating == 1) {
+            boolean alreadyQueued = false;
+            for (Turn pending : queue) {
+                if (t.id.equals(pending.id) && pending.grade < 0) {
+                    alreadyQueued = true;
+                    break;
+                }
+            }
+            if (!alreadyQueued) {
+                int pos = newRating == 0 ? Math.min(2, queue.size()) : Math.min(4, queue.size());
+                queue.add(pos, new Turn(t.id, Math.max(1, t.repeats + 1)));
+                toastMsg = "已重评为「" + RATINGS[newRating] + "」，已加入本轮重练";
+            } else {
+                toastMsg = "已重评为「" + RATINGS[newRating] + "」";
+            }
+        } else {
+            for (int i = queue.size() - 1; i >= 0; i--) {
+                Turn pending = queue.get(i);
+                if (t.id.equals(pending.id) && pending.grade < 0 && (pending.repeat || oldGrade < 0)) {
+                    queue.remove(i);
+                }
+            }
+            toastMsg = "已重评为「记住了」";
+        }
+        a.saveDraft(draft());
+        show(0);
+        if (face != null && face.card != null) {
+            int beam = newRating == 2 ? EdgeBeam.GREEN : newRating == 0 ? EdgeBeam.RED : EdgeBeam.BLUE;
+            FrameLight.illuminate(face.card, u, true, beam);
+        }
+        a.toast(toastMsg);
+    }
+
     static int[] buildChoiceOrder(JSONObject q, boolean shuffle) {
         JSONArray options = q.optJSONArray("options");
         int n = options == null ? 0 : options.length();
@@ -384,12 +448,37 @@ final class Practice {
     }
 
     private void grade(Turn t, int rating, int choice) {
+        grade(t, rating, choice, null, Float.NaN, Float.NaN);
+    }
+
+    private void grade(Turn t, int rating, int choice, View sourceRow) {
+        grade(t, rating, choice, sourceRow, Float.NaN, Float.NaN);
+    }
+
+    private void grade(Turn t, int rating, int choice, float srcX, float srcY) {
+        grade(t, rating, choice, null, srcX, srcY);
+    }
+
+    private void grade(Turn t, int rating, int choice, View sourceRow, float explicitX, float explicitY) {
         if (past >= 0 || t != current() || t.grade >= 0 || SystemClock.uptimeMillis() < guardedUntil) return;
+        float tapSrcX = explicitX, tapSrcY = explicitY;
+        if ((Float.isNaN(tapSrcX) || Float.isNaN(tapSrcY)) && sourceRow != null
+                && sourceRow.isAttachedToWindow() && sourceRow.getWidth() > 0 && sourceRow.getHeight() > 0) {
+            int[] loc = new int[2];
+            sourceRow.getLocationOnScreen(loc);
+            // Anchor right at the checkmark/icon side of the tapped option BEFORE show(0) replaces it.
+            tapSrcX = loc[0] + sourceRow.getWidth() - u.dp(24);
+            tapSrcY = loc[1] + sourceRow.getHeight() * .5f;
+        }
         int elapsed = captureElapsed(t);
         t.elapsedSec = elapsed;
-        if (rating == 2 && choice >= 0) {
+        if (t.priorRecord == null) {
             JSONObject snap = a.recordSnapshot(t.id);
-            t.priorRecord = snap == null ? null : snap.toString();
+            t.priorRecord = snap == null ? "" : snap.toString();
+        }
+        if (t.priorWrong == null) {
+            JSONObject wSnap = a.wrongEntrySnapshot(t.id);
+            t.priorWrong = wSnap == null ? "" : wSnap.toString();
         }
         t.grade = rating;
         t.pick = choice;
@@ -424,9 +513,44 @@ final class Practice {
         // Only a newly graded answer may celebrate. A self-rating may already
         // have opened the summary, so never play a second effect from there.
         if (rating == 2) {
-            root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-            a.feedback.play(choice >= 0 ? face.correctMark : null);
+            correctStreak++;
+            root.performHapticFeedback(android.os.Build.VERSION.SDK_INT >= 30
+                    ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY);
+            if (face != null && face.card != null) pulseCardConfirm(face.card);
+            if (choice < 0 && !Float.isNaN(tapSrcX) && !Float.isNaN(tapSrcY)) {
+                a.feedback.playAt(tapSrcX, tapSrcY, correctStreak);
+            } else {
+                a.feedback.play(choice >= 0 && face != null ? face.correctMark : null, correctStreak);
+            }
+            if (!Float.isNaN(tapSrcX) && !Float.isNaN(tapSrcY)) {
+                a.pulseGlassLightAt(EdgeBeam.GREEN, tapSrcX, tapSrcY, correctStreak);
+            } else {
+                View anchor = choice >= 0 && face != null && face.correctMark != null
+                        ? face.correctMark : (face != null ? face.card : null);
+                a.pulseGlassLight(EdgeBeam.GREEN, anchor, correctStreak);
+            }
             if (a.feedback.activeStyle() == AnswerFeedback.Style.GLOW) a.pulseDockEmerald();
+        } else {
+            correctStreak = 0;
+            if (rating == 1) {
+                root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                if (!Float.isNaN(tapSrcX) && !Float.isNaN(tapSrcY)) {
+                    a.pulseGlassLightAt(EdgeBeam.GOLD, tapSrcX, tapSrcY, 1);
+                } else if (face != null && face.card != null) {
+                    a.pulseGlassLight(EdgeBeam.GOLD, face.card, 1);
+                }
+            } else if (rating == 0) {
+                root.performHapticFeedback(android.os.Build.VERSION.SDK_INT >= 30
+                        ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.VIRTUAL_KEY);
+                if (!Float.isNaN(tapSrcX) && !Float.isNaN(tapSrcY)) {
+                    a.pulseGlassLightAt(EdgeBeam.RED, tapSrcX, tapSrcY, 1);
+                } else {
+                    View anchor = choice >= 0 && face != null && face.pickedRow != null
+                            ? face.pickedRow : (face != null ? face.card : null);
+                    a.pulseGlassLight(EdgeBeam.RED, anchor, 1);
+                }
+                if (a.feedback.activeStyle() == AnswerFeedback.Style.GLOW) a.pulseDockCrimson();
+            }
         }
     }
 
@@ -435,13 +559,15 @@ final class Practice {
         if (row != null) {
             OptionRipple.launch(row, u);
             ValueAnimator swell = ValueAnimator.ofFloat(0f, 1f);
-            swell.setDuration(340);
+            swell.setDuration(310);
             swell.setInterpolator(new LinearInterpolator());
             swell.addUpdateListener(an -> {
                 float p = an.getAnimatedFraction();
-                float s = p <= .36f ? 1f + .024f * (p / .36f)
-                        : p <= .70f ? 1.024f - .028f * ((p - .36f) / .34f)
-                        : .996f + .004f * ((p - .70f) / .30f);
+                // Crisp micro-dip -> elastic snap-out -> clean settle for tactile "hit" feel.
+                float s = p <= .16f ? 1f - .016f * (p / .16f)
+                        : p <= .48f ? .984f + .046f * EASE.getInterpolation((p - .16f) / .32f)
+                        : p <= .78f ? 1.030f - .034f * Liquid.smooth((p - .48f) / .30f)
+                        : .996f + .004f * ((p - .78f) / .22f);
                 row.setScaleX(s);
                 row.setScaleY(s);
             });
@@ -452,16 +578,16 @@ final class Practice {
             swell.start();
         }
         if (mark != null) {
-            mark.setScaleX(.45f);
-            mark.setScaleY(.45f);
+            mark.setScaleX(.32f);
+            mark.setScaleY(.32f);
             ValueAnimator pop = ValueAnimator.ofFloat(0f, 1f);
-            pop.setDuration(340);
+            pop.setDuration(320);
             pop.setInterpolator(new LinearInterpolator());
             pop.addUpdateListener(an -> {
                 float p = an.getAnimatedFraction();
-                float s = p <= .45f ? .45f + .73f * EASE.getInterpolation(p / .45f)
-                        : p <= .76f ? 1.18f - .21f * ((p - .45f) / .31f)
-                        : .97f + .03f * ((p - .76f) / .24f);
+                float s = p <= .42f ? .32f + .96f * EASE.getInterpolation(p / .42f)
+                        : p <= .74f ? 1.28f - .32f * Liquid.smooth((p - .42f) / .32f)
+                        : .96f + .04f * ((p - .74f) / .26f);
                 mark.setScaleX(s);
                 mark.setScaleY(s);
             });
@@ -568,7 +694,7 @@ final class Practice {
         show(0);
         if (previous instanceof ClozeText && face.promptView instanceof ClozeText)
             ((ClozeText) face.promptView).transitionFrom((ClozeText) previous);
-        if (past < 0 && (reveal || !wasCloze)) FrameLight.illuminate(face.scroll.getChildAt(0), u, reveal);
+        if (reveal || !wasCloze) FrameLight.illuminate(face.scroll.getChildAt(0), u, reveal);
         if (before != null && face.termTitle != null) moveTerm(before[1], oldSize, reveal);
         if (!wasTerm) morphCardHeight(face.card, oldCardHeight);
         if (reveal) {
@@ -883,16 +1009,283 @@ final class Practice {
         return v;
     }
 
-    private void iconButton(FrameLayout box, String icon, int color, String label, Runnable action) {
-        box.removeAllViews();
-        box.addView(u.icon(icon, color, 23), new FrameLayout.LayoutParams(u.dp(23), u.dp(23), Gravity.CENTER));
-        box.setContentDescription(label);
+    static View navIcon(Ui u, String iconName, String desc, Runnable action) {
+        FrameLayout box = new FrameLayout(u.c);
+        box.setContentDescription(desc);
+        box.addView(u.icon(iconName, u.blue, 19), new FrameLayout.LayoutParams(u.dp(19), u.dp(19), Gravity.CENTER));
+        box.setLayoutParams(new LinearLayout.LayoutParams(u.dp(36), u.dp(36)));
+        if (action == null) box.setAlpha(.32f);
+        else Liquid.installGhost(u, box, 18, 2, 2, action);
+        return box;
+    }
+
+    /** Compact 36x36dp true-circle liquid-glass back button shared across Practice and Learn. */
+    static FrameLayout backCircle(Ui u, String desc, Runnable action) {
+        FrameLayout box = new FrameLayout(u.c);
+        box.addView(u.icon("back", u.ink, 17), new FrameLayout.LayoutParams(u.dp(17), u.dp(17), Gravity.CENTER));
+        box.setContentDescription(desc);
         if (u.glass) {
             Liquid.install(u, box, u.surface, Liquid.CLEAR_NEUTRAL, action);
         } else {
-            box.setBackground(u.round(u.surface, 24));
+            box.setBackground(u.round(u.surface, 18));
             u.press(box, action);
         }
+        return box;
+    }
+
+    static View hintPill(Ui u, boolean open, Runnable action) {
+        String desc = open ? "收起提示" : "提示";
+        if (u.iconButtons) {
+            FrameLayout box = new FrameLayout(u.c);
+            box.setContentDescription(desc);
+            box.addView(u.icon("bulb", u.blue, 17), new FrameLayout.LayoutParams(u.dp(17), u.dp(17), Gravity.CENTER));
+            Liquid.installAccent(u, box, open ? u.blue : 0, 18, action);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(u.dp(36), u.dp(36));
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            lp.topMargin = u.dp(14);
+            box.setLayoutParams(lp);
+            return box;
+        }
+        LinearLayout pill = u.row();
+        pill.setGravity(Gravity.CENTER);
+        pill.setMinimumHeight(u.dp(36));
+        pill.setContentDescription(desc);
+        pill.addView(u.icon("bulb", u.blue, 15));
+        pill.addView(u.space(5));
+        TextView label = u.text(desc, 13.5f, u.blue, true);
+        label.setSingleLine(true);
+        pill.addView(label);
+        Liquid.installAccent(u, pill, open ? u.blue : 0, 18, action);
+        u.pad(pill, 12, 5, 13, 5);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        lp.topMargin = u.dp(14);
+        pill.setLayoutParams(lp);
+        return pill;
+    }
+
+    static View coverButton(Ui u, String desc, Runnable action) {
+        if (u.iconButtons) {
+            FrameLayout box = new FrameLayout(u.c);
+            box.setContentDescription(desc);
+            box.addView(u.icon("eyeOff", u.blue, 18), new FrameLayout.LayoutParams(u.dp(18), u.dp(18), Gravity.CENTER));
+            if (u.glass) {
+                Liquid.install(u, box, u.surface, Liquid.CLEAR, action);
+            } else {
+                box.setBackground(u.round(u.soft, 19));
+                u.press(box, action);
+            }
+            return box;
+        }
+        LinearLayout pill = u.row();
+        pill.setGravity(Gravity.CENTER);
+        pill.setMinimumHeight(u.dp(38));
+        pill.setContentDescription(desc);
+        pill.addView(u.icon("eyeOff", u.blue, 15));
+        pill.addView(u.space(5));
+        TextView label = u.text(desc, 13.5f, u.blue, true);
+        label.setSingleLine(true);
+        pill.addView(label);
+        if (u.glass) {
+            Liquid.install(u, pill, u.surface, Liquid.CLEAR, action);
+        } else {
+            pill.setBackground(u.round(u.soft, 19));
+            u.press(pill, action);
+        }
+        u.pad(pill, 13, 6, 14, 6);
+        return pill;
+    }
+
+    static LinearLayout.LayoutParams coverParams(Ui u, int bottomMarginDp) {
+        LinearLayout.LayoutParams lp = u.iconButtons
+                ? new LinearLayout.LayoutParams(u.dp(38), u.dp(38))
+                : new LinearLayout.LayoutParams(WRAP, WRAP);
+        lp.gravity = Gravity.END;
+        lp.rightMargin = u.dp(2);
+        if (bottomMarginDp > 0) lp.bottomMargin = u.dp(bottomMarginDp);
+        return lp;
+    }
+
+    private static int secondaryToolTint(Ui u) {
+        return u.mix(u.muted, u.blue, u.dark ? .52f : .44f);
+    }
+
+    static View photoPill(Ui u, String badge, String desc, Runnable action) {
+        int tint = secondaryToolTint(u);
+        boolean hasBadge = badge != null && !badge.isEmpty();
+        if (u.iconButtons && !hasBadge) {
+            FrameLayout box = new FrameLayout(u.c);
+            box.setContentDescription(desc);
+            box.addView(u.icon("photo", tint, 15), new FrameLayout.LayoutParams(u.dp(15), u.dp(15), Gravity.CENTER));
+            Liquid.installAccent(u, box, 0, 17, action);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(u.dp(34), u.dp(34));
+            lp.gravity = Gravity.END;
+            box.setLayoutParams(lp);
+            return box;
+        }
+        String labelText = u.iconButtons ? badge : (hasBadge ? ("原图 " + badge) : desc);
+        LinearLayout pill = u.row();
+        pill.setGravity(Gravity.CENTER);
+        pill.setMinimumHeight(u.dp(34));
+        pill.setContentDescription(desc);
+        pill.addView(u.icon("photo", tint, 14));
+        pill.addView(u.space(5));
+        TextView label = u.text(labelText, 13f, tint, true);
+        label.setSingleLine(true);
+        pill.addView(label);
+        Liquid.installAccent(u, pill, 0, 17, action);
+        u.pad(pill, 10, 5, 11, 5);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        lp.gravity = Gravity.END;
+        pill.setLayoutParams(lp);
+        return pill;
+    }
+
+    static View noteIconButton(Ui u, int accent, boolean ghost, String desc, Runnable action) {
+        int tint = accent != 0 ? accent : secondaryToolTint(u);
+        if (u.iconButtons) {
+            int size = ghost ? 30 : 34;
+            int glyph = ghost ? 14 : 15;
+            FrameLayout box = new FrameLayout(u.c);
+            box.setContentDescription(desc);
+            box.addView(u.icon("pen", tint, glyph), new FrameLayout.LayoutParams(u.dp(glyph), u.dp(glyph), Gravity.CENTER));
+            if (ghost) {
+                Liquid.installGhost(u, box, size * 0.5f, 0, 0, action);
+            } else {
+                Liquid.installAccent(u, box, accent, size * 0.5f, action);
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(u.dp(size), u.dp(size));
+            if (!ghost) lp.gravity = Gravity.END;
+            box.setLayoutParams(lp);
+            return box;
+        }
+        LinearLayout pill = u.row();
+        pill.setGravity(Gravity.CENTER);
+        pill.setMinimumHeight(u.dp(ghost ? 30 : 34));
+        pill.setContentDescription(desc);
+        pill.addView(u.icon("pen", tint, ghost ? 13 : 14));
+        pill.addView(u.space(ghost ? 4 : 5));
+        TextView label = u.text(ghost ? "编辑" : desc, 13f, tint, true);
+        label.setSingleLine(true);
+        pill.addView(label);
+        if (ghost) {
+            Liquid.installGhost(u, pill, 15f, 0, 0, action);
+            u.pad(pill, 9, 4, 10, 4);
+        } else {
+            Liquid.installAccent(u, pill, accent, 17f, action);
+            u.pad(pill, 11, 5, 12, 5);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        if (!ghost) lp.gravity = Gravity.END;
+        pill.setLayoutParams(lp);
+        return pill;
+    }
+
+    /** Packs secondary right-aligned answer helpers (photos + add-note) cleanly without vertical stacking. */
+    static void addRightTools(Ui u, LinearLayout parent, List<View> photos, View noteBtn) {
+        boolean hasPhotos = photos != null && !photos.isEmpty();
+        if (!hasPhotos && noteBtn == null) return;
+        int total = (hasPhotos ? photos.size() : 0) + (noteBtn != null ? 1 : 0);
+        if (u.iconButtons || total <= 2) {
+            LinearLayout row = u.row();
+            row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            if (hasPhotos) {
+                for (View v : photos) {
+                    if (row.getChildCount() > 0) row.addView(u.space(8));
+                    row.addView(v);
+                }
+            }
+            if (noteBtn != null) {
+                if (row.getChildCount() > 0) row.addView(u.space(10));
+                row.addView(noteBtn);
+            }
+            parent.addView(u.gap(14));
+            parent.addView(row, MATCH, WRAP);
+            return;
+        }
+        LinearLayout photoRow = u.row();
+        photoRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        for (View v : photos) {
+            if (photoRow.getChildCount() > 0) photoRow.addView(u.space(8));
+            photoRow.addView(v);
+        }
+        parent.addView(u.gap(14));
+        parent.addView(photoRow, MATCH, WRAP);
+        if (noteBtn != null) {
+            parent.addView(u.gap(8));
+            parent.addView(noteBtn);
+        }
+    }
+
+    static View nextArrowButton(Ui u, boolean finish, String desc, Runnable action) {
+        if (!u.iconButtons) {
+            TextView btn = u.clearButton(desc, action);
+            btn.setMinHeight(u.dp(50));
+            btn.setContentDescription(desc);
+            return btn;
+        }
+        FrameLayout box = new FrameLayout(u.c);
+        box.setMinimumHeight(u.dp(50));
+        box.setContentDescription(desc);
+        int glyphSize = finish ? 26 : 28;
+        box.addView(u.icon(finish ? "check" : "arrowRight", u.blue, glyphSize),
+                new FrameLayout.LayoutParams(u.dp(glyphSize), u.dp(glyphSize), Gravity.CENTER));
+        if (u.glass) {
+            Liquid.install(u, box, u.surface, Liquid.CLEAR, action);
+        } else {
+            box.setBackground(u.round(u.soft, 25));
+            u.press(box, action);
+        }
+        return box;
+    }
+
+    static float nextArrowWeight(Ui u) {
+        return u.iconButtons ? 0.72f : 1.0f;
+    }
+
+    static LinearLayout reviewFooterBar(Ui u, GlassPress.Actions actions, boolean open,
+                                        Runnable onToggle, Runnable onBackCurrent) {
+        LinearLayout bar = u.row();
+        bar.setClipChildren(false);
+        if (!u.iconButtons) {
+            TextView toggleBtn = u.clearButton(open ? "遮住答案" : "查看答案", onToggle);
+            toggleBtn.setMinHeight(u.dp(50));
+            TextView backNow = u.button("回到当前", false, onBackCurrent);
+            backNow.setMinHeight(u.dp(50));
+            actions.add(toggleBtn, toggleBtn, false);
+            actions.add(backNow, backNow, true);
+            bar.addView(toggleBtn, new LinearLayout.LayoutParams(0, u.dp(50), 1.35f));
+            bar.addView(u.space(10));
+            bar.addView(backNow, new LinearLayout.LayoutParams(0, u.dp(50), 1f));
+            return bar;
+        }
+        FrameLayout toggleBtn = new FrameLayout(u.c);
+        toggleBtn.setMinimumHeight(u.dp(50));
+        toggleBtn.setContentDescription(open ? "遮住答案" : "查看答案");
+        toggleBtn.addView(u.wideIcon(open ? "veilHide" : "veilShow", u.blue, 56, 28),
+                new FrameLayout.LayoutParams(u.dp(56), u.dp(28), Gravity.CENTER));
+        if (u.glass) {
+            Liquid.install(u, toggleBtn, u.surface, Liquid.CLEAR, onToggle);
+        } else {
+            toggleBtn.setBackground(u.round(u.soft, 25));
+            u.press(toggleBtn, onToggle);
+        }
+        FrameLayout backNow = new FrameLayout(u.c);
+        backNow.setContentDescription("回到当前");
+        backNow.addView(u.icon("jumpCurrent", u.dark ? 0xffeef2f8 : u.ink, 24),
+                new FrameLayout.LayoutParams(u.dp(24), u.dp(24), Gravity.CENTER));
+        if (u.glass) {
+            Liquid.install(u, backNow, u.surface, Liquid.CLEAR_NEUTRAL, onBackCurrent);
+        } else {
+            backNow.setBackground(u.round(u.surface, 25));
+            u.press(backNow, onBackCurrent);
+        }
+        actions.add(toggleBtn, toggleBtn, false);
+        actions.add(backNow, backNow, true);
+        bar.addView(toggleBtn, new LinearLayout.LayoutParams(0, u.dp(50), 1f));
+        bar.addView(u.space(10));
+        bar.addView(backNow, u.dp(50), u.dp(50));
+        return bar;
     }
 
     /** A reserved strip at the foot of the page keeps a single stationary
@@ -959,27 +1352,73 @@ final class Practice {
     }
 
     private void styleFavorite() {
-        root.star.style(u, () -> {
-            Turn turn = current();
-            if (turn == null || !root.isShown()) return;
-            a.toggleSaved(turn.id);
-            boolean on = a.saved(turn.id);
-            root.star.saved(on, true);
-            a.syncFavoriteGlow(on, on);
-            root.star.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        root.star.style(u, () -> toggleFavorite(false, Float.NaN, Float.NaN));
+    }
+
+    static void pulseCardConfirm(View card) {
+        if (card == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(240);
+        anim.setInterpolator(new LinearInterpolator());
+        anim.addUpdateListener(an -> {
+            float p = an.getAnimatedFraction();
+            float s = p <= .34f ? 1f + .013f * (p / .34f)
+                    : 1.013f - .013f * Liquid.smooth((p - .34f) / .66f);
+            card.setScaleX(s);
+            card.setScaleY(s);
         });
+        anim.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator an) { card.setScaleX(1f); card.setScaleY(1f); }
+            @Override public void onAnimationCancel(Animator an) { card.setScaleX(1f); card.setScaleY(1f); }
+        });
+        anim.start();
+    }
+
+    private void toggleFavorite(boolean fromPull, float srcX, float srcY) {
+        Turn turn = current();
+        if (turn == null || !root.isShown()) return;
+        a.toggleSaved(turn.id);
+        boolean on = a.saved(turn.id);
+        root.star.saved(on, true);
+        a.syncFavoriteGlow(on, !fromPull && on, root.star);
+        root.star.performHapticFeedback(on && android.os.Build.VERSION.SDK_INT >= 30
+                ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.CLOCK_TICK);
+        if (on) {
+            if (face != null && face.card != null) pulseCardConfirm(face.card);
+            if (fromPull && !Float.isNaN(srcX) && !Float.isNaN(srcY)) {
+                a.feedback.playGoldAt(srcX, srcY);
+                a.pulseGlassLightAt(EdgeBeam.GOLD, srcX, srcY);
+            } else {
+                a.feedback.playGold(root.star);
+                a.pulseGlassLight(EdgeBeam.GOLD, root.star);
+            }
+        }
+    }
+
+    private void syncStarLight(boolean on, boolean burst) {
+        if (root.star.getWidth() > 0 && root.star.isAttachedToWindow()) {
+            a.syncFavoriteGlow(on, burst, root.star);
+        } else {
+            a.syncFavoriteGlow(on, burst, null);
+            root.star.post(() -> {
+                Turn t = current();
+                if (t != null && a.saved(t.id) == on && root.isAttachedToWindow()) {
+                    a.syncFavoriteGlow(on, false, root.star);
+                }
+            });
+        }
     }
 
     private void bindFavorite(Turn turn) {
         root.slot.setVisibility(turn == null ? View.GONE : View.VISIBLE);
         boolean on = turn != null && a.saved(turn.id);
         if (turn != null) root.star.saved(on, false);
-        a.syncFavoriteGlow(on, false);
+        syncStarLight(on, false);
     }
 
     void syncFavoriteGlow() {
         Turn turn = current();
-        a.syncFavoriteGlow(turn != null && a.saved(turn.id), false);
+        syncStarLight(turn != null && a.saved(turn.id), false);
     }
 
     private final class Face extends QuestionPager.Panel {
@@ -1026,17 +1465,16 @@ final class Practice {
         private void buildHeader(Turn t) {
             LinearLayout top = u.row();
             top.setGravity(Gravity.CENTER_VERTICAL);
-            FrameLayout exit = new FrameLayout(a);
-            iconButton(exit, "back", u.ink, past < 0 ? "返回" : "回到当前", () -> {
+            FrameLayout exit = backCircle(u, past < 0 ? "返回" : "回到当前", () -> {
                 if (!back()) a.endPractice(queue.isEmpty());
             });
-            top.addView(exit, u.dp(44), u.dp(46));
+            top.addView(exit, u.dp(36), u.dp(36));
             TextView name = u.text(past < 0 ? title : "本轮回看", 17, u.ink, true);
             name.setGravity(Gravity.CENTER);
             name.setSingleLine();
             name.setEllipsize(TextUtils.TruncateAt.END);
             top.addView(name, weight());
-            top.addView(u.space(44));
+            top.addView(u.space(36));
             header.addView(top, MATCH, WRAP);
             if (t == null) return;
             progressRow(header, t);
@@ -1045,39 +1483,24 @@ final class Practice {
         private void progressRow(LinearLayout container, Turn t) {
             LinearLayout line = u.row();
             line.setGravity(Gravity.CENTER_VERTICAL);
-            line.addView(link("上题", (past >= 0 ? past > 0 : !trail.isEmpty()) ? () -> move(-1) : null));
+            line.addView(navIcon(u, "left", "上题", (past >= 0 ? past > 0 : !trail.isEmpty()) ? () -> move(-1) : null));
             int n = past >= 0 ? past + 1 : finished(trail) + 1;
             int count = past >= 0 ? trail.size() : n - 1 + queue.size();
-            FrameLayout track = new FrameLayout(a);
-            track.setBackground(u.round(u.line, 4));
-            View fill = new View(a);
-            fill.setBackground(u.round(u.blue, 4));
             float prior = progress;
             progress = (float) n / count;
-            if (prior > 0 && progress > 0 && prior != progress && ValueAnimator.areAnimatorsEnabled()) {
-                fill.setPivotX(0);
-                fill.setScaleX(prior / progress);
-                fill.animate().scaleX(1).setDuration(205).setInterpolator(EASE).start();
-            }
-            track.addView(fill, 1, MATCH);
-            track.addOnLayoutChangeListener((v,l,topY,r,b,ol,ot,or,ob) -> {
-                if (r - l != or - ol) {
-                    int width = Math.max(u.dp(4), Math.round((r - l) * ((float) n / count)));
-                    fill.getLayoutParams().width = width;
-                    fill.requestLayout();
-                }
-            });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, u.dp(4), 1f);
-            p.setMargins(u.dp(12), 0, u.dp(12), 0);
+            Motion.ProgressTrack track = new Motion.ProgressTrack(u, prior, progress, false);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, u.dp(6), 1f);
+            p.setMargins(u.dp(10), 0, u.dp(12), 0);
             line.addView(track, p);
-            TextView num = u.text(n + " / " + count, 14, u.muted, true);
-            u.pad(num, 0, 0, 12, 0);
+            TextView num = u.text(n + " / " + count, 13.5f, u.muted, true);
+            num.setFontFeatureSettings("tnum");
+            u.pad(num, 0, 0, 10, 0);
             line.addView(num);
             if ("apply".equals(activeGoal()) && past < 0 && t.grade < 0 && !t.open) {
                 TextView timer = u.text("00:00", 12.5f, u.blue, true);
                 timer.setFontFeatureSettings("tnum");
-                timer.setBackground(u.well(10, u.blue));
-                u.pad(timer, 7, 2, 7, 2);
+                Liquid.installBadge(u, timer, u.blue, 11);
+                u.pad(timer, 8, 3, 8, 3);
                 LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(WRAP, WRAP);
                 tlp.rightMargin = u.dp(8);
                 line.addView(timer, tlp);
@@ -1103,7 +1526,7 @@ final class Practice {
                 if (timer.isAttachedToWindow()) timer.post(tickHolder[0]);
             }
             if (past >= 0 || t.grade < 0)
-                line.addView(link(past >= 0 ? "下题" : "跳过", (past >= 0 || queue.size() > 1 || t.grade >= 0) ? () -> move(1) : null));
+                line.addView(navIcon(u, "right", past >= 0 ? "下题" : "跳过", (past >= 0 || queue.size() > 1 || t.grade >= 0) ? () -> move(1) : null));
             container.addView(line, MATCH, WRAP);
         }
 
@@ -1133,11 +1556,9 @@ final class Practice {
         // Long definitions or large system fonts grow the paper and scroll naturally.
         private void term(LinearLayout card, Turn t, JSONObject q) {
             LinearLayout bar = u.row();
-            u.pad(bar, 7, 0, 7, 0);
-            TextView exit = u.pill("‹  返回练习", () -> a.endPractice(false));
-            exit.setContentDescription("返回练习");
-            exit.setMinHeight(u.dp(40));
-            bar.addView(exit);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            FrameLayout exit = backCircle(u, "返回练习", () -> a.endPractice(false));
+            bar.addView(exit, u.dp(36), u.dp(36));
             String purpose = t.repeat ? "再练一次" : title;
             if (("今日复习".equals(purpose) || "今日练习".equals(purpose)) && a.plan() != null) {
                 JSONArray tasks = a.plan().optJSONArray("items");
@@ -1199,7 +1620,10 @@ final class Practice {
             if (!origin.isEmpty()) centered(termTitle, origin, 13, u.muted, false, 0);
             addLeechBadge(termTitle, q, true);
             String stem = q.optString("stem");
-            if (!stem.isEmpty()) centered(termTitle, stem, 15, u.muted, false, 8);
+            if (!stem.isEmpty()) {
+                TextView stemTv = centered(termTitle, stem, 15, u.muted, false, 8);
+                TermSheet.annotateText(a, stemTv, q, t.open, null);
+            }
             photos(termTitle, q, true);
             promptView = centered(termTitle, q.optString("q"), t.open ? 21 : 26, u.ink, true, 16);
             termDetail = u.col();
@@ -1210,18 +1634,12 @@ final class Practice {
 
             if (!t.open) {
                 boolean applyMode = "apply".equals(activeGoal());
-                String help = applyMode ? "解题模式：先独立列式或口述思路，再核对解析。"
-                        : "PPT 原文".equals(source) ? "按老师的原句背诵，再逐字核对"
-                        : "PPT 勘误".equals(source) ? "按勘误稿背诵，翻卡后可对照原图" : "试着说清定义和条件";
-                centered(body, help, 14, u.muted, false, 16);
                 String manualHint = q.optString("hint").trim();
                 String answerText = q.optString("a").trim();
                 String cue = !manualHint.isEmpty() ? manualHint
                         : (!applyMode && answerText.length() >= 28 ? autoScaffold(answerText) : "");
                 if (!cue.isEmpty()) {
-                    String openLabel = applyMode ? "卡壳了？看提示" : (!manualHint.isEmpty() ? "给我提示" : "给我骨架提示");
-                    String closeLabel = !manualHint.isEmpty() ? "收起提示" : "收起骨架提示";
-                    body.addView(link(t.hint ? closeLabel : openLabel, () -> {
+                    body.addView(hintPill(u, t.hint, () -> {
                         t.hint = !t.hint;
                         if (t.hint) t.usedHint = true;
                         show(0);
@@ -1233,7 +1651,7 @@ final class Practice {
                         cueView.setGravity(Gravity.CENTER_HORIZONTAL);
                         cueView.setBackground(u.well(14));
                         u.pad(cueView, 14, 10, 14, 10);
-                        body.addView(u.gap(4));
+                        body.addView(u.gap(8));
                         body.addView(cueView, MATCH, WRAP);
                     }
                 }
@@ -1245,46 +1663,37 @@ final class Practice {
                 return;
             }
 
-            body.addView(u.gap(16));
-            TextView cover = u.text("遮住答案", 14, u.blue, false);
-            cover.setGravity(Gravity.CENTER);
-            cover.setMinHeight(u.dp(40));
-            Liquid.installAccent(u, cover, 0, 18, () -> flip(t, false));
-            u.pad(cover, 16, 5, 16, 5);
-            body.addView(cover, WRAP, WRAP);
-            answerView = paragraph(body, q.optString("a"), 17, u.ink, false, 22);
+            answerView = paragraph(body, q.optString("a"), 17, u.ink, false, 20);
             answerView.setLineSpacing(0, 1.64f);
+            TermSheet.annotateText(a, answerView, q, true, null);
             String tip = q.optString("tip");
-            if (!tip.isEmpty() && !stem.replaceAll("\\s+", "").contains(tip.replaceAll("\\s+", "")))
-                paragraph(body, tip, 15, u.muted, false, 12);
+            if (!tip.isEmpty() && !stem.replaceAll("\\s+", "").contains(tip.replaceAll("\\s+", ""))) {
+                TextView tipTv = paragraph(body, tip, 15, u.muted, false, 12);
+                TermSheet.annotateText(a, tipTv, q, true, null);
+            }
+            if (!q.optString("note").isEmpty()) {
+                paragraph(body, q.optString("noteTitle", "核对说明"), 15, u.amber, true, 18);
+                paragraph(body, q.optString("note"), 15, u.muted, false, 5);
+            }
+            List<View> answerPhotos = new ArrayList<>();
             List<String> photos = a.files.photoIds(q, false);
             if (!photos.isEmpty() && photos.size() <= 2 && "photos".equals(a.bank.optString("photoSet"))) {
-                LinearLayout originals = u.row();
-                originals.setGravity(Gravity.CENTER);
-                body.addView(u.gap(14));
-                body.addView(originals, MATCH, WRAP);
                 for (String id : photos) {
-                    if (originals.getChildCount() > 0) originals.addView(u.space(6));
-                    TextView photo = u.text("原图 P" + id, 13, u.blue, false);
-                    photo.setGravity(Gravity.CENTER);
-                    photo.setMinHeight(u.dp(34));
-                    Liquid.installAccent(u, photo, 0, 18, () -> {
+                    answerPhotos.add(photoPill(u, photos.size() > 1 ? "P" + id : null, "原图 P" + id, () -> {
                         JSONObject gallery = new JSONObject();
                         JSONArray order = new JSONArray().put(id);
                         for (String other : photos) if (!id.equals(other)) order.put(other);
                         MainActivity.set(gallery, "pages", order);
                         a.photos(gallery, false);
-                    });
-                    u.pad(photo, 14, 5, 14, 5);
-                    originals.addView(photo, WRAP, WRAP);
+                    }));
                 }
-            } else photos(body, q, false);
-            if (!q.optString("note").isEmpty()) {
-                paragraph(body, q.optString("noteTitle", "核对说明"), 15, u.amber, true, 18);
-                paragraph(body, q.optString("note"), 15, u.muted, false, 5);
+            } else if (a.hasPhotos(q, false)) {
+                answerPhotos.add(photoPill(u, null, "查看参考原图", () -> a.photos(q, false)));
             }
-            addPersonalNote(body, t, q, false);
+            addAnswerToolsAndNote(body, t, q, false, answerPhotos);
             addSiblingCompare(body, t, q);
+            View cover = coverButton(u, "遮住答案", () -> flip(t, false));
+            footer.addView(cover, coverParams(u, 8));
             ratings(t);
         }
 
@@ -1329,15 +1738,28 @@ final class Practice {
             String origin = join(topic, q.optString("context"), q.optString("sourceType"), term ? q.optString("ref") : "");
             if (!origin.isEmpty()) paragraph(card, origin, 13, u.muted, false, 5);
             addLeechBadge(card, q, false);
+            Runnable reviewLongPress = review ? () -> openReviewRegradeSheet(t) : null;
+            if (review) {
+                card.setLongClickable(true);
+                card.setOnLongClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    openReviewRegradeSheet(t);
+                    return true;
+                });
+            }
             String stem = q.optString("stem");
             if (!stem.isEmpty()) {
-                paragraph(card, stem, 16, u.ink, false, 18);
+                TextView stemTv = paragraph(card, stem, 16, u.ink, false, 18);
+                TermSheet.annotateText(a, stemTv, q, open, reviewLongPress);
                 card.addView(u.gap(13));u.rule(card,0);
             }
             photos(card, q, true);
             String prompt = q.optString("q");
             if (cloze) cloze(card, prompt, t, open, review);
-            else promptView = paragraph(card, prompt, term && prompt.length() < 22 ? 26 : prompt.length() < 75 ? 20 : 18, u.ink, true, 16);
+            else {
+                promptView = paragraph(card, prompt, term && prompt.length() < 22 ? 26 : prompt.length() < 75 ? 20 : 18, u.ink, true, 16);
+                if (!term || open) TermSheet.annotateText(a, promptView, q, open, reviewLongPress);
+            }
             if (quiz) choices(card, q, t, open, review);
             detailSection = u.col();
             card.addView(detailSection, MATCH, WRAP);
@@ -1346,68 +1768,83 @@ final class Practice {
                 if (!answer.isEmpty()) {
                     paragraph(detailSection, math ? "解题步骤" : quiz ? "解析" : "参考答案", 14, u.blue, true, 22);
                     answerView = paragraph(detailSection, answer, math || quiz ? 17 : 19, u.ink, false, 6);
+                    TermSheet.annotateText(a, answerView, q, true, reviewLongPress);
                 }
                 String tip = q.optString("tip");
-                if (!tip.isEmpty() && !stem.replaceAll("\\s+", "").contains(tip.replaceAll("\\s+", "")))
-                    paragraph(detailSection, tip, 15, u.muted, false, 16);
+                if (!tip.isEmpty() && !stem.replaceAll("\\s+", "").contains(tip.replaceAll("\\s+", ""))) {
+                    TextView tipTv = paragraph(detailSection, tip, 15, u.muted, false, 16);
+                    TermSheet.annotateText(a, tipTv, q, true, reviewLongPress);
+                }
                 if (!term && !q.optString("ref").isEmpty()) paragraph(detailSection, q.optString("ref"), 13, u.muted, false, 14);
-                photos(detailSection, q, false);
                 if (!q.optString("note").isEmpty()) {
                     paragraph(detailSection, q.optString("noteTitle", "核对说明"), 15, u.amber, true, 18);
                     paragraph(detailSection, q.optString("note"), 15, u.muted, false, 5);
                 }
-                addPersonalNote(detailSection, t, q, review);
+                List<View> answerPhotos = new ArrayList<>();
+                if (a.hasPhotos(q, false)) {
+                    answerPhotos.add(photoPill(u, null, "查看参考原图", () -> a.photos(q, false)));
+                }
+                addAnswerToolsAndNote(detailSection, t, q, review, answerPhotos);
                 addSiblingCompare(detailSection, t, q);
             } else if (!review) {
                 boolean applyMode = "apply".equals(activeGoal());
-                if (applyMode) paragraph(detailSection, "解题模式：先独立列式作答，再核对解析。", 14, u.muted, false, 17);
-                else if (term || math) paragraph(detailSection, term ? "先试着复述，再核对答案。" : "写下公式、代入过程和单位。", 14, u.muted, false, 17);
                 String manualHint = q.optString("hint").trim();
                 String answerText = q.optString("a").trim();
                 String cue = "";
-                String openLabel = applyMode ? "卡壳了？看提示" : "给我提示", closeLabel = "收起提示";
                 if (!manualHint.isEmpty()) {
                     cue = manualHint;
                 } else if (math) {
                     cue = mathFirstStep(answerText);
-                    openLabel = applyMode ? "卡壳了？看提示" : "先核对公式 / 第一步";
-                    closeLabel = "收起第一步";
                 } else if (!applyMode && ("cards".equals(type) || "terms".equals(type)) && answerText.length() >= 28) {
                     cue = autoScaffold(answerText);
-                    openLabel = "给我骨架提示";
-                    closeLabel = "收起骨架提示";
                 }
                 if (!cue.isEmpty()) {
-                    detailSection.addView(link(t.hint ? closeLabel : openLabel, () -> {
+                    View hintBtn = hintPill(u, t.hint, () -> {
                         int oldH = card.getHeight();
                         t.hint = !t.hint;
                         if (t.hint) t.usedHint = true;
                         show(0);
                         morphCardHeight(face.card, oldH);
                         cascadeIn(u, face.detailSection, 6, 220, 24, 0);
-                    }));
+                    });
+                    ((LinearLayout.LayoutParams) hintBtn.getLayoutParams()).gravity = Gravity.START;
+                    detailSection.addView(hintBtn);
                     if (t.hint) {
                         TextView cueView = u.text(cue, 15, u.muted, false);
                         cueView.setLineSpacing(u.dp(4), 1f);
                         cueView.setBackground(u.well(14));
                         u.pad(cueView, 14, 10, 14, 10);
-                        detailSection.addView(u.gap(4));
+                        detailSection.addView(u.gap(8));
                         detailSection.addView(cueView, MATCH, WRAP);
                     }
                 }
             }
             if (review) {
                 String grade = t.grade < 0 ? "已跳过" : quiz ? (t.grade == 2 ? "答对了" : t.grade == 1 ? "有点模糊" : "答错了") : RATINGS[t.grade];
-                paragraph(card, "上次练习  ·  " + grade, 14, u.muted, false, 18);
-                footer.addView(link(open ? "遮住答案" : "查看答案", () -> flip(t, !open)), MATCH, WRAP);
-                footer.addView(u.clearButton("回到当前", Practice.this::back), MATCH, WRAP);
+                int gColor = t.grade == 2 ? u.green : t.grade == 0 ? u.red : t.grade == 1 ? u.amber : u.muted;
+                LinearLayout badgeRow = u.row();
+                badgeRow.setGravity(Gravity.CENTER_VERTICAL);
+                TextView gChip = u.text(grade, 12.5f, gColor, true);
+                Liquid.installBadge(u, gChip, gColor == u.muted ? 0 : gColor, 12);
+                u.pad(gChip, 10, 4, 10, 4);
+                badgeRow.addView(gChip);
+                badgeRow.addView(u.space(8));
+                badgeRow.addView(u.text("长按重评", 12.5f, u.muted, false));
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(WRAP, WRAP);
+                blp.topMargin = u.dp(16);
+                card.addView(badgeRow, blp);
+                footer.addView(reviewFooterBar(u, actions, open, () -> flip(t, !open), Practice.this::back), MATCH, WRAP);
             } else if (quiz) {
                 if (t.grade >= 0) verdict(q, t);
             } else if (open) {
-                footer.addView(link(cloze ? "全部遮住" : "遮住答案", () -> flip(t, false)), MATCH, WRAP);
+                View coverBtn = coverButton(u, cloze ? "全部遮住" : "遮住答案", () -> flip(t, false));
+                footer.addView(coverBtn, coverParams(u, 8));
                 ratings(t);
             } else {
-                if (cloze && !t.shown.isEmpty()) footer.addView(link("全部遮住", () -> flip(t, false)), MATCH, WRAP);
+                if (cloze && !t.shown.isEmpty()) {
+                    View coverBtn = coverButton(u, "全部遮住", () -> flip(t, false));
+                    footer.addView(coverBtn, coverParams(u, 8));
+                }
                 TextView reveal = u.clearButton(cloze ? "核对全部" : math ? "核对步骤" : "查看答案", () -> flip(t, true));
                 reveal.setMinHeight(u.dp(52));
                 actions.add(reveal, reveal, false);
@@ -1417,13 +1854,9 @@ final class Practice {
 
         private void photos(LinearLayout card, JSONObject q, boolean question) {
             if (!a.hasPhotos(q, question)) return;
-            TextView photo = u.text(question ? "查看题图" : "查看参考原图", 15, u.blue, false);
-            photo.setGravity(Gravity.CENTER);
-            photo.setMinHeight(u.dp(42));
-            Liquid.installAccent(u, photo, 0, 22, () -> a.photos(q, question));
-            u.pad(photo, 15, 6, 15, 6);
+            View photo = photoPill(u, null, question ? "查看题图" : "查看参考原图", () -> a.photos(q, question));
             card.addView(u.gap(10));
-            card.addView(photo, WRAP, WRAP);
+            card.addView(photo);
         }
 
         private void cloze(LinearLayout card, String source, Turn t, boolean open, boolean review) {
@@ -1471,35 +1904,34 @@ final class Practice {
                 final int orig = order[i];
                 boolean correct = open && orig == answer, wrong = open && orig == t.pick && !correct;
                 int ink = correct ? u.green : wrong ? u.red : u.ink;
+                int glassTint = correct ? (u.dark ? 0xff3be296 : 0xff14b866)
+                        : wrong ? (u.dark ? 0xffff6c76 : 0xffe83e48) : 0;
                 LinearLayout row = u.row();
-                row.setMinimumHeight(u.dp(51));
+                row.setMinimumHeight(u.dp(52));
                 if (!review && t.grade < 0) {
-                    Liquid.installAccent(u, row, 0, 15, () -> grade(t, orig == answer ? 2 : 0, orig));
+                    Liquid.installAccent(u, row, 0, 22, () -> grade(t, orig == answer ? 2 : 0, orig, row));
                 } else if (correct || wrong) {
-                    android.graphics.drawable.GradientDrawable rowBg = u.well(15, ink);
-                    row.setBackground(rowBg);
-                    if (rowBg instanceof Surface) ((Surface) rowBg).bind(row);
-                    u.floatView(row, u.dark ? 2.2f : 3.0f);
+                    Liquid.installAccent(u, row, glassTint, 22, null);
                 } else {
-                    row.setBackground(u.well(15));
-                    if (open) row.setAlpha(.68f);
+                    Liquid.installAccent(u, row, 0, 22, null);
+                    if (open) row.setAlpha(.58f);
                 }
-                u.pad(row, 12, 10, 12, 10);
+                u.pad(row, 13, 10, 13, 10);
                 String letter = String.valueOf((char)('A' + i));
                 int badgeText = (correct || wrong) && u.dark ? u.mix(ink, Color.WHITE, .36f)
-                        : (correct || wrong ? ink : u.muted);
+                        : (correct || wrong ? ink : (u.dark ? u.muted : 0xff235284));
                 TextView badge = u.text(letter, 14, badgeText, true);
                 badge.setGravity(Gravity.CENTER);
                 if (u.glass) {
                     android.graphics.drawable.GradientDrawable chipBg = new android.graphics.drawable.GradientDrawable();
                     chipBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
                     if (correct || wrong) {
-                        chipBg.setColor(Ui.alpha(ink, u.dark ? 26 : 18));
+                        chipBg.setColor(Ui.alpha(glassTint, u.dark ? 38 : 30));
                         chipBg.setStroke(Math.max(1, u.dp(1f)),
-                                Ui.alpha(u.mix(ink, Color.WHITE, u.dark ? .48f : .20f), u.dark ? 166 : 134));
+                                Ui.alpha(u.mix(glassTint, Color.WHITE, u.dark ? .46f : .26f), u.dark ? 185 : 156));
                     } else {
-                        chipBg.setColor(u.dark ? 0x1ee6f0ff : 0xa8ffffff);
-                        chipBg.setStroke(Math.max(1, u.dp(.85f)), u.dark ? 0x44d8e8ff : 0x5288a4c4);
+                        chipBg.setColor(u.dark ? 0x1ee6f0ff : 0xc0f4fcff);
+                        chipBg.setStroke(Math.max(1, u.dp(.80f)), u.dark ? 0x44d8e8ff : 0x444aa4ea);
                     }
                     badge.setBackground(chipBg);
                 } else {
@@ -1528,7 +1960,7 @@ final class Practice {
                     t.hesitant = true;
                     t.grade = 1;
                     if (t.repeats == 0) queue.add(Math.min(7, queue.size()), new Turn(t.id, 1));
-                    a.regrade(t.id, parsePrior(t.priorRecord), 1);
+                    a.regrade(t.id, parsePrior(t.priorRecord), parsePrior(t.priorWrong), 1);
                     show(0);
                 });
                 unsure.setTextSize(13);
@@ -1558,13 +1990,13 @@ final class Practice {
             result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             u.pad(result, 8, 0, 4, 0);
             bar.addView(result, weight());
-            TextView next = u.clearButton(queue.size() == 1 ? "查看小结" : "下一题", () -> {
+            boolean lastCard = queue.size() == 1;
+            View next = nextArrowButton(u, lastCard, lastCard ? "查看小结" : "下一题", () -> {
                 if (past < 0 && current() == t) move(1);
             });
-            next.setMinHeight(u.dp(52));
             bar.setClipChildren(false);
             actions.add(next, next, true);
-            bar.addView(next, weight());
+            bar.addView(next, new LinearLayout.LayoutParams(0, u.dp(50), nextArrowWeight(u)));
             footer.addView(bar, MATCH, WRAP);
         }
 
@@ -1582,7 +2014,7 @@ final class Practice {
             }
             if (badgeText == null) return;
             TextView pill = u.text(badgeText, 12, u.amber, true);
-            pill.setBackground(u.well(18, u.amber));
+            Liquid.installBadge(u, pill, u.amber, 14);
             u.pad(pill, 11, 4, 11, 4);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
             lp.topMargin = u.dp(8);
@@ -1623,33 +2055,28 @@ final class Practice {
             sheet.show();
         }
 
-        private void addPersonalNote(LinearLayout parent, Turn t, JSONObject q, boolean review) {
+        private void addAnswerToolsAndNote(LinearLayout parent, Turn t, JSONObject q, boolean review, List<View> answerPhotos) {
             String saved = a.note(q.optString("id"));
             boolean leech = Planner.leech(a.records().optJSONObject(q.optString("id")));
             boolean highlight = leech || t.grade == 0 || t.grade == 1;
             if (!saved.isEmpty()) {
+                addRightTools(u, parent, answerPhotos, null);
                 LinearLayout box = u.col();
                 box.setBackground(u.well(16, u.blue));
-                u.pad(box, 14, 11, 14, 12);
+                u.pad(box, 14, 11, 10, 12);
                 LinearLayout head = u.row();
                 TextView titleView = u.text("我的助记", 13, u.blue, true);
                 u.weight(head, titleView);
-                TextView edit = u.text("编辑", 13, u.blue, true);
-                u.pad(edit, 10, 4, 10, 4);
-                Liquid.installGhost(u, edit, 12, 0, 0, () -> openNoteEditor(q));
-                head.addView(edit, WRAP, WRAP);
+                View edit = noteIconButton(u, u.blue, true, "编辑助记", () -> openNoteEditor(q));
+                head.addView(edit);
                 box.addView(head, MATCH, WRAP);
-                paragraph(box, saved, 15, u.ink, false, 6);
-                parent.addView(u.gap(16));
+                paragraph(box, saved, 15, u.ink, false, 4);
+                parent.addView(u.gap(14));
                 parent.addView(box, MATCH, WRAP);
-            } else if (!review) {
-                TextView btn = u.text(highlight ? "易忘题 · 写一句助记防再错" : "+ 写一句助记 / 易错点",
-                        13, highlight ? u.amber : u.blue, true);
-                btn.setGravity(Gravity.CENTER);
-                Liquid.installAccent(u, btn, highlight ? u.amber : 0, 18, () -> openNoteEditor(q));
-                u.pad(btn, 14, 7, 14, 7);
-                parent.addView(u.gap(16));
-                parent.addView(btn, WRAP, WRAP);
+            } else {
+                View noteBtn = review ? null : noteIconButton(u, highlight ? u.amber : 0, false,
+                        highlight ? "易忘题 · 写助记" : "写助记", () -> openNoteEditor(q));
+                addRightTools(u, parent, answerPhotos, noteBtn);
             }
         }
 
@@ -1740,9 +2167,13 @@ final class Practice {
             int accent = u.mix(u.muted, u.ink, u.dark ? .36f : .26f);
             View[] faces = new View[RATINGS.length];
             for (int i = 0; i < faces.length; i++) faces[i] = emotion(i, accent);
-            ratingGroup = new RatingBar(u, actions, RATINGS, faces, rating -> {
-                if (t.open) grade(t, rating, -1);
+            final RatingBar[] barRef = new RatingBar[1];
+            barRef[0] = new RatingBar(u, actions, RATINGS, faces, rating -> {
+                if (t.open) grade(t, rating, -1,
+                        barRef[0] == null ? Float.NaN : barRef[0].lastTapX(),
+                        barRef[0] == null ? Float.NaN : barRef[0].lastTapY());
             });
+            ratingGroup = barRef[0];
             footer.addView(ratingGroup, MATCH, WRAP);
         }
 
@@ -1817,18 +2248,19 @@ final class Practice {
             host = row;
             dp = ui.density;
             radius = ui.dp(15);
-            int core = ui.dark ? 0x624ce89f : 0x6824cc76;
-            int edge = ui.dark ? 0x004ce89f : 0x0024cc76;
-            grad = new LinearGradient(0, 0, 1, 0, new int[]{edge, core, edge},
-                    new float[]{0f, .5f, 1f}, Shader.TileMode.CLAMP);
+            int hot = ui.dark ? 0x9cb8ffe0 : 0x862ce08a;
+            int core = ui.dark ? 0x764ce89f : 0x6c1cd078;
+            int edge = ui.dark ? 0x004ce89f : 0x001cd078;
+            grad = new LinearGradient(0, 0, 1, 0, new int[]{edge, core, hot, core, edge},
+                    new float[]{0f, .28f, .52f, .76f, 1f}, Shader.TileMode.CLAMP);
             sweepPaint.setShader(grad);
             rimPaint.setStyle(Paint.Style.STROKE);
-            rimPaint.setColor(ui.dark ? 0xff7ef5bd : 0xff16c470);
-            rimPaint.setStrokeWidth(Math.max(1f, dp * 1.35f));
+            rimPaint.setColor(ui.dark ? 0xff9affd0 : 0xff14cc74);
+            rimPaint.setStrokeWidth(Math.max(1f, dp * 1.75f));
             setBounds(0, 0, row.getWidth(), row.getHeight());
             row.addOnAttachStateChangeListener(this);
             row.getOverlay().add(this);
-            anim.setDuration(420);
+            anim.setDuration(460);
             anim.setInterpolator(new LinearInterpolator());
             anim.addUpdateListener(a -> { progress = a.getAnimatedFraction(); invalidateSelf(); });
             anim.addListener(new AnimatorListenerAdapter() {
@@ -1842,17 +2274,17 @@ final class Practice {
             int w = getBounds().width(), h = getBounds().height();
             if (w <= 0 || h <= 0) return;
             float t = progress;
-            float fade = WindowWave.ramp(t, 0f, .16f) * (1f - WindowWave.ramp(t, .40f, 1f));
-            float span = w * .72f;
-            float sx = -span + (w + span * 1.8f) * EASE.getInterpolation(t);
+            float fade = WindowWave.ramp(t, 0f, .09f) * (1f - WindowWave.ramp(t, .42f, 1f));
+            float span = w * .78f;
+            float sx = -span + (w + span * 1.85f) * EASE.getInterpolation(t);
             mat.setScale(span, 1f);
             mat.postTranslate(sx, 0f);
             grad.setLocalMatrix(mat);
             sweepPaint.setAlpha(Math.round(255 * fade));
             c.drawRoundRect(0f, 0f, w, h, radius, radius, sweepPaint);
-            float rimFade = WindowWave.ramp(t, 0f, .12f) * (1f - WindowWave.ramp(t, .28f, .92f));
+            float rimFade = WindowWave.ramp(t, 0f, .07f) * (1f - WindowWave.ramp(t, .32f, .94f));
             if (rimFade > .004f) {
-                rimPaint.setAlpha(Math.round(210 * rimFade));
+                rimPaint.setAlpha(Math.round(235 * rimFade));
                 float d = rimPaint.getStrokeWidth() * .5f;
                 c.drawRoundRect(d, d, w - d, h - d, Math.max(0f, radius - d), Math.max(0f, radius - d), rimPaint);
             }

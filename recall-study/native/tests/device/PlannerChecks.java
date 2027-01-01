@@ -358,6 +358,19 @@ public final class PlannerChecks {
         test("第 1 章  基础概念".equals(Planner.chapterLabel(1, "基础概念", "  ")), "章节无前缀时原样拼接");
         test("第 1 章".equals(Planner.chapterLabel(1, "第1章", " ")), "章节仅含编号时不留尾分隔符");
         test("第 1 章 第1章与第2章对比".equals(Planner.chapterLabel(1, "第1章与第2章对比", " ")), "正文含多章对比时不误截");
+        test("第 8 章 扫描电子显微镜及电子探针".equals(Planner.chapterLabel(7, "第8章 扫描电子显微镜及电子探针", " ")), "跳章题库保留原章号（第8章）");
+        test("第 9 章  ·  表面分析技术".equals(Planner.chapterLabel(8, "第9章 表面分析技术", "  ·  ")), "跳章题库保留原章号（第9章）");
+        test("第 15 章  光谱分析（红外与拉曼光谱）".equals(Planner.chapterLabel(11, "第15章 光谱分析（红外与拉曼光谱）", "  ")), "跳章题库保留原章号（第15章）");
+        test("第 8 章  扫描电镜".equals(Planner.chapterLabel(7, "第八章：扫描电镜", "  ")), "跳章题库支持中文数字（第八章）");
+        test("第 15 章 光谱分析".equals(Planner.chapterLabel(11, "第十五章 光谱分析", " ")), "跳章题库支持中文十位数字（第十五章）");
+        test("第 8 章".equals(Planner.chapterTag(7, "第8章 扫描电子显微镜及电子探针")), "chapterTag 保留原章号");
+        test("第 1 章".equals(Planner.chapterTag(1, "绪论与超导储能")), "chapterTag 无前缀时回退序号");
+        JSONObject skippedBank = new JSONObject().put("topics", new JSONArray()
+                .put("第1章 晶体学基础").put("第2章 X射线的物理基础").put("第3章 X射线的衍射原理")
+                .put("第4章 X射线的多晶衍射分析及其应用").put("第5章 电子显微分析的基础").put("第6章 透射电子显微镜")
+                .put("第8章 扫描电子显微镜及电子探针").put("第9章 表面分析技术"));
+        test("第 8 章".equals(Planner.chapterTag(skippedBank, 7)), "chapterTag(bank, 7) 返回第 8 章");
+        test("第 9 章".equals(Planner.chapterTag(skippedBank, 8)), "chapterTag(bank, 8) 返回第 9 章");
         test("00:00:00".equals(Planner.formatCountdown(0L)), "倒计时零值");
         test("00:00:00".equals(Planner.formatCountdown(-5000L)), "倒计时负值钳制");
         test("03:23:49".equals(Planner.formatCountdown((3 * 3600L + 23 * 60L + 49L) * 1000L)), "倒计时不足一日格式");

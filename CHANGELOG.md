@@ -1,6 +1,6 @@
 # 知返 · 版本改动历史（CHANGELOG）
 
-本文件基于工作区内实际留存的 **31 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.2.8`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
+本文件基于工作区内实际留存的 **32 个版本归档**（网页 / WebView 版 `1.2.0–1.7.1`、原生 Android 版 `2.0.0–2.3.0`），结合 APK 元数据（`aapt2 dump badging`）、工程压缩包逐文件 SHA-256 差异、各版 `README.md` 与 `classes.dex` 比对整理。
 
 > **归档说明**
 > 1. **`1.2.0` → `1.6.3` 无中间归档**：`1.2.0`（`versionCode 5`）至 `1.6.3`（`versionCode 14`）之间未留存中间版本包，`1.6.3` 条目汇总了相对 `1.2.0` 的累积变更。
@@ -13,6 +13,7 @@
 
 | 版本 | versionCode | 时间（本地文件） | 形态与包名 | 核心主题 | 归档产物 |
 | :--- | :---: | :--- | :--- | :--- | :--- |
+| [2.3.0](#230) | 44 | 2027-01-01 12:24 | 原生 Android (`cn.zhifan.nativeapp`) | 智能搜索与错题本、题干专业词跳转、下拉收藏与清透内部导光、液态拉丝抽屉与主页极简收口、无框动态火光跨框联动及原版海浪顺滑收尾 | [APK](知返-原生版-2.3.0.apk)（无 ZIP） |
 | [2.2.8](#228) | 43 | 2026-12-26 16:34 | 原生 Android (`cn.zhifan.nativeapp`) | 系统日历免后台提醒（`CalendarSync`）、更新免登录 APK 直链与绕过 GitHub App、像素最近距离波纹与防串台退出 | [APK](知返-原生版-2.2.8.apk)（无 ZIP） |
 | [2.2.7](#227) | 42 | 2026-12-26 15:07 | 原生 Android (`cn.zhifan.nativeapp`) | 零门槛「免费 AI 制题」三步向导、剪贴板自动识别导入、退出动画按实点方向收拢、DeepSeek 预设与多代码块解析修复 | [APK](知返-原生版-2.2.7.apk)（无 ZIP） |
 | [2.2.6](#226) | 41 | 2026-12-26 14:03 | 原生 Android (`cn.zhifan.nativeapp`) | 三种学习目标深度分化、闹钟级离线通知加固、八方向液态光波与完整退出、顶栏遮罩加厚、轮廓贴合修复与有机极角天光反光 | [APK](知返-原生版-2.2.6.apk)（无 ZIP） |
@@ -48,6 +49,16 @@
 ---
 
 ## 原生 Android 版（`cn.zhifan.nativeapp`）
+
+## [2.3.0]
+
+- [知返-原生版-2.3.0.apk](知返-原生版-2.3.0.apk)（`versionCode 44`，2027-01-01 12:24，598,972 字节，0 张内置原图，内置通用 `example.json`）。通过 APK v2、v3 签名验证，与 `2.2.0–2.2.8` 使用同一证书（`7764fdb43a33b5778df3fa9520263c54223daea9eed557d9bb08b27719ef70ca`），可直接覆盖升级。
+- **SHA-256** `3658BDCA4E31408D1EDE18B4BE313E48AF541B6C317953898BE39F179866DF65`
+- **智能搜索、错题本与题干专业词跳转**（`SearchEngine.java`、`WrongBook.java`、`TermIndex.java`、`TermSheet.java`、`Library.java`、`Planner.java`）：新增多字段分词模糊检索引擎与命中高亮；新增自动归集错题本与答对自动移出策略，支持在自由练习中按错题筛选；自动提取当前课程专业名词词条并在题干/解析中高亮标注，点击即弹出词条定义与关联考点。
+- **刷题手势、回看交互与原版海浪顺滑收尾**（`QuestionPager.java`、`SwipeEdge.java`、`Practice.java`、`Learn.java`）：新增下拉卡片收藏（液态玻璃圆形星标 + 进度环 + 金黄泛光与全屏液态玻璃联动）；重构历史回看底部操作栏（独立遮挡/揭示宽条与回到当前题键，支持长按卡片重新评估掌握度）；保留原版原地稳卡与紧贴屏幕四边的液态海浪置换，微调起步曲线（`560–640 ms`）、加密至 `30×46` 网格与 `22 dp` 五次水波边，并改单通道 1:1 接管 + 无尖峰柔雾汇合收尾，消除末尾双绘增白与断崖熄灭。
+- **清透内部导光、液态拉丝抽屉与主页极简重构**（`GlassCaustic.java`、`GlassSelect.java`、`StreakFlame.java`、`GlassLight.java`、`GlassFinish.java`、`Pages.java`、`Ui.java`）：新增厚亚克力内部导光引擎与长卡底部柔边羽化（`FadeScrollView`），浅色卡片边框升级为清透极细冰蓝发丝边；新增 `GlassSelect` 液态拉丝抽屉（连续 $C^2$ 涌出、断颈回弹、1:1 裁切与双区折边毛玻璃）承接「更多练习」分组模式切换；主页精简为「按章学习 + 今日复习」（20:00 后自动弹出睡前巩固），右上角放置无框动态起伏火焰并经 `GlassLight.LocalEmitter` 实时照亮邻近液态玻璃框架；设置合并「外观与反馈」，新增按钮风格（图标优先 / 文字标签）、静止休眠省电与首页元素独立开关。
+- **可选自建云同步客户端脱敏支持**（`AuthStore.java`、`CloudClient.java`、`SyncEngine.java`、`AccountUi.java`）：支持配置自建 HTTPS 同步服务（默认留空、零内置私有地址），核心复习仍保持 100% 离线优先。
+- **验证**：`node recall-study/native/tests/ci-checks.cjs` 6/6 全过；正式签名包通过 `apksigner verify`、`zipalign`、`assets/course.json` 逐字节核验与 `classes.dex` 零私密字符串审计；MuMu「测试用」通过 `unitOnly`（含 `CloudSyncChecks`、`SearchAndWrongChecks`、`TermAndReviewChecks`、`OpticalAndFavoriteChecks`）、`swipeDemo`（2,504 项）与 `audit`（97 项）。
 
 ## [2.2.8]
 

@@ -166,30 +166,30 @@ final class ButtonLens {
         }else if(accented){
             palette=dark
                     ?new int[]{
-                        Ui.alpha(mix(customAccent,Color.WHITE,.20f),38),
-                        Ui.alpha(customAccent,24),
-                        Ui.alpha(customAccent,20),
-                        Ui.alpha(customAccent,26),
-                        Ui.alpha(mix(customAccent,Color.WHITE,.12f),42)}
+                        Ui.alpha(mix(customAccent,Color.WHITE,.22f),54),
+                        Ui.alpha(customAccent,32),
+                        Ui.alpha(customAccent,22),
+                        Ui.alpha(customAccent,34),
+                        Ui.alpha(mix(customAccent,Color.WHITE,.14f),56)}
                     :new int[]{
-                        Ui.alpha(mix(Color.WHITE,customAccent,.08f),228),
-                        Ui.alpha(mix(Color.WHITE,customAccent,.13f),150),
-                        Ui.alpha(mix(Color.WHITE,customAccent,.16f),118),
-                        Ui.alpha(mix(Color.WHITE,customAccent,.14f),140),
-                        Ui.alpha(mix(Color.WHITE,customAccent,.07f),210)};
+                        Ui.alpha(mix(Color.WHITE,customAccent,.12f),214),
+                        Ui.alpha(mix(Color.WHITE,customAccent,.24f),136),
+                        Ui.alpha(mix(Color.WHITE,customAccent,.30f),98),
+                        Ui.alpha(mix(Color.WHITE,customAccent,.24f),128),
+                        Ui.alpha(mix(Color.WHITE,customAccent,.12f),198)};
         }else if(dark){
             palette=neutral?new int[]{0x2ce8f0fc,0x16d2dce8,0x0f161e2a,0x1a424e60,0x2c6e7e94}
                            :new int[]{0x44a8dcff,0x2654a8ff,0x1e2c76e8,0x284e9eff,0x4088ccff};
         }else{
-            palette=neutral?new int[]{0xb8ffffff,0x6cffffff,0x32edf3fc,0x33d1dce9,0x82ffffff}
+            palette=neutral?new int[]{0xe0f9ffff,0x86e6f9ff,0x58daf4ff,0x6ee2f8ff,0xc4f2feff}
                            :new int[]{0xd4f4ffff,0x76d6f4ff,0x4cc2ecff,0x62d0f4ff,0xb8eafaff};
         }
         float ax=.12f/Math.max(1,w),ay=.88f/Math.max(1,h),len=ax*ax+ay*ay;
         body.setShader(new LinearGradient(0,0,ax/len,ay/len,palette,
                 new float[]{0,.18f,.54f,.85f,1},Shader.TileMode.CLAMP));
         int poolCenter=tinted?0x70b8f0ff
-                :neutral?(dark?0x48e6eef8:0x6effffff)
-                :accented?Ui.alpha(mix(customAccent,Color.WHITE,dark?.56f:.62f),dark?96:112)
+                :neutral?(dark?0x48e6eef8:0x78dcf4ff)
+                :accented?Ui.alpha(mix(customAccent,Color.WHITE,dark?.56f:.58f),dark?96:104)
                 :(dark?0x6692d4ff:0x78c8ecff);
         touchPoolGrad=new RadialGradient(0f,0f,1f,poolCenter,poolCenter&0x00ffffff,Shader.TileMode.CLAMP);
         touchPool.setShader(touchPoolGrad);
@@ -316,11 +316,11 @@ final class ButtonLens {
         float bottom=front-unit*(.52f*swing+.26f*elevation+.24f*lean+.88f*offset);
         float balance=Math.max(-1,Math.min(1,elevation+.41f*tilt));
         float scale=Math.min(dp,Math.max(1f,Math.min(w,h)*.5f)*.055f);
-        int shadow=accented?mix(customAccent,dark?0x050812:0x10203a,dark?.62f:.45f)
-                :dark?(neutral?0x050812:0x061a42):tinted?0x0e3587:neutral?0x4e647b:0x1c5aa8;
-        int cool=accented?mix(customAccent,Color.WHITE,dark?.44f:.38f)
-                :neutral?(dark?0xb4c6dc:0xc1d4e2):tinted?0x82eaff:(dark?0x74c6ff:0x5cb8ff);
-        float coolBoost=accented?1.45f:(!neutral&&!tinted&&!wake)?1.55f:1f;
+        int shadow=accented?mix(customAccent,dark?0x050812:0x182028,dark?.58f:.36f)
+                :dark?(neutral?0x050812:0x061a42):tinted?0x0e3587:neutral?0x2c6eb8:0x1c5aa8;
+        int cool=accented?mix(customAccent,Color.WHITE,dark?.38f:.34f)
+                :neutral?(dark?0xb4c6dc:0x74c6ff):tinted?0x82eaff:(dark?0x74c6ff:0x5cb8ff);
+        float coolBoost=accented?1.68f:(!neutral&&!tinted&&!wake)?1.55f:(neutral&&!dark)?1.32f:1f;
         float base=(wake||ghost)?0:1;
         float holdBreath=(light!=null&&glow>0)?.09f*(float)Math.sin(light.hold*4.4f):0f;
         float roll=glow*(.38f*elevation+.19f*lean+holdBreath);

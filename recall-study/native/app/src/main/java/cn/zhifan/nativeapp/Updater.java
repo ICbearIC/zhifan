@@ -34,8 +34,8 @@ final class Updater {
     private static final String KEY_LAST_CODE = "update.lastCode";
     private static final String KEY_LAST_SOURCE = "update.lastSource";
     private static final String KEY_LAST_HAS_UPDATE = "update.lastHasUpdate";
-    private static final String FALLBACK_VERSION_NAME = "2.2.8";
-    private static final int FALLBACK_VERSION_CODE = 43;
+    private static final String FALLBACK_VERSION_NAME = "2.3.0";
+    private static final int FALLBACK_VERSION_CODE = 44;
     private static final int MAX_CHANGELOG_LEN = 2000;
 
     private Updater() {}

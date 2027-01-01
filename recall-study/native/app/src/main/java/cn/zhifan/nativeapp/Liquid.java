@@ -82,6 +82,22 @@ final class Liquid extends Drawable {
         GlassLight.attachSheen(u,v,accent,radiusDp);
         if(click!=null)GlassPress.swell(v,click);
     }
+    /** Non-interactive 3D ButtonLens liquid-glass badge for key status chips (replaces flat 2D wells). */
+    static void installBadge(Ui u,View v,int accent,float radiusDp){
+        if(!u.glass){
+            v.setBackground(u.well(radiusDp,accent));
+            return;
+        }
+        int tint=accent;
+        if(accent==u.green)tint=u.dark?0xff3be296:0xff14b866;
+        else if(accent==u.red)tint=u.dark?0xffff6c76:0xffe83e48;
+        else if(accent==u.amber)tint=u.dark?0xffffc04d:0xfff08a18;
+        else if(accent==u.blue)tint=u.dark?0xff64adff:0xff0a78f0;
+        int kind=tint==0?CLEAR_NEUTRAL:ACCENT;
+        v.setBackground(new Liquid(u,u.surface,kind,tint,radiusDp));
+        u.floatView(v,tint==0?(u.dark?1.4f:2.0f):(u.dark?1.8f:2.6f));
+        GlassLight.attachSheen(u,v,tint,radiusDp);
+    }
     static void installGhost(Ui u,View v,float radiusDp,Runnable click){
         installGhost(u,v,radiusDp,0f,0f,click);
     }

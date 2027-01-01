@@ -29,6 +29,8 @@ public final class HostChecks {
         System.out.println("AiCancelChecks: passed");
         UpdateChecks.checkCore();
         NoticeChecks.checkCore();
-        System.out.println("HostChecks: all 6 pure-Java suites passed.");
+        SearchAndWrongChecks.checkCore();
+        TermAndReviewChecks.checkCore();
+        System.out.println("HostChecks: all 8 pure-Java suites passed.");
     }
 }

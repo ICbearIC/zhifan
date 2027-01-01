@@ -45,9 +45,15 @@ public final class Verify extends Instrumentation {
         runOnMainSync(()->{try{f.run();}catch(Throwable t){failure[0]=t;}});
         if(failure[0]!=null)throw new AssertionError(failure[0]);
     }
+    private void drainMain(){
+        java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);
+        onMain(()->Choreographer.getInstance().postFrameCallback(t->
+                new Handler(Looper.getMainLooper()).post(latch::countDown)));
+        try{latch.await(2,java.util.concurrent.TimeUnit.SECONDS);}catch(InterruptedException ignored){}
+    }
     void ui(Runnable f){
         onMain(f);
-        waitForIdleSync();
+        drainMain();
     }
     View root(){return a.getWindow().getDecorView();}
     View find(View v,String text){
@@ -76,7 +82,7 @@ public final class Verify extends Instrumentation {
             sendPointerSync(e);e.recycle();SystemClock.sleep(14);
         }
         SystemClock.sleep(350);
-        waitForIdleSync();
+        drainMain();
     }
     void snapshot(String file){
         SystemClock.sleep(240);
@@ -91,15 +97,19 @@ public final class Verify extends Instrumentation {
     }
     void launch(){
         Intent it=new Intent(getTargetContext(),MainActivity.class);it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        a=(MainActivity)startActivitySync(it);
-        for(int i=0;i<100;i++){waitForIdleSync();if(a.state!=null)break;SystemClock.sleep(100);}
+        ActivityMonitor mon=addMonitor(MainActivity.class.getName(),null,false);
+        getTargetContext().startActivity(it);
+        a=(MainActivity)waitForMonitorWithTimeout(mon,15000);
+        removeMonitor(mon);
+        check(a!=null,"launch timeout");
+        for(int i=0;i<100;i++){drainMain();if(a.state!=null)break;SystemClock.sleep(100);}
         check(a.state!=null,"no state");
         ui(()->a.finishSplash());
     }
     // Wait for the worker's posted UI callback, not a guessed time for parsing or bitmap decoding.
     void awaitWorker()throws Exception{
         a.worker.submit(()->{}).get(15,java.util.concurrent.TimeUnit.SECONDS);
-        waitForIdleSync();
+        drainMain();
     }
     void dialogTap(String label){
         ui(()->{
@@ -271,7 +281,7 @@ public final class Verify extends Instrumentation {
         ui(()->a.restore(restored));launch();
         check(a.courseId().equals("verify-photos")&&a.saved("t01")&&a.todayAnswers().getInt("t01")==2,"restore persisted");
         check(a.state.getJSONObject("completedDays").has(a.today()),"calendar restored");
-        tap("我");tap("我的题库");tap(originalTitle);awaitWorker();
+        tap("我的");tap("我的题库");tap(originalTitle);awaitWorker();
         check(a.courseId().equals(builtin)&&a.lookup.size()==builtinSize,"switch back to built-in course");
         check(Backup.export(a.state).toString().equals(progress),"original progress unchanged");
     }
@@ -296,11 +306,13 @@ public final class Verify extends Instrumentation {
             a.flushSave();
         });
 
-        // 2. GlassLight idle sleep stops Choreographer (0 Hz) and wakes without phase jump.
+        // 2. GlassLight idle sleep stops Choreographer (0 Hz) when powerSaveMotion is on, and wakes without phase jump.
         boolean animators=android.animation.ValueAnimator.areAnimatorsEnabled();
         if(a.u.glass&&animators){
+            boolean oldPowerSave=a.u.powerSaveMotion;
             try{
                 ui(()->{
+                    a.u.powerSaveMotion=true;
                     a.u.light.setIdleSleepMs(450L);
                     a.u.light.wake();
                     check(!a.u.light.isSleeping()&&a.u.light.isScheduled(),"GlassLight wakes and schedules");
@@ -323,7 +335,11 @@ public final class Verify extends Instrumentation {
                 SystemClock.sleep(180);
                 ui(()->check(a.u.light.tickCount()>atSleep[0],"ticks resume after wake"));
             }finally{
-                ui(()->{a.u.light.setIdleSleepMs(GlassLight.DEFAULT_IDLE_SLEEP_MS);a.u.light.wake();});
+                ui(()->{
+                    a.u.powerSaveMotion=oldPowerSave;
+                    a.u.light.setIdleSleepMs(GlassLight.DEFAULT_IDLE_SLEEP_MS);
+                    a.u.light.wake();
+                });
             }
         }
 
@@ -366,7 +382,7 @@ public final class Verify extends Instrumentation {
                         android.graphics.drawable.Drawable bg=host.getBackground();
                         bg.setBounds(0,0,host.getWidth(),host.getHeight());
                         bg.draw(new Canvas(frame1));
-                        View top=find(root(),"自由练习  ›");
+                        View top=find(root(),"更多练习  ›");
                         if(top==null)top=find(root(),"按章学习");
                         if(top==null)top=find(root(),"今日复习");
                         View bot=dock(root());
@@ -606,7 +622,7 @@ public final class Verify extends Instrumentation {
     void runTests()throws Exception{
         Context c=getTargetContext();
         check(c.getPackageName().endsWith(".tests"),"isolation");
-        BankIOChecks.check(c);FormulaTextChecks.check(c);PlannerChecks.check(c);BackupChecks.check(c);AiCancelChecks.check();NoticeChecks.check(c);UpdateChecks.check(c);
+        BankIOChecks.check(c);FormulaTextChecks.check(c);PlannerChecks.check(c);BackupChecks.check(c);AiCancelChecks.check();NoticeChecks.check(c);UpdateChecks.check(c);CloudSyncChecks.check(c);SearchAndWrongChecks.checkCore();TermAndReviewChecks.checkCore();
         c.getSharedPreferences("app",0).edit().clear().putBoolean("confetti",false).commit();
         cleanupFixtureBanks(c);
         try{
@@ -656,16 +672,25 @@ public final class Verify extends Instrumentation {
             tap(courseTitle);
             tap("考前冲刺");
             check(find(root(),"切换题库")==null,"title drawer collapses after switching back to exam mode");
-            check(find(root(),"睡前 5 分钟巩固")!=null&&find(root(),"去巩固")==null,"bedtime folded during active review");
-            tap("睡前 5 分钟巩固");
-            check(find(root(),"去巩固")!=null&&find(root(),"今日新学全刷 · 4 题")!=null,"bedtime expands on tap");
-            snapshot("home-bedtime-open");
-            tap("睡前 5 分钟巩固");
+            if(Pages.isBedtimeAutoWindow()){
+                check(find(root(),"睡前 5 分钟巩固")!=null&&find(root(),"去巩固")==null,"bedtime folded during active review");
+                tap("睡前 5 分钟巩固");
+                check(find(root(),"去巩固")!=null&&find(root(),"今日新学全刷 · 4 题")!=null,"bedtime expands on tap");
+                snapshot("home-bedtime-open");
+                tap("睡前 5 分钟巩固");
+            }
+            tap("更多练习  ›");
             String firstGroup=find(root(),"到期复习")!=null?"到期复习":find(root(),"薄弱题复测")!=null?"薄弱题复测":"名词解释";
-            tap(firstGroup);snapshot("fold");tap(firstGroup);
-            tap("我");snapshot("me");
-            for(String label:new String[]{"学习计划","考前安排","练习回顾","学习记录","明日预告","我的题库","考点卡库","我的收藏","外观","消息通知","练习偏好与备份","检查更新"}){
+            if(find(root(),firstGroup)!=null){tap(firstGroup);snapshot("fold");tap(firstGroup);}
+            ui(()->a.onBackPressed());SystemClock.sleep(200);
+            tap("我的");snapshot("me");
+            for(String label:new String[]{"学习计划","考前安排","练习回顾","学习记录","明日预告","我的题库","考点卡库","错题本","我的收藏"}){
                 if(find(root(),label)==null&&label.equals("考前安排"))continue;
+                tap(label);
+                ui(()->a.onBackPressed());SystemClock.sleep(200);
+            }
+            tap("设置");
+            for(String label:new String[]{"外观与反馈","消息通知","记录与备份","检查更新"}){
                 tap(label);
                 if(label.equals("消息通知")){
                     check(find(root(),"开启消息通知")!=null,"notice master switch");
@@ -677,7 +702,8 @@ public final class Verify extends Instrumentation {
                     check(find(root(),"立即检查更新")!=null,"update check button");
                     check(find(root(),"保存更新源")!=null,"update save source button");
                 }
-                if(label.equals("练习偏好与备份")){
+                if(label.equals("外观与反馈")){
+                    check(find(root(),"玻璃导光反馈")!=null,"glass glow switch present");
                     check(find(root(),"关闭").isSelected(),"off selected");
                     tap("礼花");check(a.feedback.choice()==AnswerFeedback.Style.CONFETTI,"enable from disabled");
                     tap("关闭");check(a.feedback.getCallback()==null,"off cancels effect immediately");
@@ -685,8 +711,9 @@ public final class Verify extends Instrumentation {
                 }
                 ui(()->a.onBackPressed());SystemClock.sleep(200);
             }
+            ui(()->a.onBackPressed());SystemClock.sleep(200);
             tap("练习");tap("开始复习");snapshot("daily");
-            tap("我");tap("练习");check(find(root(),"跳过")!=null,"resume from bottom tabs");
+            tap("我的");tap("练习");check(find(root(),"跳过")!=null,"resume from bottom tabs");
             String first=a.state.getJSONObject("dailyDraft").getJSONArray("queue").getJSONObject(0).getString("id");
             swipe(false);check(!first.equals(a.state.getJSONObject("dailyDraft").getJSONArray("queue").getJSONObject(0).getString("id")),"swipe next");
             swipe(true);check(first.equals(a.state.getJSONObject("dailyDraft").getJSONArray("queue").getJSONObject(0).getString("id")),"swipe undo");
@@ -709,7 +736,7 @@ public final class Verify extends Instrumentation {
             check(next!=null&&next.getGlobalVisibleRect(rect)&&rect.height()>=a.u.dp(45),"pinned CTA");
             snapshot("wrong");tap("下一题");tap("核对全部");tap("全部遮住");tap("核对全部");SystemClock.sleep(300);tap("记住了");
             check(a.records().optJSONObject("g001").optInt("rating")==2,"cloze");
-            tap("返回练习");tap("我");tap("练习回顾");snapshot("calendar");
+            tap("返回练习");tap("我的");tap("练习回顾");snapshot("calendar");
             ui(()->a.open(()->new Recap(a).day(a.today())));snapshot("review");tap("只练弱项 · 2 题");
             check(a.state.getJSONObject("draft").getJSONArray("ids").length()==2,"filter weak");
             launch();check(a.records().length()==7,"records after relaunch");
@@ -726,7 +753,7 @@ public final class Verify extends Instrumentation {
             tap(qB.getJSONArray("options").getString(qB.optInt("answer")));
             check(a.state.getJSONObject("completedDays").getJSONObject(a.today()).optInt("total")==1,"completed calendar");
             tap("查看小结");tap("完成");
-            tap("我");tap("练习回顾");snapshot("completed");
+            tap("我的");tap("练习回顾");snapshot("completed");
             checkCourseSwitch();
             checkSaveLightAndBackdrop();
         }finally{
@@ -752,8 +779,8 @@ public final class Verify extends Instrumentation {
     private Point center(String label){
         Point p=new Point();
         ui(()->{
-            View target="我".equals(label)||"练习".equals(label)
-                    ?dock(root()).getChildAt("我".equals(label)?1:0):find(root(),label);
+            View target="我的".equals(label)||"练习".equals(label)
+                    ?dock(root()).getChildAt("我的".equals(label)?1:0):find(root(),label);
             check(target!=null&&target.isShown()&&target.getGlobalVisibleRect(new Rect()),"hidden "+label);
             int[] xy=new int[2];target.getLocationOnScreen(xy);
             p.set(xy[0]+target.getWidth()/2,xy[1]+target.getHeight()/2);
@@ -831,7 +858,7 @@ public final class Verify extends Instrumentation {
             }
             // Keep launch and first layout outside the gesture trace. Include the
             // entire first opening in a recording even on a slow emulator.
-            waitForIdleSync();
+            drainMain();
             SystemClock.sleep(1060);
             frames.clear();
             origin=SystemClock.uptimeMillis();
@@ -842,12 +869,12 @@ public final class Verify extends Instrumentation {
             until(1100);boundaries[1]=elapsed();
             for(int i=0;i<4;i++){
                 boolean right=i%2==0;
-                touch(1160+500*i,right?"我":"练习",85,false);
+                touch(1160+500*i,right?"我的":"练习",85,false);
                 expect(1490+500*i,right?"我的题库":"开始复习");
             }
             until(3100);boundaries[2]=elapsed();
-            drag(3150,"练习","我");expect(4010,"我的题库");
-            drag(4150,"我","练习");expect(5010,"开始复习");
+            drag(3150,"练习","我的");expect(4010,"我的题库");
+            drag(4150,"我的","练习");expect(5010,"开始复习");
             until(5100);boundaries[3]=elapsed();
             touch(5150,"开始复习",160,false);expect(5650,"查看答案");
             touch(5750,"查看答案",175,false);expect(6210,"遮住答案");
@@ -1116,7 +1143,7 @@ public final class Verify extends Instrumentation {
     }
     private void dragGlassHome(long at){
         until(at);
-        Point start=center("练习"),other=center("我");
+        Point start=center("练习"),other=center("我的");
         int y=a.getOffset();
         long down=SystemClock.uptimeMillis();
         inputs.append(" lens@").append(elapsed());
@@ -1187,7 +1214,7 @@ public final class Verify extends Instrumentation {
             for(int i=0;i<2;i++){
                 View hit=bar.getChildAt(i);
                 check(hit.isSelected()==(i==selected),"dock selection "+i+" at "+at);
-                View label=find(hit,i==0?"练习":"我");
+                View label=find(hit,i==0?"练习":"我的");
                 check(label!=null&&label.isShown()&&label.getGlobalVisibleRect(new Rect()),"visible tab "+i);
             }
             View page=find(root(),selected==0?"开始复习":"我的题库");
@@ -1218,7 +1245,7 @@ public final class Verify extends Instrumentation {
     // Preview the unselected side without changing pages. Try cancelling,
     // retracting back to the first tab and finally releasing on the second.
     private void otherTabHold(int end) {
-        Point a0=center("练习"),b=center("我");
+        Point a0=center("练习"),b=center("我的");
         int[] window=new int[2];
         ui(()->root().getLocationOnScreen(window));
         long down=SystemClock.uptimeMillis();
@@ -1254,7 +1281,7 @@ public final class Verify extends Instrumentation {
             offset[0]=a.getOffset();
             check(offset[0]>0,"expanded practice page should scroll");
         });
-        localGesture(elapsed(),"我","我",45,0);
+        localGesture(elapsed(),"我的","我的",45,0);
         SystemClock.sleep(35);
         onMain(()->check(dock(root()).selected==1,"first tab change accepted"));
         localGesture(elapsed(),"练习","练习",40,0);
@@ -1285,13 +1312,13 @@ public final class Verify extends Instrumentation {
             ui(()->a.appearance(mode,true));
             inputs.append(mode==Ui.LIGHT?" light@":" dark@").append(elapsed());
             checkDock(base+440,mode,0);
-            localGesture(base+800,"我","我",95,0);
+            localGesture(base+800,"我的","我的",95,0);
             checkDock(base+1350,mode,1);
             localGesture(base+1640,"练习","练习",95,0);
             checkDock(base+2200,mode,0);
-            localGesture(base+2490,"练习","我",280,1270);
+            localGesture(base+2490,"练习","我的",280,1270);
             checkDock(base+4520,mode,1);
-            localGesture(base+4750,"我","练习",30,155);
+            localGesture(base+4750,"我的","练习",30,155);
             checkDock(base+5400,mode,0);
         }
         until(11500);
@@ -1413,7 +1440,7 @@ public final class Verify extends Instrumentation {
                             "dock gap below 10dp"+at+" "+navigation+" "+button);
                     for(int i=0;i<2;i++){
                         TextView label=bar.labels[i];
-                        String name=i==0?"练习":"我";
+                        String name=i==0?"练习":"我的";
                         int space=label.getWidth()-label.getCompoundPaddingLeft()-label.getCompoundPaddingRight();
                         check(label.isShown()&&name.contentEquals(label.getText())&&label.getLineCount()==1
                                 &&label.getLayout().getEllipsisCount(0)==0&&label.getPaint().measureText(name)<=space+1
@@ -1440,7 +1467,7 @@ public final class Verify extends Instrumentation {
         checkThumb(2100,"p27b",false,false);
         thumbTap(2900,"收藏本题");
         checkThumb(3540,"p27b",true,false);
-        thumbTap(4050,"我");
+        thumbTap(4050,"我的");
         expect(4650,"我的收藏");
         ui(()->{
             View row=(View)find(root(),"我的收藏").getParent();
@@ -1629,7 +1656,7 @@ public final class Verify extends Instrumentation {
             a.home(0);
         });
         origin=SystemClock.uptimeMillis();
-        localGesture(670,"我","我",95,0);expect(1290,"学习计划");
+        localGesture(670,"我的","我的",95,0);expect(1290,"学习计划");
         touch(1520,"学习计划",90,false);expect(2150,"每天复习");
         touch(2350,"学习目标",85,false);
         pressSheet(3500,"长期记忆");expect(3920,"长期记忆");
@@ -1655,7 +1682,7 @@ public final class Verify extends Instrumentation {
     private String rewardDemo() {
         ui(()->{
             a.home(1);
-            a.open(a.files::backups);
+            a.openAppearanceAndFeedback();
         });
         origin=SystemClock.uptimeMillis();
         expect(650,"答对反馈");
@@ -1678,13 +1705,15 @@ public final class Verify extends Instrumentation {
         ui(()->check(a.todayAnswers().optInt("p27b")==2,"correct grade on choice"));
         touch(6980,"下一题",80,false);
         expect(7720,"查看答案");
-        localGesture(8030,"我","我",90,0);expect(8750,"练习偏好与备份");
-        until(8900);tap("练习偏好与备份");expect(9610,"答对反馈");
+        localGesture(8030,"我的","我的",90,0);expect(8750,"设置");
+        until(8900);tap("设置");expect(9250,"外观与反馈");
+        tap("外观与反馈");expect(9610,"答对反馈");
         until(9790);ui(()->a.appearance(Ui.DARK,true));
         expect(10200,"礼花");
         ui(()->check(find(root(),"辉光").isSelected(),"selection survives rebuild"));
         touch(10520,"礼花",90,false);
-        until(12100);tap("返回");expect(12700,"我的题库");
+        until(12100);tap("返回");expect(12400,"外观与反馈");
+        tap("返回");expect(12700,"我的题库");
         localGesture(12900,"练习","练习",90,0);expect(13500,"查看答案");
         touch(13720,"查看答案",90,false);expect(14400,"记住了");
         touch(14900,"记住了",90,false);until(15200);
@@ -1957,7 +1986,7 @@ public final class Verify extends Instrumentation {
         // Neither visible segment alone qualifies for updateTiming (3 s minimum).
         // The two together do, but counting the time on the other tab inflates the EMA.
         SystemClock.sleep(1550);
-        tap("我");
+        tap("我的");
         expect(elapsed(),"我的收藏");
         SystemClock.sleep(4100);
         tap("练习");
@@ -1966,7 +1995,7 @@ public final class Verify extends Instrumentation {
         try{SystemClock.sleep(4000);}
         finally{ui(()->callActivityOnResume(a));}
         SystemClock.sleep(1550);
-        auditMorph("D",true);
+        auditMorph(quiz.getJSONArray("options").getString(quiz.getInt("answer")),true);
         int seconds=a.state.getJSONObject("timing").optInt("quiz_new",-1);
         JSONObject low=new JSONObject(),high=new JSONObject();
         Planner.updateTiming(low,quiz,false,3);
@@ -2148,14 +2177,16 @@ public final class Verify extends Instrumentation {
             });
             origin=SystemClock.uptimeMillis();
             android.util.Log.i("ZhifanShowcase","ready uptimeMs="+origin);
-            showTap(800,"我");expect(1330,"学习记录");
+            showTap(800,"我的");expect(1330,"学习记录");
             showTap(1510,"学习记录");expect(2110,"近七天");
             showTap(2580,"返回");expect(3150,"我的题库");
-            showTap(3390,"外观");expect(3990,"液态玻璃");
-            showTap(4290,"深色");checkMode(4790,Ui.DARK);
+            showTap(3390,"设置");expect(3700,"外观与反馈");
+            showTap(3900,"外观与反馈");expect(4200,"液态玻璃");
+            showTap(4400,"深色");checkMode(4790,Ui.DARK);
             showTap(5100,"跟随系统");checkMode(5580,Ui.SYSTEM);
             showTap(5840,"浅色");checkMode(6280,Ui.LIGHT);
-            showTap(6550,"返回");expect(7130,"我的题库");
+            showTap(6550,"返回");expect(6850,"外观与反馈");
+            showTap(7000,"返回");expect(7250,"我的题库");
             showTap(7330,"练习");expect(7780,"开始复习");
             showTap(7970,"开始复习");expect(8560,"查看答案");
             showTap(8760,"查看答案");expect(9360,"遮住答案");
@@ -2188,7 +2219,7 @@ public final class Verify extends Instrumentation {
             if(unitOnly){
                 Context c=getTargetContext();
                 check(c.getPackageName().endsWith(".tests"),"isolation");
-                BankIOChecks.check(c);FormulaTextChecks.check(c);PlannerChecks.check(c);BackupChecks.check(c);AiCancelChecks.check();NoticeChecks.check(c);UpdateChecks.check(c);
+                BankIOChecks.check(c);FormulaTextChecks.check(c);PlannerChecks.check(c);BackupChecks.check(c);AiCancelChecks.check();NoticeChecks.check(c);UpdateChecks.check(c);CloudSyncChecks.check(c);SearchAndWrongChecks.checkCore();TermAndReviewChecks.checkCore();OpticalAndFavoriteChecks.check(c);
                 result.putString("stream","\nNative unit checks passed: "+count+"\n");
             }
             else if(learnOnly)result.putString("stream","\n"+learnDemo());

@@ -2,9 +2,16 @@ package cn.zhifan.nativeapp;
 
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
@@ -23,17 +30,28 @@ final class RatingBar extends FrameLayout {
     private final LinearLayout cells;
     private final FrameLayout indicator;
     private final View lens;
+    private final TextView[] labelViews;
     private final Paint divider = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pressGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Matrix glowMat = new Matrix();
+    private final Path pillPath = new Path();
+    private final RectF pillRect = new RectF();
+    private final RadialGradient[] toneGrads = new RadialGradient[3];
+    private final int[] toneColors = new int[3];
+    private final int[] tapLoc = new int[2];
+    private final Runnable lightTick = this::invalidate;
     private final Spring light = new Spring(), position = new Spring();
     private final ValueAnimator clock = ValueAnimator.ofFloat(0, 1);
     private final int inset;
     private float last, destination;
-    private int pressed = -1, choice = -1;
+    private float tapX = Float.NaN, tapY = Float.NaN;
+    private int pressed = -1, activeCell = -1, choice = -1;
 
     RatingBar(Ui ui, GlassPress.Actions actions, String[] labels, View[] faces, IntConsumer select) {
         super(ui.c);
         u = ui;
         inset = u.dp(4);
+        labelViews = new TextView[labels.length];
         setWillNotDraw(false);
         setClipChildren(false);
         setClipToPadding(false);
@@ -44,6 +62,18 @@ final class RatingBar extends FrameLayout {
         divider.setStrokeWidth(Math.max(1, u.density * .65f));
         divider.setStrokeCap(Paint.Cap.ROUND);
         divider.setColor(Ui.alpha(u.ink, u.dark ? 46 : 36));
+
+        toneColors[0] = u.dark ? 0xffff6b76 : 0xffe03e4d;
+        toneColors[1] = u.dark ? 0xffffd854 : 0xffe69f00;
+        toneColors[2] = u.dark ? 0xff44f0a0 : 0xff0fb86b;
+        for (int i = 0; i < 3; i++) {
+            int tc = toneColors[i];
+            int core = u.mix(Color.WHITE, tc, u.dark ? .34f : .26f);
+            toneGrads[i] = new RadialGradient(0f, 0f, 1f,
+                    new int[]{Ui.alpha(core, u.dark ? 132 : 162), Ui.alpha(tc, u.dark ? 78 : 88), Ui.alpha(tc, 0)},
+                    new float[]{0f, .52f, 1f}, Shader.TileMode.CLAMP);
+        }
+        pressGlow.setDither(true);
 
         // The outer glass continues the reveal gesture. The smaller lens
         // stays invisible until the learner touches a specific choice.
@@ -78,12 +108,16 @@ final class RatingBar extends FrameLayout {
             TextView text = u.text(labels[i], narrow ? 14 : 15, u.ink, false);
             text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             text.setGravity(Gravity.CENTER);
+            labelViews[i] = text;
             cell.addView(faces[i], size, size);
             cell.addView(u.space(narrow ? 3 : 5));
             cell.addView(text, WRAP_CONTENT, WRAP_CONTENT);
             cell.setFocusable(true);
             cell.setOnClickListener(v -> {
                 choice = index;
+                v.getLocationOnScreen(tapLoc);
+                tapX = tapLoc[0] + v.getWidth() * .5f;
+                tapY = tapLoc[1] + v.getHeight() * .5f;
                 if (u.glass) {
                     indicator.setTranslationX(center(index));
                     lens.callOnClick();
@@ -95,6 +129,14 @@ final class RatingBar extends FrameLayout {
         clock.setDuration(540);
         clock.setInterpolator(new LinearInterpolator());
         clock.addUpdateListener(a -> tick(a.getAnimatedFraction() * a.getDuration()));
+    }
+
+    float lastTapX() { return tapX; }
+    float lastTapY() { return tapY; }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (u.glass && u.light != null) u.light.register(this, lightTick);
     }
 
     @Override protected void onMeasure(int w, int h) {
@@ -113,13 +155,53 @@ final class RatingBar extends FrameLayout {
 
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        float r = h * .5f;
+        if (u.glass && ValueAnimator.areAnimatorsEnabled() && u.light != null) {
+            // Participates in the shared crystal acrylic internal lightguide (star glow & answer waves).
+            u.light.drawReactiveGlass(c, this, 0f, 0f, w, h, r, 255, false, 1.26f);
+        }
         divider.setAlpha(Math.round((u.dark ? 46 : 36)*cells.getAlpha()));
-        float y = getHeight()*.5f;
+        float y = h*.5f;
         float half = u.dp(10);
         for (int i = 1; i < 3; i++) {
-            float x = getWidth()*i/3f;
+            float x = w*i/3f;
             c.drawLine(x, y-half, x, y+half, divider);
         }
+    }
+
+    @Override protected void dispatchDraw(Canvas c) {
+        int count = getChildCount();
+        long drawingTime = getDrawingTime();
+        // Draw child 0 (indicator / Liquid.LENS), layer crisp translucent semantic glow OVER the
+        // opaque lens body and strictly BEHIND child 1 (cells: icons & labels) so it pops cleanly.
+        if (count > 0) drawChild(c, getChildAt(0), drawingTime);
+        float p = Liquid.clamp((float) light.x);
+        int w = getWidth(), h = getHeight();
+        if (u.glass && ValueAnimator.areAnimatorsEnabled() && p > 0.01f
+                && activeCell >= 0 && activeCell < toneGrads.length && w > 0 && h > 0) {
+            float iw = indicator.getWidth(), ih = indicator.getHeight();
+            if (iw > 1f && ih > 1f) {
+                float sx = indicator.getScaleX(), sy = indicator.getScaleY();
+                float gx = indicator.getTranslationX() + iw * .5f;
+                float gy = indicator.getTranslationY() + ih * .5f;
+                float hw = iw * .5f * sx, hh = ih * .5f * sy;
+                int saved = c.save();
+                pillRect.set(gx - hw, gy - hh, gx + hw, gy + hh);
+                pillPath.rewind();
+                pillPath.addRoundRect(pillRect, hh, hh, Path.Direction.CW);
+                c.clipPath(pillPath);
+                glowMat.setScale(hw * 1.15f, hh * 1.35f);
+                glowMat.postTranslate(gx, gy);
+                toneGrads[activeCell].setLocalMatrix(glowMat);
+                pressGlow.setShader(toneGrads[activeCell]);
+                pressGlow.setAlpha(Math.round(255f * p));
+                c.drawRect(pillRect, pressGlow);
+                c.restoreToCount(saved);
+            }
+        }
+        for (int i = 1; i < count; i++) drawChild(c, getChildAt(i), drawingTime);
     }
 
     void revealLabels(){
@@ -139,10 +221,12 @@ final class RatingBar extends FrameLayout {
                 && event.getY() >= 0 && event.getY() <= cell.getHeight();
         if (action == MotionEvent.ACTION_DOWN) {
             pressed = i;
+            activeCell = i;
             destination = center(i);
             float offset = (event.getX() - cell.getWidth()*.5f)*.19f;
             position.snap(inside(destination+offset));
             light.snap(.34);
+            cell.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             update();
             run();
         } else if (pressed == i) {
@@ -191,23 +275,46 @@ final class RatingBar extends FrameLayout {
 
     private void update() {
         float p = (float) light.x;
+        float clamped = Liquid.clamp(p);
         // The cells own touch input, so drive the decorative lens from the
         // same spring as the rail without adding an independent animator.
         if (u.glass) {
             lens.getBackground().setLevel(ValueAnimator.areAnimatorsEnabled()
-                    ? Math.round(10000 * Liquid.clamp(p)) : 0);
+                    ? Math.round(10000 * clamped) : 0);
         }
         indicator.setTranslationX((float) position.x);
-        indicator.setAlpha(Math.max(0,Math.min(1,p)));
+        indicator.setAlpha(clamped);
         indicator.setScaleX(.93f + .07f*p);
         indicator.setScaleY(.86f + .14f*p);
+        for (int i = 0; i < cells.getChildCount(); i++) {
+            View child = cells.getChildAt(i);
+            float k = (i == activeCell) ? clamped : 0f;
+            float sc = 1f - 0.032f * k;
+            child.setScaleX(sc);
+            child.setScaleY(sc);
+            if (i < labelViews.length && labelViews[i] != null && i < toneColors.length) {
+                labelViews[i].setTextColor(k > 0.02f
+                        ? u.mix(u.ink, toneColors[i], k * (u.dark ? 0.86f : 0.78f))
+                        : u.ink);
+            }
+        }
+        if (clamped <= 0.004f && pressed < 0) activeCell = -1;
+        invalidate();
     }
 
     @Override protected void onDetachedFromWindow() {
+        if (u.light != null) u.light.unregister(this, lightTick);
         clock.cancel();
         pressed = -1;
+        activeCell = -1;
         light.snap(0);
         indicator.setAlpha(0);
+        for (int i = 0; i < cells.getChildCount(); i++) {
+            View child = cells.getChildAt(i);
+            child.setScaleX(1f);
+            child.setScaleY(1f);
+            if (i < labelViews.length && labelViews[i] != null) labelViews[i].setTextColor(u.ink);
+        }
         super.onDetachedFromWindow();
     }
 }

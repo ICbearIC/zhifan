@@ -27,6 +27,8 @@ final class Backup {
             if (notes != null && notes.length() > 0) result.put("notes", notes);
             JSONObject timing = state.optJSONObject("timing");
             if (timing != null && timing.length() > 0) result.put("timing", timing);
+            JSONObject wrongBook = state.optJSONObject("wrongBook");
+            if (wrongBook != null && wrongBook.length() > 0) result.put("wrongBook", wrongBook);
             JSONArray saved = state.optJSONArray("saved");
             result.put("saved", saved == null ? new JSONArray() : saved);
             // Capture a stable snapshot before handing it to a document picker or worker thread.
@@ -145,9 +147,33 @@ final class Backup {
                 if (decimal(val, 5.0, 600.0)) timing.put(key, Math.round(((Number)val).doubleValue()));
             }
         }
-        return new JSONObject().put("v",1).put("revision",4).put("course",bank.getString("id"))
+        if (raw.has("wrongBook") && raw.opt("wrongBook") != JSONObject.NULL && !(raw.opt("wrongBook") instanceof JSONObject))
+            throw new IllegalArgumentException("备份中的错题本格式无效。");
+        boolean hasWrongBook = raw.has("wrongBook") && raw.opt("wrongBook") instanceof JSONObject;
+        JSONObject wrongBook = new JSONObject();
+        JSONObject rawWrong = raw.optJSONObject("wrongBook");
+        if (rawWrong != null) {
+            for (String id : (Iterable<String>)rawWrong::keys) {
+                if (!validIds.contains(id)) continue;
+                JSONObject e = rawWrong.optJSONObject(id);
+                if (e == null) continue;
+                int streak = Math.max(0, Math.min(Planner.WRONG_GRADUATE_STREAK, e.optInt("streak", 0)));
+                boolean mastered = e.optBoolean("mastered") || streak >= Planner.WRONG_GRADUATE_STREAK;
+                int misses = Math.max(0, e.optInt("misses", 0));
+                long lastWrong = Math.max(0L, Math.min(MAX_DATE, e.optLong("lastWrong", 0L)));
+                wrongBook.put(id, new JSONObject()
+                        .put("streak", streak)
+                        .put("mastered", mastered)
+                        .put("misses", misses)
+                        .put("lastWrong", lastWrong));
+            }
+        }
+        JSONObject parsed = new JSONObject().put("v",1).put("revision",4).put("course",bank.getString("id"))
                 .put("goal",15).put("profile",Planner.config(bank,raw.optJSONObject("profile")))
                 .put("saved",saved).put("records",records).put("days",days)
-                .put("completedDays",completed).put("notes",notes).put("timing",timing).put("sets",new JSONObject());
+                .put("completedDays",completed).put("notes",notes).put("timing",timing)
+                .put("wrongBook",wrongBook).put("sets",new JSONObject());
+        if (hasWrongBook) parsed.put("wrongSeeded", true);
+        return parsed;
     }
 }

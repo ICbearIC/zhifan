@@ -14,28 +14,28 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
-import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
-import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
-
-/** Search results only show the question side. A round takes a snapshot of its IDs. */
+/** Search results only show the question side (plus matched-field snippet). A round takes a snapshot of its IDs. */
 final class Library {
     private static final int PAGE = 20;
-    private static final String[] FIELDS = {"stem", "q", "concept", "context", "alias", "ref", "a", "tip", "why", "sourceType", "note"};
     private final MainActivity a;
     private final Ui u;
     private final boolean onlySaved;
     private final List<String> topics = new ArrayList<>(), kinds = new ArrayList<>(), labels = new ArrayList<>();
-    private final List<Entry> all = new ArrayList<>(), results = new ArrayList<>();
+    private final List<Entry> all = new ArrayList<>();
+    private final Map<String, Entry> byId = new HashMap<>();
+    private final List<SearchEngine.Result> results = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable search = this::filter;
     private Set<String> saved;
     private String query = "";
     private int page, chapter, type;
+    private boolean hasPartial;
     private LinearLayout list;
     private ScrollView screen;
     private TextView chapterLabel, typeLabel;
@@ -49,9 +49,11 @@ final class Library {
         topics.addAll(MainActivity.strings(MainActivity.arr(a.bank, "topics")));
         kinds.add("");
         labels.add("全部题型");
+        int order = 0;
         for (JSONObject question : a.lookup.values()) {
-            Entry e = new Entry(question);
+            Entry e = new Entry(question, order++);
             all.add(e);
+            byId.put(e.id, e);
             if (!kinds.contains(e.kind)) {
                 kinds.add(e.kind);
                 labels.add(Planner.label(e.kind));
@@ -61,27 +63,59 @@ final class Library {
 
     private final class Entry {
         final String id, kind;
-        final int ch;
+        final int ch, order;
         final JSONObject q;
-        private String index;
-        Entry(JSONObject question) {
+        final SearchEngine.Doc doc;
+
+        Entry(JSONObject question, int order) {
             q = question;
             id = q.optString("id");
             kind = Planner.kind(q);
             ch = q.optInt("ch");
-        }
-        boolean matches(String text) {
-            if (text.isEmpty()) return true;
-            if (index == null) {
-                StringBuilder b = new StringBuilder(Planner.label(kind));
-                if (ch > 0 && ch < topics.size()) b.append(' ').append(topics.get(ch));
-                for (String key : FIELDS) if (q.has(key)) b.append(' ').append(q.optString(key));
-                JSONArray opts = q.optJSONArray("options");
-                if (opts != null) for (int i = 0; i < opts.length(); i++) b.append(' ').append(opts.optString(i));
-                index = b.toString().replace("{{", "").replace("}}", "").toLowerCase(Locale.ROOT);
+            this.order = order;
+            String rawTopic = ch > 0 && ch < topics.size() ? topics.get(ch) : "";
+            String tag = ch > 0 ? Planner.chapterTag(ch, rawTopic) : "";
+            StringBuilder optsText = new StringBuilder();
+            JSONArray opts = q.optJSONArray("options");
+            if (opts != null) {
+                for (int i = 0; i < opts.length(); i++) {
+                    if (i > 0) optsText.append(' ');
+                    optsText.append(opts.optString(i));
+                }
             }
-            return index.contains(text);
+            doc = new SearchEngine.Doc(
+                    id, q.optBoolean("key"), ch, order,
+                    q.optString("q"), q.optString("concept"), q.optString("alias"),
+                    q.optString("stem"), rawTopic, tag, Planner.label(kind),
+                    q.optString("a"), optsText.toString(), q.optString("why"),
+                    q.optString("hint"), q.optString("tip"), q.optString("note"),
+                    a.note(id), q.optString("ref"), q.optString("sourceType")
+            );
         }
+    }
+
+    static SearchEngine.Doc buildDoc(MainActivity a, List<String> topics, JSONObject q, int order) {
+        String id = q.optString("id");
+        String kind = Planner.kind(q);
+        int ch = q.optInt("ch");
+        String rawTopic = ch > 0 && ch < topics.size() ? topics.get(ch) : "";
+        String tag = ch > 0 ? Planner.chapterTag(ch, rawTopic) : "";
+        StringBuilder optsText = new StringBuilder();
+        JSONArray opts = q.optJSONArray("options");
+        if (opts != null) {
+            for (int i = 0; i < opts.length(); i++) {
+                if (i > 0) optsText.append(' ');
+                optsText.append(opts.optString(i));
+            }
+        }
+        return new SearchEngine.Doc(
+                id, q.optBoolean("key"), ch, order,
+                q.optString("q"), q.optString("concept"), q.optString("alias"),
+                q.optString("stem"), rawTopic, tag, Planner.label(kind),
+                q.optString("a"), optsText.toString(), q.optString("why"),
+                q.optString("hint"), q.optString("tip"), q.optString("note"),
+                a.note(id), q.optString("ref"), q.optString("sourceType")
+        );
     }
 
     View view() {
@@ -106,11 +140,11 @@ final class Library {
     }
 
     private LinearLayout searchField() {
-        Ui.SearchBox box = u.searchBox(a, query, "搜索题干、考点或答案", value -> {
+        Ui.SearchBox box = u.searchBox(a, query, "搜索题干、考点、简称或答案", value -> {
             query = value;
             page = 0;
             handler.removeCallbacks(search);
-            handler.postDelayed(search, query.isEmpty() ? 0 : 165);
+            handler.postDelayed(search, query.isEmpty() ? 0 : 120);
         }, () -> {
             dismissInput();
             filter();
@@ -171,13 +205,18 @@ final class Library {
         styleSelector(chapterLabel, chapter != 0);
         typeLabel.setText(labels.get(type));
         styleSelector(typeLabel, type != 0);
-        String text = query.trim().toLowerCase(Locale.ROOT);
-        results.clear();
+        List<SearchEngine.Doc> pool = new ArrayList<>();
         for (Entry e : all) {
             if (onlySaved && !saved.contains(e.id)) continue;
             if (chapter != 0 && e.ch != chapter) continue;
             if (type != 0 && !e.kind.equals(kinds.get(type))) continue;
-            if (e.matches(text)) results.add(e);
+            pool.add(e.doc);
+        }
+        results.clear();
+        results.addAll(SearchEngine.search(pool, query));
+        hasPartial = false;
+        for (SearchEngine.Result r : results) {
+            if (r.partial) { hasPartial = true; break; }
         }
         render();
     }
@@ -191,7 +230,7 @@ final class Library {
             boolean noneSaved = onlySaved && saved.isEmpty();
             empty.addView(u.text(noneSaved ? "还没有收藏" : "没有匹配的题目", 17, u.ink, true));
             empty.addView(u.gap(8));
-            empty.addView(u.text(noneSaved ? "练习时点右下角的星标，就能在这里找到这道题。" : "换个关键词，或试试其他章节和题型。", 15, u.muted, false));
+            empty.addView(u.text(noneSaved ? "练习时点右下角的星标，就能在这里找到这道题。" : "试试空格分词、简称（如 SEM/XRD），或调整章节和题型。", 15, u.muted, false));
             if (!noneSaved) {
                 empty.addView(u.gap(16));
                 empty.addView(u.button("清除筛选", false, () -> {
@@ -206,18 +245,20 @@ final class Library {
         }
         page = Math.min(page, (total - 1) / PAGE);
         int from = page * PAGE, to = Math.min(from + PAGE, total);
+        boolean searching = !query.trim().isEmpty();
         LinearLayout heading = u.row();
         u.pad(heading, 3, 0, 0, 0);
-        u.weight(heading, u.text("共 " + total + " 题", 14, u.muted, false));
+        String countLabel = "共 " + total + " 题" + (searching ? (hasPartial ? " · 含部分匹配" : " · 按相关度") : "");
+        u.weight(heading, u.text(countLabel, 14, u.muted, false));
         heading.addView(u.pill("开始练习", () -> {
             dismissInput();
             List<String> ids = new ArrayList<>();
-            for (Entry entry : results) ids.add(entry.id);
+            for (SearchEngine.Result r : results) ids.add(r.id);
             String title = onlySaved ? "收藏练习" : "卡库练习";
             if (total <= PAGE) a.start(ids, title);
             else new GlassSheet(a).setTitle("练习范围").setItems(
                     new String[]{"本页 " + (to - from) + " 题", "全部 " + total + " 题"},
-                    (d,i) -> a.start(i == 0 ? new ArrayList<>(ids.subList(from, to)) : ids, title))
+                    (d, i) -> a.start(i == 0 ? new ArrayList<>(ids.subList(from, to)) : ids, title))
                     .setNegativeButton("取消", null).show();
         }));
         list.addView(heading);
@@ -225,14 +266,18 @@ final class Library {
         LinearLayout rows = u.card();
         u.pad(rows, 16, 3, 16, 3);
         for (int i = from; i < to; i++) {
-            Entry entry = results.get(i);
+            SearchEngine.Result res = results.get(i);
+            Entry entry = byId.get(res.id);
+            if (entry == null) continue;
             if (i != from) u.rule(rows, 0);
-            String meta = "第 " + entry.ch + " 章  ·  " + Planner.label(entry.kind);
+            String rawTopic = entry.ch > 0 && entry.ch < topics.size() ? topics.get(entry.ch) : "";
+            String meta = Planner.chapterTag(entry.ch, rawTopic) + "  ·  " + Planner.label(entry.kind);
             if (entry.q.optBoolean("key")) meta += "  ·  重点";
             JSONObject record = a.records().optJSONObject(entry.id);
             if (record != null && record.optInt("rating") < 2) meta += "  ·  待巩固";
             if (!onlySaved && saved.contains(entry.id)) meta += "  ·  已收藏";
-            rows.addView(a.questionRow(entry.q, meta));
+            rows.addView(a.questionRow(entry.q, meta, searching ? res.matchedTokens : null,
+                    res.snippetLabel, res.snippetText, null));
         }
         list.addView(rows);
         if (total > PAGE) {
@@ -257,7 +302,6 @@ final class Library {
         dismissInput();
         page = Math.max(0, page + step);
         render();
-        screen.scrollTo(0, 0);
+        if (screen != null) screen.scrollTo(0, 0);
     }
 }
-

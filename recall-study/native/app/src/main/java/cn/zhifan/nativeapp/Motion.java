@@ -135,11 +135,14 @@ final class Motion {
     }
     @android.annotation.TargetApi(31)
     static final class OpticalLayer {
+        final Ui ui;
         final RenderNode page=new RenderNode("Study page"),strip=new RenderNode("Dock frost");
         final int margin;
         final RenderEffect soft;
+        final int[] loc=new int[2];
         DockRefraction refraction;
         OpticalLayer(Ui u){
+            ui=u;
             margin=u.dp(20);
             page.setClipToBounds(true);
             strip.setClipToBounds(true);
@@ -172,7 +175,8 @@ final class Motion {
                 Canvas section=strip.beginRecording(w+2*margin,h+2*margin);
                 try{
                     section.clipRect(0,0,w+2*margin,h+2*margin);
-                    section.drawColor(color);section.translate(margin-v.getLeft(),margin-v.getTop());
+                    section.drawColor(color);
+                    section.translate(margin-v.getLeft(),margin-v.getTop());
                     section.drawRenderNode(page);
                 }finally{strip.endRecording();}
             }
@@ -217,11 +221,22 @@ final class Motion {
         private final Paint lightPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint flashPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint haloPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint ringPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint flarePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint sparkPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint wavePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix shaderMat=new Matrix();
-        private RadialGradient washGrad,lightGrad,flashGrad,haloGrad;
+        private final float[] reactSample=new float[4];
+        private RadialGradient washGrad,lightGrad,flashGrad,haloGrad,waveGrad;
+        private boolean hadReactive;
+        private final Runnable lightTick=this::onLightTick;
+
+        private void onLightTick(){
+            if(ui==null||!ui.glass||!ValueAnimator.areAnimatorsEnabled()||!isAttachedToWindow())return;
+            int rc=ui.light.sampleReactive(this,reactSample);
+            boolean active=rc!=0&&Math.round(reactSample[3])!=EdgeBeam.GOLD;
+            if(active||hadReactive){
+                hadReactive=active;
+                invalidate();
+            }
+        }
 
         Favorite(Ui u){
             super(u.c);
@@ -231,13 +246,6 @@ final class Motion {
             setWillNotDraw(false);
             setClipChildren(false);
             rimPaint.setStyle(Paint.Style.STROKE);
-            ringPaint.setStyle(Paint.Style.STROKE);
-            ringPaint.setColor(0xffffe566);
-            flarePaint.setStyle(Paint.Style.STROKE);
-            flarePaint.setColor(0xe8fff099);
-            sparkPaint.setStyle(Paint.Style.STROKE);
-            sparkPaint.setStrokeCap(Paint.Cap.ROUND);
-            sparkPaint.setColor(0xffffdc2e);
         }
         @Override public CharSequence getAccessibilityClassName(){
             return android.widget.Button.class.getName();
@@ -269,26 +277,23 @@ final class Motion {
             setOnClickListener(v->click.run());
             setOnTouchListener((v,e)->handleTouch(e));
 
+            // Subtle pure-white internal optical core behind the lit star (zero yellow surface ring).
             washGrad=new RadialGradient(0,0,1,
-                    new int[]{u.dark?0x46ffca28:0x52ffe066,u.dark?0x18ffb300:0x22ffcf33},
-                    new float[]{0,1},Shader.TileMode.CLAMP);
+                    new int[]{u.dark?0x38fff8dc:0x52ffffff,u.dark?0x12ffe078:0x16ffe69a,0x00ffffff},
+                    new float[]{0,.48f,1},Shader.TileMode.CLAMP);
             washPaint.setShader(washGrad);
-            rimPaint.setColor(u.dark?0x68ffd84d:0x82ffc820);
-            rimPaint.setStrokeWidth(Math.max(1,u.density*1.1f));
+            rimPaint.setColor(0x00000000);
+            rimPaint.setStrokeWidth(Math.max(1,u.density*1.0f));
             lightGrad=new RadialGradient(0,0,1,
                     new int[]{u.dark?0x48ffffff:0x88ffffff,0x00ffffff},
                     new float[]{0,1},Shader.TileMode.CLAMP);
             lightPaint.setShader(lightGrad);
             flashGrad=new RadialGradient(0,0,1,
-                    new int[]{0xd8fff6b3,0x98ffd426,0x00ffc400},
-                    new float[]{0,.52f,1},Shader.TileMode.CLAMP);
+                    new int[]{0xd8ffffff,u.dark?0x58fff2b8:0x48ffeaa0,0x00ffffff},
+                    new float[]{0f,.46f,1f},Shader.TileMode.CLAMP);
             flashPaint.setShader(flashGrad);
-            haloGrad=new RadialGradient(0,0,1,
-                    new int[]{0x70ffe047,0x34ffcc1a,0x00ffc400},
-                    new float[]{0,.45f,1},Shader.TileMode.CLAMP);
-            haloPaint.setShader(haloGrad);
-            flarePaint.setStrokeWidth(Math.max(1,u.density*1.8f));
-            sparkPaint.setStrokeWidth(Math.max(1,u.density*1.8f));
+            haloGrad=null;
+            waveGrad=null;
 
             int size=u.dp(RAIL_ICON);
             empty=u.icon("star",u.dark?0xffffd43b:0xffe5a400,RAIL_ICON);
@@ -300,6 +305,7 @@ final class Motion {
             savedBlend=isSaved?1:0;
             burstPhase=1;
             starPop.snap(1);
+            if(u.glass&&isAttachedToWindow())u.light.register(this,lightTick);
             applyState();
         }
         private boolean handleTouch(MotionEvent e){
@@ -351,8 +357,8 @@ final class Motion {
             }
             if(on){
                 burstPhase=0;
-                wobbleX.v+=3.8;wobbleY.v+=2.2;
-                starPop.x=.52;starPop.v=5.2;
+                wobbleX.v+=5.2;wobbleY.v+=3.6;
+                starPop.x=.44;starPop.v=7.4;
             }else{
                 burstPhase=1;
                 wobbleX.v-=1.6;wobbleY.v+=1.2;
@@ -428,13 +434,10 @@ final class Motion {
             if(w<=0||h<=0||ui==null)return;
             float cx=w*.5f,cy=h*.5f,r=Math.min(cx,cy);
             if(savedBlend>.004f&&washGrad!=null){
-                shaderMat.setScale(r,r);shaderMat.postTranslate(cx,cy);
+                shaderMat.setScale(r*.88f,r*.88f);shaderMat.postTranslate(cx,cy);
                 washGrad.setLocalMatrix(shaderMat);
                 washPaint.setAlpha(Math.round(255*Liquid.clamp(savedBlend)));
                 c.drawCircle(cx,cy,r-ui.density*.6f,washPaint);
-                rimPaint.setAlpha(Math.round((ui.dark?104:130)*Liquid.clamp(savedBlend)));
-                float inset=rimPaint.getStrokeWidth()*.5f+ui.density*.8f;
-                c.drawCircle(cx,cy,Math.max(0,r-inset),rimPaint);
             }
             float p=Liquid.clamp((float)press.x);
             if(p>.01f&&ui.glass&&lightGrad!=null){
@@ -446,52 +449,27 @@ final class Motion {
                 lightPaint.setAlpha(Math.round(255*p));
                 c.drawCircle(cx,cy,r-ui.density*.5f,lightPaint);
             }
-            if(burstPhase<1&&flashGrad!=null&&haloGrad!=null){
+            if(burstPhase<1&&flashGrad!=null){
                 float t=burstPhase;
-                float out=1-(1-t)*(1-t)*(1-t);
-                float haloFade=WindowWave.ramp(t,0,.14f)*(1-WindowWave.ramp(t,.22f,1));
-                if(haloFade>.004f){
-                    float hr=r*(.85f+.70f*out);
-                    shaderMat.setScale(hr,hr);shaderMat.postTranslate(cx,cy);
-                    haloGrad.setLocalMatrix(shaderMat);
-                    haloPaint.setAlpha(Math.round(255*haloFade));
-                    c.drawCircle(cx,cy,hr,haloPaint);
-                }
-                float ringFade=WindowWave.ramp(t,0,.10f)*(1-WindowWave.ramp(t,.18f,.96f));
-                if(ringFade>.004f){
-                    ringPaint.setStrokeWidth(Math.max(1,ui.density*(2.1f-1.3f*out)));
-                    ringPaint.setAlpha(Math.round(215*ringFade));
-                    c.drawCircle(cx,cy,r*(.48f+.96f*out),ringPaint);
-                }
-                float flashFade=WindowWave.ramp(t,0,.10f)*(1-WindowWave.ramp(t,.12f,.70f));
+                float flashFade=WindowWave.ramp(t,0,.10f)*(1-WindowWave.ramp(t,.16f,.62f));
                 if(flashFade>.004f){
-                    shaderMat.setScale(r,r);shaderMat.postTranslate(cx,cy);
+                    float fr=r*(.72f+.28f*t);
+                    shaderMat.setScale(fr,fr);shaderMat.postTranslate(cx,cy);
                     flashGrad.setLocalMatrix(shaderMat);
                     flashPaint.setAlpha(Math.round(255*flashFade));
-                    c.drawCircle(cx,cy,r-ui.density*.5f,flashPaint);
-                    flarePaint.setAlpha(Math.round(235*flashFade));
-                    float fi=flarePaint.getStrokeWidth()*.5f+ui.density*.7f;
-                    c.drawCircle(cx,cy,Math.max(0,r-fi),flarePaint);
-                }
-                if(t<.85f){
-                    float st=t/.85f;
-                    float se=1-(1-st)*(1-st);
-                    float sFade=WindowWave.ramp(st,0,.16f)*(1-WindowWave.ramp(st,.32f,1));
-                    if(sFade>.004f){
-                        sparkPaint.setStrokeWidth(Math.max(1,ui.density*(2.0f-1.0f*se)));
-                        sparkPaint.setAlpha(Math.round(240*sFade));
-                        float r0=r*(.90f+.44f*se);
-                        float r1=r*(.96f+.56f*se);
-                        for(int i=0;i<8;i++){
-                            double ang=i*(Math.PI/4)-Math.PI/2;
-                            float cos=(float)Math.cos(ang),sin=(float)Math.sin(ang);
-                            c.drawLine(cx+cos*r0,cy+sin*r0,cx+cos*r1,cy+sin*r1,sparkPaint);
-                        }
-                    }
+                    c.drawCircle(cx,cy,r-ui.density*.4f,flashPaint);
                 }
             }
+            if(ui.glass&&ValueAnimator.areAnimatorsEnabled()){
+                ui.light.drawReactiveGlass(c,this,0f,0f,w,h,r,255,true,1.24f);
+            }
+        }
+        @Override protected void onAttachedToWindow(){
+            super.onAttachedToWindow();
+            if(ui!=null&&ui.glass)ui.light.register(this,lightTick);
         }
         @Override protected void onDetachedFromWindow(){
+            if(ui!=null&&ui.light!=null)ui.light.unregister(this);
             reset();
             super.onDetachedFromWindow();
         }
@@ -524,16 +502,14 @@ final class Motion {
         final Paint selection=new Paint(Paint.ANTI_ALIAS_FLAG);
         final EdgeBeam reflectionBeam;
         float touchX,lightPhase=1,emergence=1;
-        float warmBurst=1,warmAmbient,warmTarget,emeraldBurst=1;
+        float warmBurst=1,warmAmbient,warmTarget,emeraldBurst=1,crimsonBurst=1;
         final Paint warmBody=new Paint(Paint.ANTI_ALIAS_FLAG);
-        final Paint warmRim=new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint emeraldBody=new Paint(Paint.ANTI_ALIAS_FLAG);
-        final Paint emeraldRim=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint crimsonBody=new Paint(Paint.ANTI_ALIAS_FLAG);
         final Matrix warmMat=new Matrix();
         final RadialGradient warmGlow;
-        final RadialGradient warmRimGlow;
         final RadialGradient emeraldGlow;
-        final RadialGradient emeraldRimGlow;
+        final RadialGradient crimsonGlow;
         int originSide=-1;
         boolean reversed;
         void warmNeighbour(boolean saved,boolean burst){
@@ -547,6 +523,10 @@ final class Motion {
         void emeraldPulse(){
             if(!animated())return;
             emeraldBurst=0;schedule();
+        }
+        void crimsonPulse(){
+            if(!animated())return;
+            crimsonBurst=0;schedule();
         }
         // A tap travels from the old selection. A hold on the other
         // segment grows glass locally without navigating until release.
@@ -577,7 +557,7 @@ final class Motion {
             if(scheduled)Choreographer.getInstance().removeFrameCallback(advance);
             removeCallbacks(holdOther);
             originSide=-1;emergence=lightPhase=1;
-            warmBurst=1;warmAmbient=warmTarget;emeraldBurst=1;
+            warmBurst=1;warmAmbient=warmTarget;emeraldBurst=1;crimsonBurst=1;
             scheduled=held=dragging=false;pointer=-1;last=0;
             spring.reset(selected*cellDp());pos=target=selected;invalidate();
         }
@@ -593,12 +573,13 @@ final class Motion {
             emergence=Math.min(1,emergence+(float)dt/.17f);
             if(emergence>=1)originSide=-1;
             warmBurst=Math.min(1,warmBurst+(float)dt/.62f);
-            emeraldBurst=Math.min(1,emeraldBurst+(float)dt/.46f);
+            emeraldBurst=Math.min(1,emeraldBurst+(float)dt/.64f);
+            crimsonBurst=Math.min(1,crimsonBurst+(float)dt/.62f);
             if(warmAmbient!=warmTarget){
                 warmAmbient+=(warmTarget-warmAmbient)*Math.min(1,(float)dt*(warmTarget>warmAmbient?8f:6f));
                 if(Math.abs(warmAmbient-warmTarget)<.004f)warmAmbient=warmTarget;
             }
-            if(more||lightPhase<1||emergence<1||warmBurst<1||emeraldBurst<1||warmAmbient!=warmTarget)schedule();else last=0;
+            if(more||lightPhase<1||emergence<1||warmBurst<1||emeraldBurst<1||crimsonBurst<1||warmAmbient!=warmTarget)schedule();else last=0;
         }
         final Paint filter=new Paint(Paint.FILTER_BITMAP_FLAG|Paint.ANTI_ALIAS_FLAG);
         final Content behind;
@@ -693,23 +674,17 @@ final class Motion {
             super(a);this.a=a;this.behind=behind;u=a.u;target=pos=selected=index;
             shell=new GlassRail(u,false);reflectionBeam=new EdgeBeam(u);
             warmGlow=new RadialGradient(0,0,1,
-                    new int[]{u.dark?0xffffd23f:0xffffdf6e,0x80ffc824,0x00ffbe00},
-                    new float[]{0,.48f,1},Shader.TileMode.CLAMP);
-            warmRimGlow=new RadialGradient(0,0,1,
-                    new int[]{0xfffff6c2,0xffffcf33,0x00ffc400},
-                    new float[]{0,.42f,1},Shader.TileMode.CLAMP);
+                    new int[]{u.dark?0xffffe07a:0xffffeab0,0x66ffd64d,0x00ffcc29},
+                    new float[]{0,.46f,1},Shader.TileMode.CLAMP);
             warmBody.setShader(warmGlow);
-            warmRim.setStyle(Paint.Style.STROKE);
-            warmRim.setShader(warmRimGlow);
             emeraldGlow=new RadialGradient(0,0,1,
                     new int[]{u.dark?0xff4ce89f:0xff28cc7a,0x661cc470,0x0016b868},
                     new float[]{0,.48f,1},Shader.TileMode.CLAMP);
-            emeraldRimGlow=new RadialGradient(0,0,1,
-                    new int[]{0xffe6fff2,0xff4ee89d,0x0018c06c},
-                    new float[]{0,.45f,1},Shader.TileMode.CLAMP);
             emeraldBody.setShader(emeraldGlow);
-            emeraldRim.setStyle(Paint.Style.STROKE);
-            emeraldRim.setShader(emeraldRimGlow);
+            crimsonGlow=new RadialGradient(0,0,1,
+                    new int[]{u.dark?0xffff6e76:0xffdf424c,0x66dc3842,0x00d92e38},
+                    new float[]{0,.48f,1},Shader.TileMode.CLAMP);
+            crimsonBody.setShader(crimsonGlow);
             selection.setColor(u.dark?0xff404145:0xffffffff);
             setWillNotDraw(false);setClipChildren(false);setClipToPadding(false);
             dockShadow(this,u);
@@ -717,7 +692,7 @@ final class Motion {
             for(int i=0;i<2;i++){
                 final int page=i;
                 LinearLayout hit=u.row();hit.setGravity(Gravity.CENTER);
-                String name=i==0?"练习":"我";
+                String name=i==0?"练习":"我的";
                 hit.addView(icons[i]=u.icon(i==0?"book":"person",u.ink,RAIL_ICON),u.dp(RAIL_ICON),u.dp(RAIL_ICON));
                 hit.addView(new View(a),u.dp(7),1);
                 TextView label=labels[i]=u.text(name,14,u.ink,true);
@@ -905,46 +880,10 @@ final class Motion {
                         glimmer*(u.dark?.98f:1.12f));
             }
             c.restore();
-            float burstEnergy=WindowWave.ramp(warmBurst,0,.14f)*(1-WindowWave.ramp(warmBurst,.16f,1));
-            float warmEnergy=Math.max(warmAmbient*(u.dark?.22f:.18f),burstEnergy);
-            if(warmEnergy>.004f){
-                float dw=getWidth(),dh=getHeight();
-                c.save();c.clipPath(clip);
-                warmMat.setScale(dw*(.28f+.24f*burstEnergy),dh*(.85f+.35f*burstEnergy));
-                warmMat.postTranslate(dw,dh*.5f);
-                warmGlow.setLocalMatrix(warmMat);
-                warmBody.setAlpha(Math.round(255*warmEnergy*(u.dark?.44f:.50f)));
-                c.drawRoundRect(0,0,dw,dh,dh*.5f,dh*.5f,warmBody);
-                c.restore();
-                float rimStroke=u.dp(1.5f+1.2f*burstEnergy);
-                float rimRadius=dh*(.72f+.45f*burstEnergy);
-                warmMat.setScale(rimRadius,rimRadius);
-                warmMat.postTranslate(dw-u.dp(2),dh*.5f);
-                warmRimGlow.setLocalMatrix(warmMat);
-                warmRim.setStrokeWidth(rimStroke);
-                warmRim.setAlpha(Math.round(255*warmEnergy*(u.dark?.86f:.92f)));
-                float hs=rimStroke*.5f;
-                c.drawRoundRect(hs,hs,dw-hs,dh-hs,dh*.5f-hs,dh*.5f-hs,warmRim);
-            }
-            float greenEnergy=WindowWave.ramp(emeraldBurst,0,.16f)*(1-WindowWave.ramp(emeraldBurst,.20f,1));
-            if(greenEnergy>.004f){
-                float dw=getWidth(),dh=getHeight();
-                c.save();c.clipPath(clip);
-                warmMat.setScale(dw*(.36f+.22f*greenEnergy),dh*(.72f+.28f*greenEnergy));
-                warmMat.postTranslate(dw*.62f,0);
-                emeraldGlow.setLocalMatrix(warmMat);
-                emeraldBody.setAlpha(Math.round(255*greenEnergy*(u.dark?.34f:.38f)));
-                c.drawRoundRect(0,0,dw,dh,dh*.5f,dh*.5f,emeraldBody);
-                c.restore();
-                float gs=u.dp(1.2f+.9f*greenEnergy);
-                float gr=dw*(.34f+.22f*greenEnergy);
-                warmMat.setScale(gr,gr);
-                warmMat.postTranslate(dw*.62f,u.dp(1));
-                emeraldRimGlow.setLocalMatrix(warmMat);
-                emeraldRim.setStrokeWidth(gs);
-                emeraldRim.setAlpha(Math.round(255*greenEnergy*(u.dark?.72f:.80f)));
-                float hgs=gs*.5f;
-                c.drawRoundRect(hgs,hgs,dw-hgs,dh-hgs,dh*.5f-hgs,dh*.5f-hgs,emeraldRim);
+            float dw=getWidth(),dh=getHeight();
+            // Thick-acrylic internal lightguide strictly inside the Dock glass behind icons & labels.
+            if(u.glass&&ValueAnimator.areAnimatorsEnabled()){
+                u.light.drawReactiveGlass(c,this,0f,0f,dw,dh,dh*.5f,255,false,1.26f);
             }
             if(behind.overlap&&level>.01f){
                 contrast.setAlpha(Math.round(245*level));
@@ -1017,6 +956,89 @@ final class Motion {
             if(ratio>=1&&width<=u.dp(3)){p.setStyle(Paint.Style.FILL);p.setColor(0xff15a358);g.drawCircle(h,h,h,p);p.setStyle(Paint.Style.STROKE);return;}
             p.setColor(ratio>=1?(u.dark?u.green:0xff18b25f):u.blue);
             if(ratio>0)g.drawArc(h-r,h-r,h+r,h+r,-90,360*ratio,false,p);
+        }
+    }
+    /** Translucent Liquid Glass horizontal capsule progress bar with clipped pill ends,
+     *  luminous horizontal gradient fill, and subtle top glass specular sheen. */
+    static final class ProgressTrack extends View {
+        private static final PathInterpolator EASE=new PathInterpolator(.2f,.75f,.25f,1f);
+        private final Ui u;
+        private final boolean green;
+        private final Paint trackPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path clipPath=new Path();
+        private ValueAnimator anim;
+        private float ratio;
+        private int lastW;
+
+        ProgressTrack(Ui u,float prior,float target,boolean green){
+            super(u.c);
+            this.u=u;
+            this.green=green;
+            float dst=Liquid.clamp(target);
+            float src=prior>0f?Liquid.clamp(prior):dst;
+            ratio=dst;
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(Math.max(1f,u.density*.75f));
+            sheenPaint.setStyle(Paint.Style.STROKE);
+            sheenPaint.setStrokeWidth(Math.max(1f,u.density*1.0f));
+            sheenPaint.setStrokeCap(Paint.Cap.ROUND);
+            if(src!=dst&&ValueAnimator.areAnimatorsEnabled()){
+                ratio=src;
+                anim=ValueAnimator.ofFloat(src,dst);
+                anim.setDuration(220);
+                anim.setInterpolator(EASE);
+                anim.addUpdateListener(a->{ratio=(float)a.getAnimatedValue();invalidate();});
+                anim.start();
+            }
+        }
+        @Override protected void onSizeChanged(int w,int h,int ow,int oh){
+            super.onSizeChanged(w,h,ow,oh);
+            if(w<=0||h<=0)return;
+            lastW=w;
+            float r=h*.5f;
+            clipPath.rewind();
+            clipPath.addRoundRect(0f,0f,w,h,r,r,Path.Direction.CW);
+            if(u.glass){
+                int c0=green?(u.dark?0xff2db874:0xff129654):(u.dark?0xff2f7ef5:0xff005ecc);
+                int c1=green?(u.dark?0xff7ef2b8:0xff32d484):(u.dark?0xff7ecbff:0xff3ca2ff);
+                fillPaint.setShader(new LinearGradient(0f,0f,w,0f,c0,c1,Shader.TileMode.CLAMP));
+                sheenPaint.setColor(Ui.alpha(0xffffffff,u.dark?104:132));
+            }else{
+                fillPaint.setShader(null);
+                fillPaint.setColor(green?u.green:u.blue);
+            }
+        }
+        @Override protected void onDraw(Canvas c){
+            int w=getWidth(),h=getHeight();
+            if(w<=0||h<=0)return;
+            float r=h*.5f;
+            if(u.glass){
+                trackPaint.setColor(u.dark?0x48080c16:0x285478a4);
+                c.drawRoundRect(0f,0f,w,h,r,r,trackPaint);
+                float d=rimPaint.getStrokeWidth()*.5f;
+                rimPaint.setColor(u.dark?0x26d8e8ff:0x9cffffff);
+                c.drawRoundRect(d,d,w-d,h-d,Math.max(0f,r-d),Math.max(0f,r-d),rimPaint);
+            }else{
+                trackPaint.setColor(u.line);
+                c.drawRoundRect(0f,0f,w,h,r,r,trackPaint);
+            }
+            if(ratio<=0f)return;
+            float fillW=Math.max(h,w*ratio);
+            c.save();
+            c.clipPath(clipPath);
+            c.drawRoundRect(0f,0f,fillW,h,r,r,fillPaint);
+            if(u.glass&&fillW>h*1.1f){
+                float sy=u.density*1.25f;
+                c.drawLine(r,sy,Math.max(r,fillW-r),sy,sheenPaint);
+            }
+            c.restore();
+        }
+        @Override protected void onDetachedFromWindow(){
+            if(anim!=null){anim.cancel();anim=null;}
+            super.onDetachedFromWindow();
         }
     }
     // Same independent size and rim tracks as panels.js. The child always has

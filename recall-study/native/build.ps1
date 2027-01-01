@@ -6,9 +6,13 @@ param(
     [string]$Output=(Join-Path $PSScriptRoot 'ZhifanNative.apk'),
     [string]$KeyDir=(Join-Path $PSScriptRoot '.local-signing'),
     [string]$Course='',
-    [switch]$TestBuild
+    [switch]$TestBuild,
+    [switch]$Beta,
+    [string]$BetaVersionName='2.3.0-beta.1',
+    [int]$BetaVersionCode=44
 )
 $ErrorActionPreference='Stop'
+if ($TestBuild -and $Beta) { throw 'Cannot combine -TestBuild and -Beta.' }
 if (!$Sdk) { $Sdk=$env:ANDROID_SDK_ROOT }
 if (!$Sdk -or !$Jdk) { throw 'Set ANDROID_HOME and JAVA_HOME first.' }
 $root=Split-Path $PSScriptRoot -Parent
@@ -44,6 +48,15 @@ try {
     if($TestBuild) {
         Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'tests/device') -File -Filter '*.java' | ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination .}
         $manifest=(Get-Content -Raw -Encoding UTF8 -LiteralPath AndroidManifest.xml).Replace('package="cn.zhifan.nativeapp"','package="cn.zhifan.nativeapp.tests"').Replace('".MainActivity"','"cn.zhifan.nativeapp.MainActivity"').Replace('android.intent.category.LAUNCHER','cn.zhifan.nativeapp.TEST').Replace('android:exported="true"','android:exported="false"').Replace('</manifest>','<instrumentation android:name="cn.zhifan.nativeapp.Verify" android:targetPackage="cn.zhifan.nativeapp.tests"/></manifest>')
+        [IO.File]::WriteAllText((Join-Path $stage 'AndroidManifest.xml'),$manifest,[Text.UTF8Encoding]::new($false))
+    }
+    if($Beta) {
+        $manifest=(Get-Content -Raw -Encoding UTF8 -LiteralPath AndroidManifest.xml)
+        $manifest=$manifest.Replace('package="cn.zhifan.nativeapp"','package="cn.zhifan.nativeapp.beta"')
+        $manifest=$manifest.Replace('".MainActivity"','"cn.zhifan.nativeapp.MainActivity"')
+        $manifest=$manifest.Replace('android:label="知返·原生"','android:label="知返·Beta"')
+        $manifest=[regex]::Replace($manifest,'android:versionCode="\d+"',"android:versionCode=`"$BetaVersionCode`"")
+        $manifest=[regex]::Replace($manifest,'android:versionName="[^"]+"',"android:versionName=`"$BetaVersionName`"")
         [IO.File]::WriteAllText((Join-Path $stage 'AndroidManifest.xml'),$manifest,[Text.UTF8Encoding]::new($false))
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'THIRD_PARTY_NOTICES.txt') -Destination assets

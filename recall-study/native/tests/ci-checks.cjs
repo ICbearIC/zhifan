@@ -177,6 +177,8 @@ function checkHygieneAndContracts() {
       || f === 'recall-study/content/course.json'
       || f.startsWith('recall-study/content/photos/')
       || f.startsWith('.zhifan-signing/')
+      || f.startsWith('.zhifan-cloud/')
+      || f.startsWith('recall-study/cloud-api/')
       || f.startsWith('recall-study/native/.local-signing/')
       || /\.(apk|p12|jks|keystore)$/i.test(f)
       || /(^|\/)store\.pass$/i.test(f));

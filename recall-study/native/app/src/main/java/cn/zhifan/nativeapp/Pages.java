@@ -80,11 +80,77 @@ final class Pages {
         }
     }
 
+    /** Compact breathing sonar beacon for the day-based exam countdown capsule. */
+    private final class UrgencyBeacon extends View {
+        private final Paint core=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ring=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private android.animation.ValueAnimator pulse;
+        private float frac;
+        private int color;
+        private int periodMs;
+
+        UrgencyBeacon(){
+            super(a);
+            ring.setStyle(Paint.Style.STROKE);
+            ring.setStrokeWidth(Math.max(1f,u.density*1.25f));
+        }
+
+        void setState(int dotColor,int period){
+            boolean samePeriod=periodMs==period;
+            color=dotColor;
+            periodMs=period;
+            core.setColor(dotColor);
+            ring.setColor(dotColor);
+            if(!samePeriod)syncAnim();
+            invalidate();
+        }
+
+        private void syncAnim(){
+            if(pulse!=null){pulse.cancel();pulse=null;}
+            frac=0f;
+            if(periodMs<=0||!isAttachedToWindow()||getVisibility()!=VISIBLE
+                    ||!android.animation.ValueAnimator.areAnimatorsEnabled())return;
+            pulse=android.animation.ValueAnimator.ofFloat(0f,1f);
+            pulse.setDuration(periodMs);
+            pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            pulse.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+            pulse.addUpdateListener(an->{frac=(float)an.getAnimatedValue();invalidate();});
+            pulse.start();
+        }
+
+        @Override protected void onAttachedToWindow(){super.onAttachedToWindow();syncAnim();}
+        @Override protected void onDetachedFromWindow(){
+            if(pulse!=null){pulse.cancel();pulse=null;}
+            super.onDetachedFromWindow();
+        }
+        @Override protected void onWindowVisibilityChanged(int v){
+            super.onWindowVisibilityChanged(v);
+            if(v==VISIBLE)syncAnim();
+            else if(pulse!=null){pulse.cancel();pulse=null;}
+        }
+        @Override protected void onDraw(Canvas c){
+            float cx=getWidth()*.5f, cy=getHeight()*.5f;
+            float baseR=u.density*3.3f;
+            if(periodMs>0&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+                float r=baseR+u.density*4.3f*frac;
+                int aRing=Math.round(158f*(1f-frac)*(1f-frac));
+                if(aRing>2){
+                    ring.setAlpha(aRing);
+                    c.drawCircle(cx,cy,r,ring);
+                }
+            }
+            core.setAlpha(255);
+            c.drawCircle(cx,cy,baseR,core);
+        }
+    }
+
     private final class HomeHeader extends LinearLayout {
-        private final DateTimeFormatter dateFmt=DateTimeFormatter.ofPattern("M月d日  EEEE",Locale.CHINA);
-        private final DateTimeFormatter clockFmt=DateTimeFormatter.ofPattern("HH:mm:ss",Locale.US);
-        private final DateTimeFormatter examFmt=DateTimeFormatter.ofPattern("M月d日",Locale.CHINA);
-        private final TextView dateText,clockText,examPrefix,examValue;
+        private final DateTimeFormatter dateFmt=DateTimeFormatter.ofPattern("M月d日",Locale.CHINA);
+        private final DateTimeFormatter clockFmt=DateTimeFormatter.ofPattern("HH:mm",Locale.US);
+        private final TextView dateText,clockText,examPrefix,examDays,examSuffix;
+        private final LinearLayout examRow;
+        private final UrgencyBeacon examBeacon;
+        private String lastExamKey="";
         private boolean ticking;
         private final Runnable tick=()->{ticking=false;update();schedule();};
 
@@ -96,31 +162,68 @@ final class Pages {
 
             LinearLayout head=u.row();
             u.pad(head,5,0,5,0);
-            LinearLayout meta=u.row();
-            meta.setGravity(Gravity.CENTER_VERTICAL);
-            dateText=u.text("",14,u.muted,false);
-            dateText.setSingleLine(true);
-            meta.addView(dateText);
-            TextView sep=u.text(" · ",14,u.muted,false);
-            sep.setSingleLine(true);
-            meta.addView(sep);
-            clockText=u.text("--:--:--",14,u.dark?0xffd2dce8:u.ink,true);
-            clockText.setFontFeatureSettings("tnum");
-            clockText.setSingleLine(true);
-            meta.addView(clockText);
-            u.weight(head,meta);
-
-            TextView freeBtn=u.text("自由练习  ›",13,u.dark?0xffd4dde8:u.ink,true);
-            freeBtn.setGravity(Gravity.CENTER);
-            freeBtn.setMinHeight(u.dp(34));
-            u.pad(freeBtn,13,6,13,6);
-            if(u.glass){
-                Liquid.install(u,freeBtn,u.surface,Liquid.CLEAR_NEUTRAL,()->a.open(Pages.this::free));
+            if(u.showHomeClock){
+                LinearLayout meta=u.row();
+                meta.setGravity(Gravity.CENTER_VERTICAL);
+                dateText=u.text("",13.5f,u.muted,false);
+                dateText.setSingleLine(true);
+                meta.addView(dateText);
+                TextView sep=u.text(" · ",13.5f,u.muted,false);
+                sep.setSingleLine(true);
+                meta.addView(sep);
+                clockText=u.text("--:--",13.5f,u.dark?0xffd2dce8:u.ink,true);
+                clockText.setFontFeatureSettings("tnum");
+                clockText.setSingleLine(true);
+                clockText.setEllipsize(TextUtils.TruncateAt.END);
+                meta.addView(clockText);
+                u.weight(head,meta);
             }else{
-                freeBtn.setBackground(u.round(u.surface,18));
-                u.press(freeBtn,()->a.open(Pages.this::free));
+                dateText=null;
+                clockText=null;
+                u.weight(head,new View(a));
             }
-            head.addView(freeBtn);
+
+            if(u.showStreak){
+                int streakDays=Planner.streak(a.state.optJSONObject("days"),System.currentTimeMillis());
+                int flameTint=streakDays>0?(u.dark?0xffff9642:0xffe24c10):u.muted;
+                LinearLayout streakBox=u.row();
+                streakBox.setGravity(Gravity.CENTER_VERTICAL);
+                streakBox.setMinimumHeight(u.dp(40));
+                streakBox.setClipChildren(false);
+                streakBox.setClipToPadding(false);
+                streakBox.setContentDescription("连续 "+streakDays+" 天");
+                u.pad(streakBox,4,2,6,2);
+                streakBox.addView(new StreakFlame(u,streakDays),u.dp(26),u.dp(28));
+                streakBox.addView(u.space(2));
+                TextView streakNum=u.text(String.valueOf(streakDays),16f,flameTint,true);
+                streakNum.setFontFeatureSettings("tnum");
+                streakNum.setSingleLine(true);
+                if(streakDays>0&&u.glass){
+                    streakNum.setShadowLayer(u.dp(5f),0f,0f,Ui.alpha(flameTint,u.dark?118:64));
+                }
+                streakBox.addView(streakNum);
+                u.press(streakBox,()->a.open(recap::calendar));
+                head.addView(streakBox);
+                head.addView(u.space(8));
+            }
+
+            LinearLayout moreBtn=u.row();
+            moreBtn.setGravity(Gravity.CENTER);
+            moreBtn.setMinimumHeight(u.dp(40));
+            moreBtn.setContentDescription("更多练习  ›");
+            u.pad(moreBtn,14,8,15,8);
+            moreBtn.addView(u.icon("filter",u.dark?0xffd4dde8:u.ink,15));
+            moreBtn.addView(u.space(6));
+            TextView moreLabel=u.text("更多练习",14,u.dark?0xffd4dde8:u.ink,true);
+            moreLabel.setSingleLine(true);
+            moreBtn.addView(moreLabel);
+            if(u.glass){
+                Liquid.install(u,moreBtn,u.surface,Liquid.CLEAR_NEUTRAL,()->a.open(Pages.this::free));
+            }else{
+                moreBtn.setBackground(u.round(u.surface,20));
+                u.press(moreBtn,()->a.open(Pages.this::free));
+            }
+            head.addView(moreBtn);
             addView(head);
 
             LinearLayout titleRow=u.row();
@@ -139,38 +242,51 @@ final class Pages {
 
             final String currentGoal=stage().optString("goal");
             final boolean examMode="exam".equals(currentGoal);
-            if(examMode){
+            if(examMode&&u.showExamCountdown){
                 LinearLayout examHost=u.row();
                 examHost.setClipChildren(false);
                 examHost.setClipToPadding(false);
-                LinearLayout examRow=u.row();
+                u.pad(examHost,0,2,0,0);
+                examRow=u.row();
                 examRow.setGravity(Gravity.CENTER_VERTICAL);
-                examRow.setMinimumHeight(u.dp(30));
+                examRow.setMinimumHeight(u.dp(32));
                 u.pad(examRow,5,2,6,2);
-                examRow.addView(u.icon("clock",u.muted,13));
-                examRow.addView(u.space(6));
+                examBeacon=new UrgencyBeacon();
+                examRow.addView(examBeacon,u.dp(15),u.dp(15));
+                examRow.addView(u.space(5));
                 examPrefix=u.text("",13.5f,u.muted,false);
                 examPrefix.setSingleLine(true);
                 examRow.addView(examPrefix);
-                examValue=u.text("",14,u.blue,true);
-                examValue.setFontFeatureSettings("tnum");
-                examValue.setSingleLine(true);
-                examValue.setEllipsize(TextUtils.TruncateAt.END);
-                examRow.addView(examValue);
-                examRow.addView(u.space(4));
-                examRow.addView(u.icon("right",u.muted,11));
-                Liquid.installGhost(u,examRow,12,4,2,()->{
+                examDays=u.text("",20f,u.red,true);
+                examDays.setFontFeatureSettings("tnum");
+                examDays.setSingleLine(true);
+                examRow.addView(examDays);
+                examSuffix=u.text("",13.5f,u.muted,false);
+                examSuffix.setSingleLine(true);
+                examSuffix.setEllipsize(TextUtils.TruncateAt.END);
+                examRow.addView(examSuffix);
+                Runnable pickExam=()->{
                     LocalDate today=LocalDate.now();
                     String cur=a.profile().optString("date");
                     LocalDate init=Planner.validDate(cur)?LocalDate.parse(cur):today.plusWeeks(2);
                     if(init.isBefore(today))init=today;
                     DateSheet.show(a,u,"选择考试日期",init,today,null,picked->a.setExamDateQuick(picked.toString()));
-                });
+                };
+                Liquid.installGhost(u,examRow,12,4,2,pickExam);
                 examHost.addView(examRow,new LayoutParams(WRAP_CONTENT,WRAP_CONTENT));
                 addView(examHost);
-            }else{
+            }else if(examMode){
+                examRow=null;
+                examBeacon=null;
                 examPrefix=null;
-                examValue=null;
+                examDays=null;
+                examSuffix=null;
+            }else{
+                examRow=null;
+                examBeacon=null;
+                examPrefix=null;
+                examDays=null;
+                examSuffix=null;
                 LinearLayout modeHost=u.row();
                 modeHost.setClipChildren(false);
                 modeHost.setClipToPadding(false);
@@ -190,7 +306,7 @@ final class Pages {
                         JSONObject r=recs.optJSONObject(q.optString("id"));
                         if(r!=null&&r.optInt("rating",2)<2)weakCount++;
                     }
-                    statusText="实战模式 · 薄弱 "+weakCount+" 题 · 今日已解 "+a.todayAnswers().length()+" 题";
+                    statusText="薄弱 "+weakCount+" 题 · 今日 "+a.todayAnswers().length()+" 题";
                 }else{
                     int totalCore=0,mastered=0;
                     JSONObject recs=a.records();
@@ -201,7 +317,9 @@ final class Pages {
                         if(r!=null&&r.optInt("rating",0)==2&&r.optInt("clean",r.optInt("stage"))>=2)mastered++;
                     }
                     int streakDays=Planner.streak(a.state.optJSONObject("days"),System.currentTimeMillis());
-                    statusText="已掌握 "+mastered+" / "+totalCore+" 题 · 连续 "+streakDays+" 天 · 90% 留存目标";
+                    statusText=u.showStreak
+                            ?("已掌握 "+mastered+"/"+totalCore+" · 连续 "+streakDays+" 天")
+                            :("已掌握 "+mastered+"/"+totalCore);
                 }
                 TextView statusView=u.text(statusText,13,u.muted,false);
                 statusView.setFontFeatureSettings("tnum");
@@ -225,7 +343,7 @@ final class Pages {
 
             LinearLayout bankRow=u.row();
             bankRow.setGravity(Gravity.CENTER_VERTICAL);
-            TextView bankInfo=u.text("当前题库 · "+topics.length()+" 章 · "+a.lookup.size()+" 题",13,u.muted,false);
+            TextView bankInfo=u.text(topics.length()+" 章 · "+a.lookup.size()+" 题",13,u.muted,false);
             bankInfo.setFontFeatureSettings("tnum");
             bankInfo.setSingleLine(true);
             bankInfo.setEllipsize(TextUtils.TruncateAt.END);
@@ -241,6 +359,29 @@ final class Pages {
             Liquid.installGhost(u,switchBank,12,2,1,()->a.open(a.files::banks));
             bankRow.addView(switchBank);
             panel.addView(bankRow);
+
+            List<String[]> localBanks=a.files.listLocalBanks();
+            if(localBanks.size()>1){
+                panel.addView(u.gap(8));
+                FlowLayout bankChips=new FlowLayout(a,u.dp(7),u.dp(7));
+                String activeId=a.courseId();
+                for(String[] item:localBanks){
+                    final String bid=item[0];
+                    final boolean cur=bid.equals(activeId);
+                    TextView chip=u.chip(item[1],cur?u.blue:0,()->{
+                        if(cur)return;
+                        fold.toggle();
+                        chevron.setRotation(90f);
+                        a.files.load(bid);
+                    });
+                    chip.setSingleLine(true);
+                    chip.setEllipsize(TextUtils.TruncateAt.END);
+                    chip.setMaxWidth(u.dp(240));
+                    styleFilterChip(chip,cur,u.blue);
+                    bankChips.addView(chip,WRAP_CONTENT,WRAP_CONTENT);
+                }
+                panel.addView(bankChips,MATCH_PARENT,WRAP_CONTENT);
+            }
 
             panel.addView(u.gap(8));
             u.rule(panel,0);
@@ -305,10 +446,6 @@ final class Pages {
                 modeRow.addView(pill,new LayoutParams(0,WRAP_CONTENT,1f));
             }
             panel.addView(modeRow);
-            panel.addView(u.gap(8));
-            TextView modeHint=u.text(Planner.goalTagline(currentGoal),12.5f,u.muted,false);
-            modeHint.setLineSpacing(u.dp(2),1f);
-            panel.addView(modeHint);
             panelWrap.addView(panel);
             fold.addView(panelWrap);
             addView(fold);
@@ -326,38 +463,79 @@ final class Pages {
         private void update(){
             ZonedDateTime now=ZonedDateTime.now();
             LocalDate today=now.toLocalDate();
-            dateText.setText(today.format(dateFmt));
-            clockText.setText(now.format(clockFmt));
-            if(examPrefix==null||examValue==null)return;
+            if(dateText!=null)dateText.setText(today.format(dateFmt));
+            if(clockText!=null)clockText.setText(now.format(clockFmt));
+            if(examRow==null||examPrefix==null||examDays==null||examSuffix==null)return;
             String dateStr=a.profile().optString("date");
+            String key=today.toString()+"|"+dateStr;
+            if(key.equals(lastExamKey))return;
+            lastExamKey=key;
+
+            int rubyInk=u.dark?0xffff7f88:0xffd12332;
+            int rubyDot=u.dark?0xffff6470:0xffe53945;
+            int textNeutral=u.dark?0xffc6cfdc:0xff555f6e;
+
             if(Planner.validDate(dateStr)){
                 LocalDate examDate=LocalDate.parse(dateStr);
-                if(today.equals(examDate)){
-                    examPrefix.setText("");
-                    examValue.setText("今天考试 · 稳住节奏");
-                    examValue.setTextColor(u.amber);
-                }else if(today.isBefore(examDate)){
-                    long targetMs=examDate.atStartOfDay(now.getZone()).toInstant().toEpochMilli();
-                    long remainMs=Math.max(0L,targetMs-now.toInstant().toEpochMilli());
-                    examPrefix.setText("距 "+examDate.format(examFmt)+" 考试 · ");
-                    examValue.setText(Planner.formatCountdown(remainMs));
-                    examValue.setTextColor(remainMs<7L*86400_000L?u.amber:u.blue);
-                }else{
-                    examPrefix.setText("");
-                    examValue.setText("设置考试倒计时");
-                    examValue.setTextColor(u.blue);
+                long days=examDate.toEpochDay()-today.toEpochDay();
+                if(days==0){
+                    examBeacon.setVisibility(VISIBLE);
+                    examBeacon.setState(rubyDot,1100);
+                    examPrefix.setVisibility(GONE);
+                    examDays.setVisibility(GONE);
+                    examSuffix.setText("今天开考 · 稳住节奏");
+                    examSuffix.setTextColor(u.ink);
+                    examSuffix.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
+                    return;
+                }else if(days>0){
+                    examBeacon.setVisibility(VISIBLE);
+                    examPrefix.setVisibility(VISIBLE);
+                    examDays.setVisibility(VISIBLE);
+                    examDays.setText(String.valueOf(days));
+                    if(days<=7){
+                        int pulseMs=days<=3?1350:1800;
+                        String tag=days==1?" 天 · 明日开考":days<=3?" 天 · 最后冲刺":" 天 · 考前冲刺";
+                        examBeacon.setState(rubyDot,pulseMs);
+                        examPrefix.setText("距考试仅剩 ");
+                        examPrefix.setTextColor(textNeutral);
+                        examDays.setTextColor(rubyInk);
+                        examSuffix.setText(tag);
+                        examSuffix.setTextColor(textNeutral);
+                        examSuffix.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
+                    }else if(days<=14){
+                        examBeacon.setState(u.blue,2400);
+                        examPrefix.setText("距考试还有 ");
+                        examPrefix.setTextColor(textNeutral);
+                        examDays.setTextColor(u.blue);
+                        examSuffix.setText(" 天 · 考前强化");
+                        examSuffix.setTextColor(textNeutral);
+                        examSuffix.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
+                    }else{
+                        examBeacon.setState(u.blue,0);
+                        examPrefix.setText("距考试还有 ");
+                        examPrefix.setTextColor(u.muted);
+                        examDays.setTextColor(u.blue);
+                        examSuffix.setText(" 天");
+                        examSuffix.setTextColor(u.muted);
+                        examSuffix.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
+                    }
+                    return;
                 }
-            }else{
-                examPrefix.setText("");
-                examValue.setText("设置考试倒计时");
-                examValue.setTextColor(u.blue);
             }
+            examBeacon.setVisibility(GONE);
+            examBeacon.setState(u.blue,0);
+            examPrefix.setVisibility(GONE);
+            examDays.setVisibility(GONE);
+            examSuffix.setText("设置考试倒计时");
+            examSuffix.setTextColor(u.blue);
+            examSuffix.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
         }
         private void schedule(){
+            if(dateText==null&&examRow==null)return;
             if(!isAttachedToWindow()||getWindowVisibility()!=VISIBLE||!isShown())return;
             if(ticking)return;
             ticking=true;
-            long delay=Math.max(50L,1000L-(System.currentTimeMillis()%1000L));
+            long delay=Math.max(1000L,60000L-(System.currentTimeMillis()%60000L));
             postDelayed(tick,delay);
         }
         private void stop(){
@@ -434,115 +612,125 @@ final class Pages {
             l.addView(u.gap(14));
             l.addView(reviewCard);
         }
+        // Bedtime consolidation automatically surfaces on Home from 20:00 onward;
+        // all other practice modes and review group breakdowns live cleanly in「更多练习」.
         long nowMs=System.currentTimeMillis();
-        LinearLayout modeStrip=buildModeStrip(stage().optString("goal"),nowMs);
-        if(modeStrip!=null){
-            l.addView(u.gap(14));
-            l.addView(modeStrip);
-        }
-        boolean hasTodayWeak=false;
-        for(String k:(Iterable<String>)answers::keys)if(answers.optInt(k,2)<2){hasTodayWeak=true;break;}
-        List<String> todayNew=Planner.todayLearned(bank,a.state,nowMs);
-        if(finished||hasTodayWeak||!todayNew.isEmpty()){
-            List<String> bedtime=Planner.bedtime(bank,a.state,nowMs);
-            if(!bedtime.isEmpty()){
-                l.addView(u.gap(14));
-                String bedSub=!todayNew.isEmpty()
-                        ?"优先今日新学 "+todayNew.size()+" 题与明日易忘 · 精选 "+bedtime.size()+" 题"
-                        :"今日薄弱与明日最易忘 · "+bedtime.size()+" 题";
-                if(reviewActive){
-                    LinearLayout bed=sheet();
-                    LinearLayout row=u.row();
-                    u.pad(row,16,12,14,12);
-                    row.setMinimumHeight(u.dp(52));
-                    row.addView(u.icon("clock",u.blue,18));
-                    row.addView(u.space(12));
-                    TextView label=u.text("睡前 5 分钟巩固",15,u.ink,true);
-                    label.setSingleLine(true);label.setEllipsize(TextUtils.TruncateAt.END);
-                    u.weight(row,label);
-                    row.addView(u.space(8));
-                    String badgeText=!todayNew.isEmpty()
-                            ?"新学 "+todayNew.size()+" · 精选 "+bedtime.size()+" 题"
-                            :"精选 "+bedtime.size()+" 题";
-                    TextView badge=u.text(badgeText,13,u.muted,false);
-                    badge.setSingleLine(true);
-                    row.addView(badge);
-                    row.addView(u.space(6));
-                    View arrow=u.icon("right",u.muted,14);
-                    row.addView(arrow);
-                    bed.addView(row);
-                    Motion.Fold fold=new Motion.Fold(u).contour(0,0,0,0,24,false);
-                    bed.addView(fold);
-                    Runnable populate=()->{
-                        if(fold.getChildCount()!=0)return;
-                        LinearLayout panel=u.col();
-                        u.pad(panel,16,0,16,14);
-                        u.rule(panel,0);
-                        panel.addView(u.gap(10));
-                        panel.addView(u.text(bedSub,13,u.muted,false));
-                        panel.addView(u.gap(12));
-                        LinearLayout acts=u.row();
-                        acts.setClipChildren(false);acts.setClipToPadding(false);
-                        TextView go=u.button("去巩固",false,()->{Notifier.cancelBedtimeReminder(a);a.start(bedtime,"睡前巩固");});
-                        go.setTextColor(u.blue);
-                        go.setMinHeight(u.dp(42));go.setTextSize(14);go.setSingleLine(true);
-                        u.pad(go,12,8,12,8);
-                        if(!todayNew.isEmpty()){
-                            acts.addView(go,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1f));
-                            acts.addView(u.space(10));
-                            TextView allNew=u.button("今日新学全刷 · "+todayNew.size()+" 题",false,()->a.start(todayNew,"今日新学快刷"));
-                            allNew.setMinHeight(u.dp(42));allNew.setTextSize(14);
-                            allNew.setSingleLine(true);allNew.setEllipsize(TextUtils.TruncateAt.END);
-                            u.pad(allNew,12,8,12,8);
-                            acts.addView(allNew,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1.45f));
-                        }else{
-                            u.weight(acts,go);
-                        }
-                        panel.addView(acts);
-                        fold.addView(panel);
-                    };
-                    Liquid.installGhost(u,row,18,6,2,()->{
-                        populate.run();
-                        fold.toggle();
-                        label.setTextColor(fold.open?u.blue:u.ink);
-                        if(u.glass&&android.animation.ValueAnimator.areAnimatorsEnabled())
-                            arrow.animate().rotation(fold.open?90:0)
-                                    .setInterpolator(new android.view.animation.PathInterpolator(.2f,.69f,.23f,1))
-                                    .setDuration(202).start();
-                        else arrow.setRotation(fold.open?90:0);
-                    });
-                    l.addView(bed);
-                }else{
-                    LinearLayout bed=u.card(),bedRow=u.row(),bedCopy=u.col();
-                    u.pad(bed,18,14,18,14);
-                    bedCopy.addView(u.text("睡前 5 分钟巩固",16,u.ink,true));
-                    bedCopy.addView(u.gap(4));
-                    bedCopy.addView(u.text(bedSub,13,u.muted,false));
-                    u.weight(bedRow,bedCopy);
-                    bedRow.addView(u.space(10));
-                    bedRow.addView(u.pill("去巩固",()->{Notifier.cancelBedtimeReminder(a);a.start(bedtime,"睡前巩固");}));
-                    bed.addView(bedRow);
-                    if(!todayNew.isEmpty()){
-                        bed.addView(u.gap(10));
-                        bed.addView(u.button("今日新学全刷 · "+todayNew.size()+" 题",false,()->a.start(todayNew,"今日新学快刷")));
-                    }
-                    l.addView(bed);
+        if(isBedtimeAutoWindow()){
+            boolean hasTodayWeak=false;
+            for(String k:(Iterable<String>)answers::keys)if(answers.optInt(k,2)<2){hasTodayWeak=true;break;}
+            List<String> todayNew=Planner.todayLearned(bank,a.state,nowMs);
+            if(finished||hasTodayWeak||!todayNew.isEmpty()){
+                View bedCard=buildBedtimeCard(nowMs,reviewActive);
+                if(bedCard!=null){
+                    l.addView(u.gap(14));
+                    l.addView(bedCard);
                 }
             }
         }
-        if(!groups.isEmpty()){
-            l.addView(u.gap(16));LinearLayout tasks=sheet();
-            for(Map.Entry<String,List<JSONObject>> e:groups.entrySet()){
-                if(tasks.getChildCount()>0)u.rule(tasks,52);
-                task(tasks,e.getKey(),e.getValue(),answers);
-            }
-            l.addView(tasks);
-        }
-        if(a.state.has("draft")){
-            l.addView(u.gap(15));LinearLayout next=sheet();
-            menu(next,"history","继续上次练习",a.state.optJSONObject("draft").optString("title"),()->a.resume(false));l.addView(next);
-        }
         return a.scroll(l);
+    }
+    static boolean isBedtimeAutoWindow(){
+        return LocalTime.now().getHour()>=20;
+    }
+    private View buildBedtimeCard(long nowMs,boolean folded){
+        List<String> bedtime=Planner.bedtime(bank,a.state,nowMs);
+        if(bedtime.isEmpty())return null;
+        List<String> todayNew=Planner.todayLearned(bank,a.state,nowMs);
+        String bedSub=!todayNew.isEmpty()
+                ?"优先今日新学 "+todayNew.size()+" 题与明日易忘 · 精选 "+bedtime.size()+" 题"
+                :"今日薄弱与明日最易忘 · "+bedtime.size()+" 题";
+        if(folded){
+            LinearLayout bed=sheet();
+            LinearLayout row=u.row();
+            u.pad(row,16,13,14,13);
+            row.setMinimumHeight(u.dp(56));
+            row.addView(u.icon("moon",u.blue,19));
+            row.addView(u.space(12));
+            TextView label=u.text("睡前 5 分钟巩固",15.5f,u.ink,true);
+            label.setSingleLine(true);label.setEllipsize(TextUtils.TruncateAt.END);
+            u.weight(row,label);
+            row.addView(u.space(8));
+            String badgeText=!todayNew.isEmpty()
+                    ?"新学 "+todayNew.size()+" · "+bedtime.size()+" 题"
+                    :bedtime.size()+" 题";
+            TextView badge=u.text(badgeText,13,u.muted,false);
+            badge.setSingleLine(true);
+            row.addView(badge);
+            row.addView(u.space(6));
+            View arrow=u.icon("right",u.muted,14);
+            row.addView(arrow);
+            bed.addView(row);
+            Motion.Fold fold=new Motion.Fold(u).contour(0,0,0,0,24,false);
+            bed.addView(fold);
+            Runnable populate=()->{
+                if(fold.getChildCount()!=0)return;
+                LinearLayout panel=u.col();
+                u.pad(panel,16,0,16,16);
+                u.rule(panel,0);
+                panel.addView(u.gap(10));
+                panel.addView(u.text(bedSub,13.5f,u.muted,false));
+                panel.addView(u.gap(12));
+                LinearLayout acts=u.row();
+                acts.setClipChildren(false);acts.setClipToPadding(false);
+                TextView go=u.button("去巩固",false,()->{Notifier.cancelBedtimeReminder(a);a.start(bedtime,"睡前巩固");});
+                go.setTextColor(u.blue);
+                go.setMinHeight(u.dp(46));go.setTextSize(15);go.setSingleLine(true);
+                u.pad(go,14,10,14,10);
+                if(!todayNew.isEmpty()){
+                    acts.addView(go,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1f));
+                    acts.addView(u.space(10));
+                    TextView allNew=u.button("今日新学全刷 · "+todayNew.size()+" 题",false,()->a.start(todayNew,"今日新学快刷"));
+                    allNew.setMinHeight(u.dp(46));allNew.setTextSize(14.5f);
+                    allNew.setSingleLine(true);allNew.setEllipsize(TextUtils.TruncateAt.END);
+                    u.pad(allNew,14,10,14,10);
+                    acts.addView(allNew,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1.45f));
+                }else{
+                    u.weight(acts,go);
+                }
+                panel.addView(acts);
+                fold.addView(panel);
+            };
+            Liquid.installGhost(u,row,18,6,2,()->{
+                populate.run();
+                fold.toggle();
+                label.setTextColor(fold.open?u.blue:u.ink);
+                if(u.glass&&android.animation.ValueAnimator.areAnimatorsEnabled())
+                    arrow.animate().rotation(fold.open?90:0)
+                            .setInterpolator(new android.view.animation.PathInterpolator(.2f,.69f,.23f,1))
+                            .setDuration(202).start();
+                else arrow.setRotation(fold.open?90:0);
+            });
+            return bed;
+        }
+        LinearLayout bed=u.card(),bedRow=u.row(),bedCopy=u.col();
+        u.pad(bed,18,16,18,16);
+        bedCopy.addView(u.text("睡前 5 分钟巩固",16.5f,u.ink,true));
+        bedCopy.addView(u.gap(4));
+        bedCopy.addView(u.text(bedSub,13,u.muted,false));
+        u.weight(bedRow,bedCopy);
+        bedRow.addView(u.space(10));
+        TextView goPill=u.pill("去巩固",()->{Notifier.cancelBedtimeReminder(a);a.start(bedtime,"睡前巩固");});
+        goPill.setMinHeight(u.dp(42));goPill.setTextSize(14.5f);u.pad(goPill,16,9,16,9);
+        bedRow.addView(goPill);
+        bed.addView(bedRow);
+        if(!todayNew.isEmpty()){
+            bed.addView(u.gap(12));
+            TextView allNew=u.button("今日新学全刷 · "+todayNew.size()+" 题",false,()->a.start(todayNew,"今日新学快刷"));
+            allNew.setMinHeight(u.dp(46));allNew.setTextSize(15);
+            bed.addView(allNew);
+        }
+        return bed;
+    }
+    private String kindIcon(String kind){
+        switch(kind){
+            case "terms":return "book";
+            case "cards":return "cards";
+            case "cloze":return "plan";
+            case "quiz":return "check";
+            case "judge":return "ring";
+            case "math":return "stats";
+            default:return "cards";
+        }
     }
     private LinearLayout buildReviewCard(List<String> all,List<String> left,int done,int remaining,int mins,
                                          int repeats,boolean explanation,boolean extra,boolean finished,
@@ -550,33 +738,40 @@ final class Pages {
         if(!primary){
             LinearLayout card=u.card(),row=u.row(),copy=u.col();
             u.pad(card,18,14,18,14);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             String title=all.isEmpty()?(unlearned>0?"今日暂无复习":"复习已清空"):"今日复习已完成";
-            String caption=all.isEmpty()?(unlearned>0?"学完的新考点会在次日进入复习":"已学内容均在记忆期内"):"今日已复习 "+done+" 题，明天继续";
+            String caption=all.isEmpty()?(unlearned>0?"新考点次日进入复习":"均在记忆期内"):"已复习 "+done+" 题";
             copy.addView(u.text(title,16,u.ink,true));
             copy.addView(u.gap(4));
             copy.addView(u.text(caption,13,u.muted,false));
             u.weight(row,copy);
             if(!all.isEmpty()){
                 row.addView(u.space(10));
-                row.addView(u.pill("再练一遍",()->a.start(all,"今日重练")));
+                TextView again=u.pill("再练一遍",()->a.start(all,"今日重练"));
+                again.setMinHeight(u.dp(42));again.setTextSize(14.5f);u.pad(again,16,9,16,9);
+                row.addView(again);
             }
             card.addView(row);
             return card;
         }
-        LinearLayout hero=u.card(),top=u.row(),copy=u.col();u.pad(hero,20,16,20,16);
+        LinearLayout hero=u.card(),top=u.row(),copy=u.col();u.pad(hero,20,18,20,18);
         hero.setClipToPadding(false);hero.setClipChildren(false);
-        copy.addView(u.text("今日复习",22,u.ink,true));copy.addView(u.gap(8));
-        String caption=extra?"加练还剩 "+remaining+" 次 · 约 "+mins+" 分钟":
-                "还剩 "+remaining+" 次复习 · 约 "+mins+" 分钟"+(repeats>0?"，含重练":"");
-        copy.addView(u.text(caption,15,u.muted,false));u.weight(top,copy);
+        copy.addView(u.text(finished&&!extra?"今日复习已完成":"今日复习",22,u.ink,true));copy.addView(u.gap(8));
+        String caption=finished&&!extra
+                ?("已复习 "+done+" 题 · 可随时回看解析")
+                :((extra?"加练 ":"剩 ")+remaining+" 题 · 约 "+mins+" 分钟"+(repeats>0?" · 含重练":""));
+        TextView cap=u.text(caption,14.5f,u.muted,false);
+        cap.setFontFeatureSettings("tnum");
+        copy.addView(cap);
+        u.weight(top,copy);
         top.addView(new Motion.Ring(u,done,all.size(),true),u.dp(72),u.dp(72));
-        hero.addView(top);hero.addView(u.gap(15));
+        hero.addView(top);hero.addView(u.gap(16));
         String action=explanation?"查看本轮解析":extra?"继续加练":draft!=null||done>0?"继续复习":"开始复习";
         TextView begin=u.clearButton(action,()->{
             if(draft!=null)a.resume(true);
             else a.begin(left,"今日复习",true,null);
         });
-        begin.setMinHeight(u.dp(50));begin.setTextSize(17);begin.setContentDescription(action);
+        begin.setMinHeight(u.dp(54));begin.setTextSize(17.5f);begin.setContentDescription(action);
         SpannableStringBuilder play=new SpannableStringBuilder("▶  ").append(action);
         Object mark=begin.getBackground() instanceof Liquid?new PlayMark((Liquid)begin.getBackground())
                 :new android.text.style.RelativeSizeSpan(.74f);
@@ -617,6 +812,7 @@ final class Pages {
             }
         }
         final int targetLeft=chLeft;
+        final String targetTag=targetCh>0?Planner.chapterTag(targetCh,chTitle):"";
         final boolean allDone=unlearned==0;
         Runnable pickMode=()->Learn.showModeSheet(a,()->a.home(0));
         Runnable openLearn=()->{
@@ -639,11 +835,12 @@ final class Pages {
             u.pad(card,18,15,18,16);
             copy.addView(u.text("按章学习",16,u.ink,true));
             copy.addView(u.gap(4));
-            String cap=total==0?"暂无符合条件的题目"
-                    :allDone?"已学完 "+learned+" / "+total+" 题 · 可速览全章"
-                    :matchDraft?"已学 "+learned+" / "+total+" 题 · 上次停在第 "+targetCh+" 章"
-                    :"已学 "+learned+" / "+total+" 题"+(targetCh>0?" · 第 "+targetCh+" 章":"");
+            String cap=total==0?"暂无题目"
+                    :allDone?learned+"/"+total+" · 可速览"
+                    :matchDraft?learned+"/"+total+" · "+targetTag
+                    :learned+"/"+total+(targetCh>0?" · "+targetTag:"");
             TextView capView=u.text(cap,13,u.muted,false);
+            capView.setFontFeatureSettings("tnum");
             capView.setMaxLines(1);capView.setEllipsize(TextUtils.TruncateAt.END);
             copy.addView(capView);
             u.weight(head,copy);
@@ -652,27 +849,29 @@ final class Pages {
             modeChip.setContentDescription("切换新学范围");
             head.addView(modeChip);
             card.addView(head);
-            card.addView(u.gap(12));
+            card.addView(u.gap(14));
             if(total>0&&!allDone&&targetCh>0){
-                TextView go=u.button(matchDraft?"继续第 "+targetCh+" 章":"开始第 "+targetCh+" 章",false,openLearn);
+                TextView go=u.button(matchDraft?"继续"+targetTag:"开始"+targetTag,false,openLearn);
                 go.setTextColor(u.blue);
-                go.setMinHeight(u.dp(42));go.setTextSize(14);go.setSingleLine(true);go.setEllipsize(TextUtils.TruncateAt.END);
-                u.pad(go,12,8,12,8);
+                go.setMinHeight(u.dp(46));go.setTextSize(15);go.setSingleLine(true);go.setEllipsize(TextUtils.TruncateAt.END);
+                u.pad(go,14,10,14,10);
                 u.weight(actions,go);
                 actions.addView(u.space(10));
             }
             TextView pick=u.button("选择章节 ›",false,()->a.open(()->Learn.chaptersPage(a)));
-            pick.setMinHeight(u.dp(42));pick.setTextSize(14);pick.setSingleLine(true);pick.setEllipsize(TextUtils.TruncateAt.END);
-            u.pad(pick,12,8,12,8);
+            pick.setMinHeight(u.dp(46));pick.setTextSize(15);pick.setSingleLine(true);pick.setEllipsize(TextUtils.TruncateAt.END);
+            u.pad(pick,14,10,14,10);
             u.weight(actions,pick);
             card.addView(actions);
             return card;
         }
-        LinearLayout hero=u.card(),top=u.row(),copy=u.col();u.pad(hero,20,16,20,16);
+        LinearLayout hero=u.card(),top=u.row(),copy=u.col();u.pad(hero,20,18,20,18);
         hero.setClipToPadding(false);hero.setClipChildren(false);
         LinearLayout titleRow=u.row();
         u.weight(titleRow,u.text("按章学习",22,u.ink,true));
-        titleRow.addView(u.pill("选择章节 ›",()->a.open(()->Learn.chaptersPage(a))));
+        TextView pickPill=u.pill("选择章节 ›",()->a.open(()->Learn.chaptersPage(a)));
+        pickPill.setMinHeight(u.dp(42));pickPill.setTextSize(14.5f);u.pad(pickPill,16,9,16,9);
+        titleRow.addView(pickPill);
         hero.addView(titleRow);
         hero.addView(u.gap(10));
         LinearLayout modeRow=u.row();
@@ -682,21 +881,20 @@ final class Pages {
         modeRow.addView(modeChip);
         copy.addView(modeRow);
         copy.addView(u.gap(8));
-        String caption=total==0?"暂无符合条件的题目":
-                allDone?"已学完 "+learned+" / "+total+" 题 · 点击进入考前速览":
-                matchDraft?"上次停在第 "+targetCh+" 章（"+Learn.draftPhaseLabel(learnDraft)+"）":
-                "已学 "+learned+" / "+total+" 题"+(targetCh>0&&!chTitle.isEmpty()?" · "+Planner.chapterLabel(targetCh,chTitle," "):"");
+        String caption=total==0?"暂无题目":
+                allDone?learned+"/"+total+" · 考前速览":
+                matchDraft?targetTag+" · "+Learn.draftPhaseLabel(learnDraft):
+                learned+"/"+total+(targetCh>0?" · "+targetTag:"");
         TextView capView=u.text(caption,14,u.muted,false);
-        capView.setMaxLines(2);capView.setEllipsize(TextUtils.TruncateAt.END);
+        capView.setFontFeatureSettings("tnum");
+        capView.setMaxLines(1);capView.setEllipsize(TextUtils.TruncateAt.END);
         copy.addView(capView);
-        copy.addView(u.gap(6));
-        if(unlearned>0)copy.addView(u.text("先看答案建立印象，小测过关后自动入复习",13,u.blue,false));
         u.weight(top,copy);
         if(total>0){top.addView(u.space(10));top.addView(new Motion.Ring(u,learned,total,true),u.dp(68),u.dp(68));}
-        hero.addView(top);hero.addView(u.gap(15));
-        String action=total==0?"选择章节":allDone?"进入考前速览":matchDraft?"继续学习 · 第 "+targetCh+" 章":"开始学习 · 第 "+targetCh+" 章";
+        hero.addView(top);hero.addView(u.gap(16));
+        String action=total==0?"选择章节":allDone?"进入考前速览":matchDraft?"继续学习 · "+targetTag:"开始学习 · "+targetTag;
         TextView begin=u.clearButton(action,openLearn);
-        begin.setMinHeight(u.dp(50));begin.setTextSize(17);begin.setContentDescription(action);
+        begin.setMinHeight(u.dp(54));begin.setTextSize(17.5f);begin.setContentDescription(action);
         SpannableStringBuilder play=new SpannableStringBuilder("▶  ").append(action);
         Object mark=begin.getBackground() instanceof Liquid?new PlayMark((Liquid)begin.getBackground())
                 :new android.text.style.RelativeSizeSpan(.74f);
@@ -704,11 +902,21 @@ final class Pages {
         begin.setText(play);hero.addView(begin);
         return hero;
     }
+    private TextView modeActionPill(String label,Runnable run){
+        TextView p=u.pill(label,run);
+        p.setMinHeight(u.dp(42));
+        p.setTextSize(14.5f);
+        u.pad(p,16,9,16,9);
+        return p;
+    }
     private LinearLayout buildModeStrip(String goal,long nowMs){
         JSONObject recs=a.records();
         LinearLayout card=u.card(),row=u.row(),copy=u.col();
-        u.pad(card,18,13,18,13);
+        u.pad(card,18,15,18,15);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        String badgeIcon="exam".equals(goal)?"bolt":"apply".equals(goal)?"bolt":"stats";
+        row.addView(u.icon(badgeIcon,u.blue,20));
+        row.addView(u.space(12));
         if("exam".equals(goal)){
             JSONObject st=stage();
             long left=st.isNull("left")?0L:Math.max(0L,st.optLong("left",0L));
@@ -721,12 +929,12 @@ final class Pages {
                 if(r!=null&&Planner.expectedRetention(r,examMs)<0.90)riskCount++;
             }
             int pct=(int)Math.round(Planner.targetRetention("exam",left)*100.0);
-            copy.addView(u.text("考前重点抽测",15.5f,u.ink,true));
-            copy.addView(u.gap(3));
-            copy.addView(u.text((riskCount>0?"易忘风险 "+riskCount+" 题 · ":"重点 "+keyCount+" 题 · ")+"留存目标 "+pct+"%",12.5f,u.muted,false));
+            copy.addView(u.text("考前重点抽测",16,u.ink,true));
+            copy.addView(u.gap(4));
+            copy.addView(u.text((riskCount>0?"易忘 "+riskCount+" 题 · ":"重点 "+keyCount+" 题 · ")+"留存 "+pct+"%",13,u.muted,false));
             u.weight(row,copy);
             row.addView(u.space(10));
-            row.addView(u.pill("去抽测",()->{
+            row.addView(modeActionPill("去抽测",()->{
                 List<String> ids=Planner.modeQuickDrill(bank,a.state,"exam",12,nowMs);
                 if(ids.isEmpty())a.toast("当前范围暂无可抽测题目");
                 else a.start(ids,"考前重点抽测");
@@ -743,16 +951,16 @@ final class Pages {
                     if(r!=null&&r.optInt("rating",2)<2)weakPractical.add(q.optString("id"));
                 }
             }
-            copy.addView(u.text("专项实战刷题",15.5f,u.ink,true));
-            copy.addView(u.gap(3));
-            copy.addView(u.text("选择/判断/计算 "+practicalCount+" 题 · 实时计时少提示",12.5f,u.muted,false));
+            copy.addView(u.text("专项实战刷题",16,u.ink,true));
+            copy.addView(u.gap(4));
+            copy.addView(u.text(practicalCount+" 题 · 计时实战",13,u.muted,false));
             u.weight(row,copy);
             row.addView(u.space(10));
             if(!weakPractical.isEmpty()){
-                row.addView(u.pill("错题清零",()->a.start(weakPractical,"错题清零")));
-                row.addView(u.space(6));
+                row.addView(modeActionPill("错题清零",()->a.start(weakPractical,"错题清零")));
+                row.addView(u.space(8));
             }
-            row.addView(u.pill("实战 10 题",()->{
+            row.addView(modeActionPill("实战 10 题",()->{
                 List<String> ids=Planner.modeQuickDrill(bank,a.state,"apply",10,nowMs);
                 if(ids.isEmpty())a.toast("当前范围暂无可练习题目");
                 else a.start(ids,"实战专项训练");
@@ -766,19 +974,19 @@ final class Pages {
                 if(Planner.leech(r))leechCount++;
                 else if(r.optInt("rating",0)==2&&r.optInt("clean",r.optInt("stage"))>=2)matureCount++;
             }
-            copy.addView(u.text("长效抗遗忘巩固",15.5f,u.ink,true));
-            copy.addView(u.gap(3));
-            copy.addView(u.text(leechCount>0?"易忘顽固 "+leechCount+" 题 · 优先拆解防重复忘":"长期掌握 "+matureCount+" 题 · 90% 稳健间隔",12.5f,u.muted,false));
+            copy.addView(u.text("长效抗遗忘巩固",16,u.ink,true));
+            copy.addView(u.gap(4));
+            copy.addView(u.text(leechCount>0?"顽固 "+leechCount+" 题":"已掌握 "+matureCount+" 题",13,u.muted,false));
             u.weight(row,copy);
             row.addView(u.space(10));
             if(leechCount>0){
-                row.addView(u.pill("专攻顽固题",()->{
+                row.addView(modeActionPill("专攻顽固题",()->{
                     List<String> ids=Planner.modeQuickDrill(bank,a.state,"memory",10,nowMs);
                     if(ids.isEmpty())a.toast("暂无顽固题");
                     else a.start(ids,"顽固题巩固");
                 }));
             }else{
-                row.addView(u.pill("记忆曲线",()->a.open(recap::stats)));
+                row.addView(modeActionPill("记忆曲线",()->a.open(recap::stats)));
             }
         }
         card.addView(row);
@@ -840,25 +1048,100 @@ final class Pages {
         }
         row.addView(u.icon("right",u.muted,15));Liquid.installGhost(u,row,18,6,2,click);card.addView(row);
     }
+    private LinearLayout meTile(String icon,String title,String value,int iconColor,Runnable click){
+        LinearLayout tile=u.col();
+        LinearLayout top=u.row();
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(u.icon(icon,iconColor,20));
+        top.addView(new View(a),new LinearLayout.LayoutParams(0,1,1f));
+        TextView num=u.text(value,22,u.ink,true);
+        num.setFontFeatureSettings("tnum");
+        num.setSingleLine(true);
+        top.addView(num);
+        tile.addView(top);
+        tile.addView(u.gap(12));
+        TextView label=u.text(title,14,u.muted,false);
+        label.setSingleLine(true);
+        tile.addView(label);
+        if(u.glass){
+            Liquid.installAccent(u,tile,0,20,click);
+        }else{
+            tile.setBackground(u.round(u.surface,20));
+            u.press(tile,click);
+        }
+        u.pad(tile,16,14,16,14);
+        return tile;
+    }
     View me(){
-        LinearLayout l=content(),h=u.row();u.pad(h,5,6,5,0);u.weight(h,u.text("我",30,u.ink,true));
-        h.addView(u.text("连续 "+Planner.streak(a.state.optJSONObject("days"),System.currentTimeMillis())+" 天",15,u.muted,false));
-        l.addView(h);TextView name=u.text(bank.optString("title"),14,u.muted,false);u.pad(name,5,6,5,14);l.addView(name);
+        LinearLayout l=content(),h=u.row();u.pad(h,5,6,5,0);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        u.weight(h,u.text("我的",30,u.ink,true));
+
+        FrameLayout gearBtn=new FrameLayout(a);
+        gearBtn.setContentDescription("设置");
+        gearBtn.addView(u.icon("gear",u.dark?0xffd8e2ee:u.ink,19),
+                new FrameLayout.LayoutParams(u.dp(19),u.dp(19),Gravity.CENTER));
+        if(u.glass){
+            Liquid.install(u,gearBtn,u.surface,Liquid.CLEAR_NEUTRAL,()->a.open(this::appSettings));
+        }else{
+            gearBtn.setBackground(u.round(u.surface,19));
+            u.press(gearBtn,()->a.open(this::appSettings));
+        }
+        h.addView(gearBtn,u.dp(38),u.dp(38));
+        l.addView(h);
+
+        TextView name=u.text(bank.optString("title"),14,u.muted,false);
+        name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);
+        u.pad(name,5,6,5,14);
+        l.addView(name);
+
+        LinearLayout acc=sheet();l.addView(acc);
+        menu(acc,"person","账号与云同步",a.authStore==null?"仅本机":a.authStore.menuSummary(),()->a.open(()->AccountUi.page(a)));
+        l.addView(u.gap(12));
+
+        int wrongCount=a.activeWrongIds().size();
+        int savedCount=arr(a.state,"saved").length();
+        int bankCount=Math.max(1,a.files.listLocalBanks().size());
+        int starTint=u.dark?0xffffd633:0xffe5a400;
+        LinearLayout grid=u.col();
+        LinearLayout r1=u.row();
+        r1.addView(meTile("bank","考点卡库",String.valueOf(a.lookup.size()),u.ink,()->a.open(new Library(a,false)::view)),
+                new LinearLayout.LayoutParams(0,WRAP_CONTENT,1f));
+        r1.addView(u.space(10));
+        r1.addView(meTile("wrong","错题本",String.valueOf(wrongCount),wrongCount>0?u.red:u.ink,()->a.open(new WrongBook(a)::view)),
+                new LinearLayout.LayoutParams(0,WRAP_CONTENT,1f));
+        grid.addView(r1,MATCH_PARENT,WRAP_CONTENT);
+        grid.addView(u.gap(10));
+        LinearLayout r2=u.row();
+        r2.addView(meTile("star","我的收藏",String.valueOf(savedCount),starTint,()->a.open(new Library(a,true)::view)),
+                new LinearLayout.LayoutParams(0,WRAP_CONTENT,1f));
+        r2.addView(u.space(10));
+        r2.addView(meTile("switch","我的题库",bankCount+" 套",u.ink,()->a.open(a.files::banks)),
+                new LinearLayout.LayoutParams(0,WRAP_CONTENT,1f));
+        grid.addView(r2,MATCH_PARENT,WRAP_CONTENT);
+        l.addView(grid);
+
+        l.addView(u.gap(12));
         LinearLayout s=sheet();l.addView(s);
-        menu(s,"switch","我的题库","切换 · AI 导入",()->a.open(a.files::banks));
-        menu(s,"bank","考点卡库",a.lookup.size()+" 题",()->a.open(new Library(a,false)::view));
-        menu(s,"star","我的收藏",arr(a.state,"saved").length()+" 题",()->a.open(new Library(a,true)::view));
-        menu(s,"calendar","练习回顾","今天已练 "+a.todayAnswers().length()+" 题",()->a.open(recap::calendar));
-        menu(s,"stats","学习记录","掌握情况",()->a.open(recap::stats));
-        l.addView(u.gap(12));s=sheet();l.addView(s);
-        menu(s,"plan","学习计划","每天 "+a.profile().optInt("minutes")+" 分钟",()->a.open(this::settings));
+        menu(s,"calendar","练习回顾",a.todayAnswers().length()+" 题",()->a.open(recap::calendar));
+        menu(s,"stats","学习记录","",()->a.open(recap::stats));
+        menu(s,"plan","学习计划",a.profile().optInt("minutes")+" 分钟",()->a.open(this::settings));
         menu(s,"book",stage().optString("goal").equals("exam")?"考前安排":"复习安排",Planner.goalLabel(stage().optString("goal")),()->a.open(this::timeline));
         menu(s,"clock","明日预告","",()->a.open(recap::forecast));
-        menu(s,"theme","外观",modeName(u.mode),()->a.open(this::themes));
-        menu(s,"bell","消息通知",Notifier.summary(a),()->a.open(this::notifications));
-        menu(s,"settings","练习偏好与备份","",()->a.open(a.files::backups));
-        menu(s,"update","检查更新",Updater.menuSummary(a),()->a.open(this::updates));
         return a.scroll(l);
+    }
+    View appSettings(){
+        LinearLayout l=a.page("设置"),s=sheet();
+        l.addView(s);
+        menu(s,"theme","外观与反馈",modeName(u.mode)+" · "+a.feedback.choice().title,()->a.open(this::themes));
+        menu(s,"bell","消息通知",Notifier.summary(a),()->a.open(this::notifications));
+        menu(s,"settings","记录与备份","",()->a.open(a.files::backups));
+        menu(s,"update","检查更新",Updater.menuSummary(a),()->a.open(this::updates));
+        l.addView(u.gap(18));
+        TextView ver=u.text("知返 v"+Updater.currentVersionName(a),12.5f,u.muted,false);
+        ver.setGravity(Gravity.CENTER);
+        l.addView(ver,MATCH_PARENT,WRAP_CONTENT);
+        return a.pageScroll(l);
     }
     private String modeName(int mode){
         return mode==Ui.LIGHT?"浅色":mode==Ui.DARK?"深色":"跟随系统";
@@ -899,7 +1182,7 @@ final class Pages {
         }
     }
     View themes(){
-        LinearLayout l=a.page("外观"),s=u.card(),choices=u.row();
+        LinearLayout l=a.page("外观与反馈"),s=u.card(),choices=u.row();
         u.pad(s,7,14,7,10);s.addView(choices);l.addView(s);
         for(int mode:new int[]{Ui.LIGHT,Ui.DARK,Ui.SYSTEM}){
             boolean active=u.mode==mode;
@@ -920,10 +1203,91 @@ final class Pages {
             lp.leftMargin=u.dp(3);lp.rightMargin=u.dp(3);
             choices.addView(tile,lp);
         }
-        LinearLayout control=u.card();u.pad(control,18,6,18,6);
+
+        LinearLayout control=u.card();u.pad(control,18,6,18,12);
         Switch toggle=GlassSheet.preference(u,"液态玻璃",u.glass);
         toggle.setOnCheckedChangeListener((v,b)->a.appearance(u.mode,b));
-        control.addView(toggle);l.addView(u.gap(16));l.addView(control);
+        control.addView(toggle);
+        u.rule(control,0);
+        Switch glowToggle=GlassSheet.preference(u,"玻璃导光反馈",u.glassGlow);
+        glowToggle.setEnabled(u.glass);
+        glowToggle.setAlpha(u.glass?1f:.45f);
+        glowToggle.setOnCheckedChangeListener((v,b)->{
+            a.setGlassGlow(b);
+            if(b&&u.glass){
+                FrameLight.illuminate(control,u,true,EdgeBeam.BLUE);
+                a.pulseGlassLight(EdgeBeam.GREEN,glowToggle);
+            }
+        });
+        control.addView(glowToggle);
+        u.rule(control,0);
+        Switch powerToggle=GlassSheet.preference(u,"静止休眠省电",u.powerSaveMotion);
+        powerToggle.setEnabled(u.glass);
+        powerToggle.setAlpha(u.glass?1f:.45f);
+        powerToggle.setOnCheckedChangeListener((v,b)->{
+            a.setPowerSaveMotion(b);
+            if(u.glass)FrameLight.illuminate(control,u,true,EdgeBeam.BLUE);
+        });
+        control.addView(powerToggle);
+        control.addView(u.gap(4));
+        control.addView(u.text("开启后无操作一段时间自动暂停火焰与玻璃流动光效以省电；关闭时前台持续燃烧。",12.5f,u.muted,false));
+        l.addView(u.gap(16));l.addView(control);
+
+        LinearLayout fbCard=u.card();
+        LinearLayout heading=u.row();
+        u.weight(heading,u.text("答对反馈",18,u.ink,true));
+        heading.addView(u.text(android.animation.ValueAnimator.areAnimatorsEnabled()?"点选预览":"系统动画已关闭",13,u.muted,false));
+        fbCard.addView(heading);
+        fbCard.addView(u.gap(12));
+        fbCard.addView(a.files.feedbackOptions());
+        fbCard.addView(u.gap(10));
+        fbCard.addView(u.text("答对、自评「记住了」或收藏时触发；开启玻璃导光后同步透射全屏液态玻璃。",13,u.muted,false));
+        l.addView(u.gap(16));l.addView(fbCard);
+
+        LinearLayout btnCard=u.card();
+        LinearLayout btnHead=u.row();
+        u.weight(btnHead,u.text("按钮风格",18,u.ink,true));
+        btnHead.addView(u.text("答题与学习页",13,u.muted,false));
+        btnCard.addView(btnHead);
+        btnCard.addView(u.gap(12));
+        btnCard.addView(a.files.segmentedOptions(new String[]{"图标优先","文字标签"},u.iconButtons?0:1,idx->{
+            boolean iconMode=idx==0;
+            a.setIconButtons(iconMode);
+            if(u.glass)FrameLight.illuminate(btnCard,u,true,EdgeBeam.BLUE);
+        }));
+        btnCard.addView(u.gap(10));
+        btnCard.addView(u.text("控制提示、遮住、图注、助记、回看与切题按钮样式；顶部返回按钮保持简洁圆标。",13,u.muted,false));
+        l.addView(u.gap(16));l.addView(btnCard);
+
+        LinearLayout elemCard=u.card();u.pad(elemCard,18,14,18,12);
+        LinearLayout elemHead=u.row();
+        u.weight(elemHead,u.text("界面元素",18,u.ink,true));
+        elemHead.addView(u.text("首页显示",13,u.muted,false));
+        elemCard.addView(elemHead);
+        elemCard.addView(u.gap(4));
+        Switch streakToggle=GlassSheet.preference(u,"连续打卡火焰",u.showStreak);
+        streakToggle.setOnCheckedChangeListener((v,b)->{
+            a.setDisplayPref("showStreak",b);
+            if(u.glass)FrameLight.illuminate(elemCard,u,true,EdgeBeam.BLUE);
+        });
+        elemCard.addView(streakToggle);
+        u.rule(elemCard,0);
+        Switch clockToggle=GlassSheet.preference(u,"首页日期与时钟",u.showHomeClock);
+        clockToggle.setOnCheckedChangeListener((v,b)->{
+            a.setDisplayPref("showHomeClock",b);
+            if(u.glass)FrameLight.illuminate(elemCard,u,true,EdgeBeam.BLUE);
+        });
+        elemCard.addView(clockToggle);
+        u.rule(elemCard,0);
+        Switch examToggle=GlassSheet.preference(u,"首页考试倒计时",u.showExamCountdown);
+        examToggle.setOnCheckedChangeListener((v,b)->{
+            a.setDisplayPref("showExamCountdown",b);
+            if(u.glass)FrameLight.illuminate(elemCard,u,true,EdgeBeam.BLUE);
+        });
+        elemCard.addView(examToggle);
+        elemCard.addView(u.gap(6));
+        elemCard.addView(u.text("按需隐藏首页顶部装饰与状态信息；点击火焰徽章可直达练习回顾日历。",13,u.muted,false));
+        l.addView(u.gap(16));l.addView(elemCard);
         return a.pageScroll(l);
     }
     View notifications(){
@@ -1503,8 +1867,8 @@ final class Pages {
             u.pad(s,18,18,18,18);
             LinearLayout top=u.row();
             TextView badge=u.text("当前阶段",12,u.blue,true);
-            badge.setBackground(u.well(11,u.blue));
-            u.pad(badge,9,3,9,3);
+            Liquid.installBadge(u,badge,u.blue,12);
+            u.pad(badge,9,4,9,4);
             top.addView(badge);
             top.addView(u.space(8));
             top.addView(u.text(headText,14,u.blue,true));
@@ -1551,42 +1915,460 @@ final class Pages {
         for(String k:types)labels.add(Planner.label(k));
         multi(card,"章节范围",strings(topics),ids,chapters);multi(card,"练习题型",labels,new ArrayList<>(types),kinds);
     }
+    static final class FlowLayout extends ViewGroup {
+        private final int hGap, vGap;
+        FlowLayout(android.content.Context c, int hGapPx, int vGapPx) {
+            super(c);
+            this.hGap = hGapPx;
+            this.vGap = vGapPx;
+            setClipChildren(false);
+            setClipToPadding(false);
+        }
+        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int maxWidth = MeasureSpec.getSize(widthMeasureSpec);
+            int widthMode = MeasureSpec.getMode(widthMeasureSpec);
+            int avail = Math.max(0, maxWidth - getPaddingLeft() - getPaddingRight());
+            int x = 0, y = getPaddingTop(), rowH = 0, maxX = 0;
+            int childCount = getChildCount();
+            for (int i = 0; i < childCount; i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE) continue;
+                measureChild(child,
+                        widthMode == MeasureSpec.UNSPECIFIED ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                                : MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST),
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                int cw = child.getMeasuredWidth(), ch = child.getMeasuredHeight();
+                if (widthMode != MeasureSpec.UNSPECIFIED && x > 0 && x + cw > avail) {
+                    y += rowH + vGap;
+                    x = 0;
+                    rowH = 0;
+                }
+                x += cw + hGap;
+                if (x - hGap > maxX) maxX = x - hGap;
+                if (ch > rowH) rowH = ch;
+            }
+            int totalH = y + rowH + getPaddingBottom();
+            int totalW = widthMode == MeasureSpec.EXACTLY ? maxWidth : Math.min(maxWidth, maxX + getPaddingLeft() + getPaddingRight());
+            setMeasuredDimension(resolveSize(totalW, widthMeasureSpec), resolveSize(totalH, heightMeasureSpec));
+        }
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int avail = Math.max(0, r - l - getPaddingLeft() - getPaddingRight());
+            int x = getPaddingLeft(), y = getPaddingTop(), rowH = 0;
+            int childCount = getChildCount();
+            for (int i = 0; i < childCount; i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE) continue;
+                int cw = child.getMeasuredWidth(), ch = child.getMeasuredHeight();
+                if (x > getPaddingLeft() && x - getPaddingLeft() + cw > avail) {
+                    y += rowH + vGap;
+                    x = getPaddingLeft();
+                    rowH = 0;
+                }
+                child.layout(x, y, x + cw, y + ch);
+                x += cw + hGap;
+                if (ch > rowH) rowH = ch;
+            }
+        }
+    }
+
     List<JSONObject> select(List<String> chapters,List<String> kinds,int focus){
         List<JSONObject> pool=new ArrayList<>();
         Set<String> saved=new HashSet<>(strings(arr(a.state,"saved")));
+        Set<String> wrong=focus==1?new HashSet<>(a.activeWrongIds()):Collections.emptySet();
         for(JSONObject q:a.lookup.values()){
             if(q.optBoolean("extra")||!chapters.isEmpty()&&!chapters.contains(q.optString("ch"))||!kinds.isEmpty()&&!kinds.contains(Planner.kind(q)))continue;
             String id=q.optString("id");JSONObject r=a.records().optJSONObject(id);
-            if(focus==1&&!q.optBoolean("key")||focus==2&&(r==null||r.optInt("rating")==2)||focus==3&&r!=null||focus==4&&!saved.contains(id)||focus==5&&!Planner.leech(r))continue;
+            if(focus==1&&!wrong.contains(id)
+                    ||focus==2&&!q.optBoolean("key")
+                    ||focus==3&&(r==null||r.optInt("rating")==2)
+                    ||focus==4&&r!=null
+                    ||focus==5&&!saved.contains(id)
+                    ||focus==6&&!Planner.leech(r))continue;
             pool.add(q);
         }
         return pool;
     }
-    View free(){
-        LinearLayout l=a.page("自由练习");
-        List<String> chapters=new ArrayList<>(),kinds=new ArrayList<>();
-        if(a.state.has("draft")){
-            JSONObject draft=a.state.optJSONObject("draft");
-            l.addView(u.button("继续上次 · "+draft.optString("title"),false,()->a.resume(false)));l.addView(u.gap(18));
+
+    private void styleFilterChip(TextView chip,boolean active,int accent){
+        int col=accent==0?u.blue:accent;
+        chip.setSelected(active);
+        chip.setTextColor(active?col:u.muted);
+        chip.setTypeface(null,active?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
+        if(u.glass){
+            Liquid.setAccent(u,chip,active?col:0,15);
+            u.pad(chip,12,6,12,6);
+        }else{
+            android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(u.dp(15));
+            bg.setColor(active?u.mix(u.surface,col,u.dark?.22f:.12f):u.bg);
+            if(active)bg.setStroke(Math.max(1,u.dp(1)),col);
+            chip.setBackground(bg);
+            u.pad(chip,12,6,12,6);
         }
-        LinearLayout card=u.card();u.pad(card,18,5,18,5);
-        int[] focus={0},size={0};int[] sizes={5,10,15,20,30,50,5000};
-        scope(card,chapters,kinds);
-        choose(field(card,"练习范围","全部"),"练习范围",Arrays.asList("全部","只练重点","薄弱题","未练过","我的收藏","易忘顽固题"),focus);
-        choose(field(card,"每组题量","5 题"),"每组题量",Arrays.asList("5 题","10 题","15 题","20 题","30 题","50 题","全部"),size);
-        l.addView(card);l.addView(u.gap(17));
-        l.addView(u.clearButton("开始练习",()->{
+    }
+
+    View free(){
+        LinearLayout l=a.page("更多练习");
+        List<String> chapters=new ArrayList<>(),kinds=new ArrayList<>(),typeList=new ArrayList<>(types);
+        long nowMs=System.currentTimeMillis();
+        String goal=stage().optString("goal");
+
+        // Compute dynamic metadata for each practice mode in「其他练习」
+        boolean hasDraft=a.state.has("draft");
+        JSONObject draftObj=hasDraft?a.state.optJSONObject("draft"):null;
+        String draftTitle=draftObj!=null?draftObj.optString("title","上次练习"):"上次练习";
+
+        List<String> bedtimeIds=Planner.bedtime(bank,a.state,nowMs);
+        List<String> todayNewIds=Planner.todayLearned(bank,a.state,nowMs);
+
+        JSONObject answers=a.todayAnswers(),plan=a.plan();
+        JSONArray planItems=arr(plan,"items");
+        LinkedHashMap<String,List<JSONObject>> groups=new LinkedHashMap<>();
+        for(int i=0;i<planItems.length();i++){
+            JSONObject item=planItems.optJSONObject(i);
+            String id=item.optString("id");
+            if(!a.lookup.containsKey(id))continue;
+            groups.computeIfAbsent(item.optString("section"),k->new ArrayList<>()).add(item);
+        }
+
+        int totalPoolCount=select(Collections.emptyList(),Collections.emptyList(),0).size();
+        String goalTitle,goalSub,goalMeta;
+        if("exam".equals(goal)){
+            JSONObject st=stage();
+            long left=st.isNull("left")?0L:Math.max(0L,st.optLong("left",0L));
+            long examMs=LocalDate.now().plusDays(left).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+            int riskCount=0,keyCount=0;
+            JSONObject recs=a.records();
+            for(JSONObject q:a.lookup.values()){
+                if(q.optBoolean("extra"))continue;
+                if(q.optBoolean("key"))keyCount++;
+                JSONObject r=recs.optJSONObject(q.optString("id"));
+                if(r!=null&&Planner.expectedRetention(r,examMs)<0.90)riskCount++;
+            }
+            goalTitle="考前重点抽测";
+            goalSub="按考前留存率挑易忘与高频重点";
+            goalMeta=riskCount>0?("易忘 "+riskCount+" 题"):("重点 "+keyCount+" 题");
+        }else if("apply".equals(goal)){
+            int practicalCount=0;
+            for(JSONObject q:a.lookup.values()){
+                if(q.optBoolean("extra"))continue;
+                String k=Planner.kind(q);
+                if("math".equals(k)||"quiz".equals(k)||"judge".equals(k))practicalCount++;
+            }
+            goalTitle="专项实战刷题";
+            goalSub="选择、判断与计算计时模拟训练";
+            goalMeta=practicalCount+" 题";
+        }else{
+            int leechCount=0;
+            JSONObject recs=a.records();
+            for(JSONObject q:a.lookup.values()){
+                if(q.optBoolean("extra"))continue;
+                if(Planner.leech(recs.optJSONObject(q.optString("id"))))leechCount++;
+            }
+            goalTitle="长效抗遗忘巩固";
+            goalSub="专攻顽固遗忘题，稳固长期记忆";
+            goalMeta=leechCount>0?("顽固 "+leechCount+" 题"):"记忆曲线";
+        }
+
+        // Top Liquid Glass mode selector: cleanly grouped into「自由练习」and「其他练习」with concise 1-line briefs
+        List<GlassSelect.Option> modeOptions=new ArrayList<>();
+        modeOptions.add(new GlassSelect.Option("free","自由练习","按题源、题量、题型与章节自由组合",totalPoolCount+" 题","自由练习",false,false));
+        if(hasDraft){
+            modeOptions.add(new GlassSelect.Option("draft","继续上次练习","接续未完成的「"+draftTitle+"」","进行中","其他练习",false,false));
+        }
+        modeOptions.add(new GlassSelect.Option("goal",goalTitle,goalSub,goalMeta,"其他练习",false,false));
+        if(!bedtimeIds.isEmpty()){
+            modeOptions.add(new GlassSelect.Option("bedtime","睡前 5 分钟巩固","优先今日新学与明日最易忘题",bedtimeIds.size()+" 题","其他练习",false,false));
+        }
+        if(!groups.isEmpty()){
+            modeOptions.add(new GlassSelect.Option("groups","今日复习分组","按薄弱复测、到期复习分类单练",groups.size()+" 组","其他练习",false,false));
+        }
+
+        LinearLayout modeBody=u.col();
+        final String[] activeMode={"free"};
+
+        // Build reusable「自由练习」panel (custom GlassSelect filters + 按题型快练)
+        LinearLayout freePanel=u.col();
+        int[] sizes={5,10,15,20,30,50,5000};
+        String[] sizeLabels={"5 题","10 题","15 题","20 题","30 题","50 题","全部"};
+        int savedSize=a.prefs==null?1:a.prefs.getInt("freeBatchSize",1);
+        if(savedSize<0||savedSize>=sizes.length)savedSize=1;
+        int[] focus={0},size={savedSize};
+
+        LinearLayout card=u.card();
+        u.pad(card,16,14,16,16);
+
+        LinearLayout head=u.row();
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        u.weight(head,u.text("自定义筛选",17,u.ink,true));
+        FrameLayout resetBtn=new FrameLayout(a);
+        resetBtn.setContentDescription("重置");
+        resetBtn.addView(u.icon("reset",u.blue,17),new FrameLayout.LayoutParams(u.dp(17),u.dp(17),Gravity.CENTER));
+        head.addView(resetBtn,u.dp(34),u.dp(34));
+        card.addView(head);
+        card.addView(u.gap(12));
+
+        final Runnable[] syncRef=new Runnable[1];
+
+        String[] focusNames={"全部","错题本","重点","薄弱","未练","收藏","顽固"};
+        List<GlassSelect.Option> focusOpts=new ArrayList<>();
+        for(int i=1;i<focusNames.length;i++){
+            int cnt=select(Collections.emptyList(),Collections.emptyList(),i).size();
+            boolean disabled=cnt==0;
+            String meta=cnt>0?cnt+" 题":"暂无";
+            focusOpts.add(new GlassSelect.Option(String.valueOf(i),focusNames[i],meta,null,disabled,false));
+        }
+        GlassSelect focusSelect=new GlassSelect(a,"题源",false)
+                .setMinPopupWidthDp(212f)
+                .setAllOption("0","全部")
+                .setOptions(focusOpts)
+                .setValue("0")
+                .setOnSingleChange(v->{
+                    int parsed=0;
+                    try{parsed=Integer.parseInt(v);}catch(Exception ignored){}
+                    focus[0]=parsed;
+                    if(syncRef[0]!=null)syncRef[0].run();
+                });
+
+        List<GlassSelect.Option> sizeOpts=new ArrayList<>();
+        for(int i=0;i<sizes.length-1;i++){
+            sizeOpts.add(new GlassSelect.Option(String.valueOf(i),sizeLabels[i]));
+        }
+        GlassSelect sizeSelect=new GlassSelect(a,"题量",false)
+                .setMatchTriggerWidth(true)
+                .setNeutralTrigger(true)
+                .setAllOption(String.valueOf(sizes.length-1),"全部")
+                .setOptions(sizeOpts)
+                .setValue(String.valueOf(size[0]))
+                .setOnSingleChange(v->{
+                    int parsed=size[0];
+                    try{parsed=Integer.parseInt(v);}catch(Exception ignored){}
+                    if(parsed>=0&&parsed<sizes.length){
+                        size[0]=parsed;
+                        if(a.prefs!=null)a.prefs.edit().putInt("freeBatchSize",parsed).apply();
+                    }
+                    if(syncRef[0]!=null)syncRef[0].run();
+                });
+
+        LinearLayout topRow=u.row();
+        topRow.addView(focusSelect,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1f));
+        topRow.addView(u.space(10));
+        topRow.addView(sizeSelect,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1f));
+        card.addView(topRow,MATCH_PARENT,WRAP_CONTENT);
+        card.addView(u.gap(12));
+
+        List<GlassSelect.Option> kindOpts=new ArrayList<>();
+        for(String k:typeList){
+            int cnt=select(Collections.emptyList(),Collections.singletonList(k),0).size();
+            kindOpts.add(new GlassSelect.Option(k,Planner.label(k),cnt+" 题",null,cnt==0,false));
+        }
+        GlassSelect kindSelect=new GlassSelect(a,"题型",true)
+                .setMatchTriggerWidth(true)
+                .setEmptySummary("全部题型")
+                .setAllOption("","全部")
+                .setOptions(kindOpts)
+                .setSummaryFormatter(sel->{
+                    if(sel.isEmpty())return "全部题型";
+                    List<String> names=new ArrayList<>();
+                    for(String k:typeList)if(sel.contains(k))names.add(Planner.label(k));
+                    if(names.isEmpty())return "全部题型";
+                    if(names.size()==1)return names.get(0);
+                    if(names.size()==2)return names.get(0)+"、"+names.get(1);
+                    return names.get(0)+" 等 "+names.size()+" 种";
+                })
+                .setOnMultiChange(sel->{
+                    kinds.clear();
+                    kinds.addAll(sel);
+                    if(syncRef[0]!=null)syncRef[0].run();
+                });
+        card.addView(kindSelect,MATCH_PARENT,WRAP_CONTENT);
+        card.addView(u.gap(12));
+
+        List<GlassSelect.Option> chOpts=new ArrayList<>();
+        Map<String,String> chLabels=new LinkedHashMap<>();
+        for(int i=1;i<=topics.length();i++){
+            String key=String.valueOf(i);
+            String tag=Planner.chapterTag(i,topics.optString(i-1));
+            chLabels.put(key,tag);
+            int cnt=select(Collections.singletonList(key),Collections.emptyList(),0).size();
+            chOpts.add(new GlassSelect.Option(key,tag,cnt+" 题",null,cnt==0,false));
+        }
+        GlassSelect chapterSelect=new GlassSelect(a,"章节",true)
+                .setMatchTriggerWidth(true)
+                .setEmptySummary("全部章节")
+                .setAllOption("","全部")
+                .setSearchHint(topics.length()>=6?"搜索章节编号或名称":null)
+                .setEmptyText("没有匹配的章节")
+                .setOptions(chOpts)
+                .setSummaryFormatter(sel->{
+                    if(sel.isEmpty())return "全部章节";
+                    if(sel.size()==1){
+                        String only=sel.iterator().next();
+                        return chLabels.containsKey(only)?chLabels.get(only):"已选 1 章";
+                    }
+                    return "已选 "+sel.size()+" 章";
+                })
+                .setOnMultiChange(sel->{
+                    chapters.clear();
+                    chapters.addAll(sel);
+                    if(syncRef[0]!=null)syncRef[0].run();
+                });
+        card.addView(chapterSelect,MATCH_PARENT,WRAP_CONTENT);
+
+        card.addView(u.gap(12));
+        TextView matchSummary=u.text("",13,u.muted,false);
+        matchSummary.setFontFeatureSettings("tnum");
+        card.addView(matchSummary);
+
+        freePanel.addView(card);
+        freePanel.addView(u.gap(14));
+
+        Runnable startAction=()->{
             List<JSONObject> pool=select(chapters,kinds,focus[0]);
             if(pool.isEmpty()){a.toast("所选范围内暂无题目，请调整条件");return;}
-            a.start(Planner.group(pool,a.records(),sizes[size[0]],arr(bank,"first"),Collections.emptyList(),System.currentTimeMillis()),"自由练习");
-        }));
-        l.addView(u.gap(25));l.addView(u.text("按题型快练",18,u.ink,true));l.addView(u.gap(12));
-        LinearLayout quick=sheet();
-        for(String kind:types){
-            List<JSONObject> pool=select(Collections.emptyList(),Collections.singletonList(kind),0);
-            menu(quick,"cards",Planner.label(kind),Math.min(pool.size(),5)+" 题",()->a.start(Planner.group(pool,a.records(),5,arr(bank,"first"),Collections.emptyList(),System.currentTimeMillis()),Planner.label(kind)));
+            String roundTitle=focus[0]==1?"错题本练习":focus[0]==5?"收藏练习":focus[0]==6?"顽固题练习":"自由练习";
+            a.start(Planner.group(pool,a.records(),sizes[size[0]],arr(bank,"first"),Collections.emptyList(),System.currentTimeMillis()),roundTitle);
+        };
+        TextView startBtn=u.clearButton("开始练习",startAction);
+        startBtn.setMinHeight(u.dp(54));
+        startBtn.setTextSize(17f);
+        freePanel.addView(startBtn);
+
+        Runnable syncUi=()->{
+            boolean dirty=focus[0]!=0||!kinds.isEmpty()||!chapters.isEmpty();
+            resetBtn.setAlpha(dirty?1f:.38f);
+            resetBtn.setEnabled(dirty);
+
+            List<JSONObject> pool=select(chapters,kinds,focus[0]);
+            int hit=pool.size();
+            int take=Math.min(hit,sizes[size[0]]);
+            if(hit==0){
+                matchSummary.setText("暂无匹配 · 放宽条件或重置");
+                matchSummary.setTextColor(u.muted);
+                startBtn.setText("暂无匹配");
+                startBtn.setAlpha(.48f);
+            }else{
+                matchSummary.setText("匹配 "+hit+" 题 · 抽取 "+take+" 题");
+                matchSummary.setTextColor(u.blue);
+                startBtn.setText("开始练习 · "+take+" 题");
+                startBtn.setAlpha(1f);
+            }
+        };
+
+        Liquid.installGhost(u,resetBtn,12,2,2,()->{
+            focus[0]=0;
+            kinds.clear();
+            chapters.clear();
+            focusSelect.setValue("0");
+            kindSelect.setValues(Collections.emptySet());
+            chapterSelect.setValues(Collections.emptySet());
+            syncUi.run();
+        });
+
+        syncRef[0]=syncUi;
+        syncUi.run();
+
+        freePanel.addView(u.gap(22));
+        freePanel.addView(u.text("按题型快练",18,u.ink,true));
+        freePanel.addView(u.gap(12));
+        LinearLayout grid=u.col();
+        for(int i=0;i<typeList.size();i+=2){
+            if(i>0)grid.addView(u.gap(10));
+            LinearLayout row=u.row();
+            for(int j=0;j<2;j++){
+                if(j>0)row.addView(u.space(10));
+                int idx=i+j;
+                if(idx>=typeList.size()){
+                    row.addView(new View(a),new LinearLayout.LayoutParams(0,1,1f));
+                    continue;
+                }
+                final String kind=typeList.get(idx);
+                List<JSONObject> kPool=select(Collections.emptyList(),Collections.singletonList(kind),0);
+                LinearLayout tile=u.col();
+                LinearLayout top=u.row();
+                top.addView(u.icon(kindIcon(kind),u.ink,18));
+                top.addView(u.space(8));
+                TextView name=u.text(Planner.label(kind),15,u.ink,true);
+                name.setSingleLine(true);
+                name.setEllipsize(TextUtils.TruncateAt.END);
+                u.weight(top,name);
+                tile.addView(top);
+                tile.addView(u.gap(6));
+                tile.addView(u.text(kPool.isEmpty()?"暂无":kPool.size()+" 题",12.5f,u.muted,false));
+                Runnable openKind=()->{
+                    if(kPool.isEmpty()){a.toast("当前题型暂无题目");return;}
+                    a.start(Planner.group(kPool,a.records(),5,arr(bank,"first"),Collections.emptyList(),System.currentTimeMillis()),Planner.label(kind));
+                };
+                if(u.glass){
+                    Liquid.installAccent(u,tile,0,20,openKind);
+                }else{
+                    tile.setBackground(u.round(u.surface,20));
+                    u.press(tile,openKind);
+                }
+                u.pad(tile,15,13,15,13);
+                row.addView(tile,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1f));
+            }
+            grid.addView(row,MATCH_PARENT,WRAP_CONTENT);
         }
-        l.addView(quick);return a.pageScroll(l);
+        freePanel.addView(grid);
+
+        Runnable renderMode=()->{
+            modeBody.removeAllViews();
+            String m=activeMode[0];
+            if("free".equals(m)){
+                modeBody.addView(freePanel,MATCH_PARENT,WRAP_CONTENT);
+            }else if("draft".equals(m)&&hasDraft){
+                LinearLayout c=u.card();u.pad(c,18,18,18,18);
+                c.addView(u.text("继续上次练习",19,u.ink,true));
+                c.addView(u.gap(6));
+                c.addView(u.text("接续上次尚未完成的「"+draftTitle+"」，保留已答与进度。",14,u.muted,false));
+                c.addView(u.gap(16));
+                TextView go=u.clearButton("继续上次 · "+draftTitle,()->a.resume(false));
+                go.setMinHeight(u.dp(54));go.setTextSize(17f);
+                c.addView(go);
+                modeBody.addView(c,MATCH_PARENT,WRAP_CONTENT);
+            }else if("goal".equals(m)){
+                LinearLayout strip=buildModeStrip(goal,nowMs);
+                if(strip!=null)modeBody.addView(strip,MATCH_PARENT,WRAP_CONTENT);
+            }else if("bedtime".equals(m)){
+                View bed=buildBedtimeCard(nowMs,false);
+                if(bed!=null)modeBody.addView(bed,MATCH_PARENT,WRAP_CONTENT);
+                else if(!todayNewIds.isEmpty()){
+                    LinearLayout c=u.card();u.pad(c,18,18,18,18);
+                    c.addView(u.text("今日新学快刷",19,u.ink,true));
+                    c.addView(u.gap(12));
+                    TextView go=u.clearButton("今日新学全刷 · "+todayNewIds.size()+" 题",()->a.start(todayNewIds,"今日新学快刷"));
+                    go.setMinHeight(u.dp(54));go.setTextSize(17f);
+                    c.addView(go);
+                    modeBody.addView(c,MATCH_PARENT,WRAP_CONTENT);
+                }
+            }else if("groups".equals(m)&&!groups.isEmpty()){
+                LinearLayout tasks=sheet();
+                for(Map.Entry<String,List<JSONObject>> e:groups.entrySet()){
+                    if(tasks.getChildCount()>0)u.rule(tasks,52);
+                    task(tasks,e.getKey(),e.getValue(),answers);
+                }
+                modeBody.addView(tasks,MATCH_PARENT,WRAP_CONTENT);
+            }
+            Practice.cascadeIn(u,modeBody,8,220,24,0);
+        };
+
+        GlassSelect modeSelect=new GlassSelect(a,"练习模式",false)
+                .setMatchTriggerWidth(true)
+                .setNeutralTrigger(true)
+                .setOptions(modeOptions)
+                .setValue("free")
+                .setOnSingleChange(v->{
+                    if(v==null||v.equals(activeMode[0]))return;
+                    activeMode[0]=v;
+                    renderMode.run();
+                });
+
+        l.addView(modeSelect,MATCH_PARENT,WRAP_CONTENT);
+        l.addView(u.gap(14));
+        l.addView(modeBody,MATCH_PARENT,WRAP_CONTENT);
+        renderMode.run();
+        return a.pageScroll(l);
     }
     View settings(){
         JSONObject profile=a.profile();LinearLayout l=a.page("学习计划"),card=u.card();u.pad(card,17,6,17,6);
@@ -1644,9 +2426,8 @@ final class Pages {
         LinearLayout statusCard=u.card();
         LinearLayout head=u.row();
         u.weight(head,u.text("知返·原生",19,u.ink,true));
-        TextView badge=u.text("v"+curName+" ("+curCode+")",12,u.blue,true);
-        badge.setBackground(u.well(12,u.blue));
-        u.pad(badge,9,4,9,4);
+        TextView badge=u.text("v"+curName+" ("+curCode+")",13,u.muted,false);
+        badge.setFontFeatureSettings("tnum");
         head.addView(badge);
         statusCard.addView(head);
         statusCard.addView(u.gap(10));
@@ -1715,7 +2496,7 @@ final class Pages {
                         notesView.setLineSpacing(u.dp(4),1f);
                         body.addView(notesView);
                         body.addView(u.gap(12));
-                        body.addView(u.text("点击「前往下载」将自动解析免登录 APK 直链并交由系统浏览器下载；建议覆盖安装前在「练习偏好与备份」导出学习记录。",13,u.muted,false));
+                        body.addView(u.text("点击「前往下载」将自动解析免登录 APK 直链并交由系统浏览器下载；建议覆盖安装前在「记录与备份」导出学习记录。",13,u.muted,false));
                         ScrollView scroller=new ScrollView(a);
                         scroller.addView(body,MATCH_PARENT,WRAP_CONTENT);
                         boolean[] downloading={false};

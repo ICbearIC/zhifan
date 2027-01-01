@@ -18,9 +18,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Adaptive planner for the shared course and v1 progress formats. Dates are learner-local. */
@@ -30,12 +32,95 @@ public final class Planner {
     private static final int[] INTERVALS = {1, 3, 7, 14, 30};
     private static final double[] LEGACY_STABILITY = {0.5, 1.5, 3.7, 7.5, 15.0, 30.0};
     private static final Pattern CHAPTER_PREFIX = Pattern.compile(
-            "^\\s*第\\s*(?:\\d+|[一二三四五六七八九十百零两]+)\\s*章(?:\\s*[:：·、.．\\-—]\\s*|\\s+|$)");
+            "^\\s*第\\s*(\\d+|[一二三四五六七八九十百零两]+)\\s*章(?:\\s*[:：·、.．\\-—]\\s*|\\s+|$)");
+
+    private static int chineseDigit(char c) {
+        switch (c) {
+            case '零': return 0;
+            case '一': return 1;
+            case '二': case '两': return 2;
+            case '三': return 3;
+            case '四': return 4;
+            case '五': return 5;
+            case '六': return 6;
+            case '七': return 7;
+            case '八': return 8;
+            case '九': return 9;
+            default: return -1;
+        }
+    }
+
+    private static int parseChapterNum(String token) {
+        if (token == null || token.isEmpty()) return -1;
+        if (Character.isDigit(token.charAt(0))) {
+            try {
+                int v = Integer.parseInt(token);
+                return v > 0 ? v : -1;
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+        }
+        boolean hasUnit = false;
+        int total = 0, current = 0;
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            if (c == '百') {
+                hasUnit = true;
+                total += (current == 0 ? 1 : current) * 100;
+                current = 0;
+            } else if (c == '十') {
+                hasUnit = true;
+                total += (current == 0 ? 1 : current) * 10;
+                current = 0;
+            } else {
+                int d = chineseDigit(c);
+                if (d < 0) return -1;
+                current = d;
+            }
+        }
+        if (hasUnit) {
+            int result = total + current;
+            return result > 0 ? result : -1;
+        }
+        if (token.length() == 1) return current > 0 ? current : -1;
+        int positional = 0;
+        for (int i = 0; i < token.length(); i++) {
+            int d = chineseDigit(token.charAt(i));
+            if (d < 0) return -1;
+            positional = positional * 10 + d;
+        }
+        return positional > 0 ? positional : -1;
+    }
+
+    public static String chapterTag(int ch, String rawTitle) {
+        String trimmed = rawTitle == null ? "" : rawTitle.trim();
+        Matcher m = CHAPTER_PREFIX.matcher(trimmed);
+        int displayCh = ch;
+        if (m.find()) {
+            int parsed = parseChapterNum(m.group(1));
+            if (parsed > 0) displayCh = parsed;
+        }
+        return "第 " + displayCh + " 章";
+    }
+
+    public static String chapterTag(JSONObject bank, int ch) {
+        JSONArray topics = bank == null ? null : bank.optJSONArray("topics");
+        String rawTitle = topics != null && ch >= 1 && ch <= topics.length() ? topics.optString(ch - 1) : "";
+        return chapterTag(ch, rawTitle);
+    }
 
     public static String chapterLabel(int ch, String rawTitle, String sep) {
-        String clean = rawTitle == null ? "" : CHAPTER_PREFIX.matcher(rawTitle.trim()).replaceFirst("").trim();
-        if (clean.isEmpty()) return "第 " + ch + " 章";
-        return "第 " + ch + " 章" + (sep == null ? " " : sep) + clean;
+        String trimmed = rawTitle == null ? "" : rawTitle.trim();
+        Matcher m = CHAPTER_PREFIX.matcher(trimmed);
+        int displayCh = ch;
+        String clean = trimmed;
+        if (m.find()) {
+            int parsed = parseChapterNum(m.group(1));
+            if (parsed > 0) displayCh = parsed;
+            clean = trimmed.substring(m.end()).trim();
+        }
+        if (clean.isEmpty()) return "第 " + displayCh + " 章";
+        return "第 " + displayCh + " 章" + (sep == null ? " " : sep) + clean;
     }
 
     public static String formatCountdown(long remainingMs) {
@@ -1447,5 +1532,178 @@ public final class Planner {
         }
         ids.sort(Comparator.comparingDouble((String id) -> scores.get(id)).reversed().thenComparing(id -> id));
         return ids.size() > limit ? new ArrayList<>(ids.subList(0, limit)) : ids;
+    }
+
+    public static final int WRONG_GRADUATE_STREAK = 2;
+
+    public static JSONObject wrongBook(JSONObject state) {
+        if (state == null) return new JSONObject();
+        JSONObject wb = state.optJSONObject("wrongBook");
+        if (wb == null) {
+            wb = new JSONObject();
+            try { state.put("wrongBook", wb); } catch (JSONException ignored) {}
+        }
+        return wb;
+    }
+
+    public static boolean seedWrongBook(JSONObject state, Collection<String> validIds, long now) {
+        if (state == null || state.optBoolean("wrongSeeded")) return false;
+        JSONObject wb = wrongBook(state);
+        JSONObject records = state.optJSONObject("records");
+        if (records != null && validIds != null) {
+            Iterator<String> keys = records.keys();
+            while (keys.hasNext()) {
+                String id = keys.next();
+                if (!validIds.contains(id) || wb.has(id)) continue;
+                JSONObject r = records.optJSONObject(id);
+                if (r == null) continue;
+                int rating = r.optInt("rating", 2);
+                int misses = r.optInt("misses", 0);
+                if (rating == 0 || (misses > 0 && rating < 2)) {
+                    try {
+                        JSONObject entry = new JSONObject()
+                                .put("streak", 0)
+                                .put("mastered", false)
+                                .put("misses", Math.max(1, misses))
+                                .put("lastWrong", Math.max(0L, r.optLong("lastMiss", r.optLong("time", now))));
+                        wb.put(id, entry);
+                    } catch (JSONException ignored) {}
+                }
+            }
+        }
+        try { state.put("wrongSeeded", true); } catch (JSONException ignored) {}
+        return true;
+    }
+
+    public static void updateWrongBook(JSONObject state, String id, int rating, boolean assisted, boolean autoRemove, long now) {
+        if (state == null || id == null || id.isEmpty()) return;
+        JSONObject wb = wrongBook(state);
+        try {
+            if (rating == 0) {
+                JSONObject e = wb.optJSONObject(id);
+                if (e == null) e = new JSONObject();
+                e.put("misses", Math.max(0, e.optInt("misses", 0)) + 1);
+                e.put("streak", 0);
+                e.put("mastered", false);
+                e.put("lastWrong", Math.max(0L, now));
+                wb.put(id, e);
+            } else if (rating == 1) {
+                JSONObject e = wb.optJSONObject(id);
+                if (e != null) {
+                    e.put("streak", 0);
+                    e.put("mastered", false);
+                }
+            } else if (rating == 2) {
+                JSONObject e = wb.optJSONObject(id);
+                if (e != null && !assisted) {
+                    int nextStreak = Math.min(WRONG_GRADUATE_STREAK, Math.max(0, e.optInt("streak", 0)) + 1);
+                    if (nextStreak >= WRONG_GRADUATE_STREAK) {
+                        if (autoRemove) {
+                            wb.remove(id);
+                        } else {
+                            e.put("streak", WRONG_GRADUATE_STREAK);
+                            e.put("mastered", true);
+                        }
+                    } else {
+                        e.put("streak", nextStreak);
+                        e.put("mastered", false);
+                    }
+                }
+            }
+        } catch (JSONException ignored) {}
+    }
+
+    public static int pruneMasteredWrong(JSONObject state) {
+        if (state == null) return 0;
+        JSONObject wb = state.optJSONObject("wrongBook");
+        if (wb == null) return 0;
+        List<String> remove = new ArrayList<>();
+        Iterator<String> keys = wb.keys();
+        while (keys.hasNext()) {
+            String id = keys.next();
+            JSONObject e = wb.optJSONObject(id);
+            if (e != null && e.optBoolean("mastered")) remove.add(id);
+        }
+        for (String id : remove) wb.remove(id);
+        return remove.size();
+    }
+
+    public static boolean removeWrong(JSONObject state, String id) {
+        if (state == null || id == null || id.isEmpty()) return false;
+        JSONObject wb = state.optJSONObject("wrongBook");
+        if (wb == null || !wb.has(id)) return false;
+        wb.remove(id);
+        return true;
+    }
+
+    public static void resetWrongItem(JSONObject state, String id, long now) {
+        if (state == null || id == null || id.isEmpty()) return;
+        JSONObject wb = state.optJSONObject("wrongBook");
+        if (wb == null) return;
+        JSONObject e = wb.optJSONObject(id);
+        if (e == null) return;
+        try {
+            e.put("streak", 0);
+            e.put("mastered", false);
+            e.put("lastWrong", Math.max(0L, now));
+        } catch (JSONException ignored) {}
+    }
+
+    public static List<String> wrongIds(JSONObject state, Collection<String> validIds, boolean masteredOnly, boolean includeFuzzy) {
+        if (state == null || validIds == null || validIds.isEmpty()) return Collections.emptyList();
+        JSONObject wb = state.optJSONObject("wrongBook");
+        JSONObject records = state.optJSONObject("records");
+        List<String> wbIds = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        if (wb != null) {
+            Iterator<String> keys = wb.keys();
+            while (keys.hasNext()) {
+                String id = keys.next();
+                if (!validIds.contains(id)) continue;
+                JSONObject e = wb.optJSONObject(id);
+                if (e == null) continue;
+                boolean mastered = e.optBoolean("mastered");
+                if (masteredOnly ? mastered : !mastered) {
+                    wbIds.add(id);
+                    seen.add(id);
+                }
+            }
+        }
+        final JSONObject wbRef = wb;
+        wbIds.sort((aId, bId) -> {
+            JSONObject ea = wbRef == null ? null : wbRef.optJSONObject(aId);
+            JSONObject eb = wbRef == null ? null : wbRef.optJSONObject(bId);
+            long ta = ea == null ? 0L : ea.optLong("lastWrong", 0L);
+            long tb = eb == null ? 0L : eb.optLong("lastWrong", 0L);
+            int c = Long.compare(tb, ta);
+            if (c != 0) return c;
+            int ma = ea == null ? 0 : ea.optInt("misses", 0);
+            int mb = eb == null ? 0 : eb.optInt("misses", 0);
+            c = Integer.compare(mb, ma);
+            return c != 0 ? c : aId.compareTo(bId);
+        });
+        if (masteredOnly || !includeFuzzy || records == null) return wbIds;
+
+        List<String> fuzzyIds = new ArrayList<>();
+        Iterator<String> rKeys = records.keys();
+        while (rKeys.hasNext()) {
+            String id = rKeys.next();
+            if (!validIds.contains(id) || seen.contains(id)) continue;
+            JSONObject r = records.optJSONObject(id);
+            if (r != null && r.optInt("rating", 2) == 1) {
+                fuzzyIds.add(id);
+            }
+        }
+        final JSONObject recRef = records;
+        fuzzyIds.sort((aId, bId) -> {
+            JSONObject ra = recRef.optJSONObject(aId);
+            JSONObject rb = recRef.optJSONObject(bId);
+            long ta = ra == null ? 0L : ra.optLong("time", 0L);
+            long tb = rb == null ? 0L : rb.optLong("time", 0L);
+            int c = Long.compare(tb, ta);
+            return c != 0 ? c : aId.compareTo(bId);
+        });
+        wbIds.addAll(fuzzyIds);
+        return wbIds;
     }
 }

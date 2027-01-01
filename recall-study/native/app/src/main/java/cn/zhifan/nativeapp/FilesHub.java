@@ -128,6 +128,20 @@ final class FilesHub {
         }
         return total;
     }
+    /** Writes lean bank JSON without imageIndex and without touching bank-images/<id>/. */
+    static JSONObject saveLocalBankMetadataOnly(Context ctx,JSONObject data)throws Exception{
+        String id=data.optString("id");
+        if(!isValidCourseId(id))throw new IllegalArgumentException("课程 ID 无效");
+        BankIO.checkSize(data,0L);
+        JSONObject lean=new JSONObject();
+        for(Iterator<String> it=data.keys();it.hasNext();){
+            String key=it.next();
+            if("images".equals(key)||"imageIndex".equals(key)||"photoSet".equals(key))continue;
+            lean.put(key,data.get(key));
+        }
+        writeJsonAtomic(bankFile(ctx,id),lean);
+        return lean;
+    }
     /** Stores text metadata in bank-<id>.json and decoded image binaries under bank-images/<id>/*.bin. */
     static JSONObject saveLocalBank(Context ctx,JSONObject data)throws Exception{
         String id=data.optString("id");
@@ -311,6 +325,7 @@ final class FilesHub {
             List<String> inboxImported=importExternalInbox(a,bundledId);
             if(!inboxImported.isEmpty()){
                 inboxIds.addAll(inboxImported);
+                if(a.authStore!=null)for(String cid:inboxImported){a.authStore.markBankDirty(cid);a.authStore.setCloudExcluded(cid,false);}
                 if(targetId.isEmpty()||targetId.equals(bundledId)){
                     targetId=inboxImported.contains("energy-storage")?"energy-storage":inboxImported.get(0);
                 }
@@ -352,7 +367,9 @@ final class FilesHub {
         if(id.equals(bundledId)){a.toast("请使用独立的课程 ID，内置示例保持原样");return;}
         work(()->saveLocalBank(a,data),lean->{
             a.prefs.edit().putString("course."+id,lean.optString("title")).putString("selected",id).apply();
+            if(a.authStore!=null){a.authStore.markBankDirty(id);a.authStore.setCloudExcluded(id,false);}
             preview=null;importNotice="";a.activate(lean,true);a.toast("已导入 "+count(lean)+" 道题");
+            if(a.syncEngine!=null)a.syncEngine.scheduleAutoSync(false);
         });
     }
     int count(JSONObject data){return data==null?0:arr(data,"cards").length()+arr(data,"quiz").length();}
@@ -421,13 +438,40 @@ final class FilesHub {
     View banks(){
         Ui u=a.u;LinearLayout l=a.page("我的题库"),s=u.card();
         LinearLayout list=u.col();s.addView(list);
+        Map<String,TextView> subViews=new LinkedHashMap<>();
         TreeMap<String,?> keys=new TreeMap<>(a.prefs.getAll());
-        for(String key:keys.keySet())if(key.startsWith("course."))courseRow(list,key.substring(7),a.prefs.getString(key,""),false);
-        courseRow(list,bundledId,bundledTitle,true);
+        for(String key:keys.keySet())if(key.startsWith("course."))courseRow(list,key.substring(7),a.prefs.getString(key,""),false,subViews);
+        courseRow(list,bundledId,bundledTitle,true,subViews);
+        Runnable refreshSubs=()->{
+            for(Map.Entry<String,TextView> e:subViews.entrySet()){
+                e.getValue().setText(courseSubtitle(e.getKey(),false));
+            }
+        };
+        list.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            @Override public void onViewAttachedToWindow(View v){
+                if(a.syncEngine!=null){
+                    a.syncEngine.observeImageProgress(refreshSubs);
+                    a.syncEngine.resumePendingImageDownloads();
+                }
+                refreshSubs.run();
+            }
+            @Override public void onViewDetachedFromWindow(View v){
+                if(a.syncEngine!=null)a.syncEngine.unobserveImageProgress(refreshSubs);
+            }
+        });
         l.addView(s);
-        TextView tip=u.text("长按题库可重命名、导出或删除",12,u.muted,false);
+        TextView tip=u.text("长按题库可重命名、同步、导出或删除",12,u.muted,false);
         u.pad(tip,6,8,6,0);
         l.addView(tip);
+        if(a.authStore!=null&&a.authStore.isSignedIn()){
+            LinearLayout cloudHost=u.col();
+            cloudHost.setClipChildren(false);cloudHost.setClipToPadding(false);
+            l.addView(cloudHost);
+            renderCloudCourses(cloudHost);
+            if(a.syncEngine!=null)a.syncEngine.refreshCloudCoursesAsync(()->{
+                if(cloudHost.isAttachedToWindow())renderCloudCourses(cloudHost);
+            });
+        }
         l.addView(u.gap(14));s=u.card();
         s.addView(u.text("添加新课程题库",19,u.ink,true));s.addView(u.gap(7));
         s.addView(u.text("不用懂技术或配 API：把讲义发给豆包 / DeepSeek / Kimi，复制结果回来一键导入。",14,u.muted,false));
@@ -454,7 +498,14 @@ final class FilesHub {
         LinearLayout.LayoutParams apiLp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
         apiLp.leftMargin=-u.dp(8);apiLp.rightMargin=-u.dp(8);
         s.addView(apiRow,apiLp);
-        l.addView(s);l.addView(u.gap(17));l.addView(u.button("导出当前题库（含图）",false,()->{exportTargetId=null;pick(EXPORT);}));l.addView(u.gap(8));
+        l.addView(s);l.addView(u.gap(17));l.addView(u.button("导出当前题库（含图）",false,()->{
+            if(a.authStore!=null&&a.authStore.hasPendingImages(a.courseId())){
+                a.toast("该题库图片正在后台下载中，完成后即可导出含图文件");
+                if(a.syncEngine!=null)a.syncEngine.resumePendingImageDownloads();
+                return;
+            }
+            exportTargetId=null;pick(EXPORT);
+        }));l.addView(u.gap(8));
         l.addView(u.button("下载标准 JSON 模板",false,()->pick(TEMPLATE)));return a.pageScroll(l);
     }
     void pasteOrPromptImport(){
@@ -500,16 +551,167 @@ final class FilesHub {
                 ||lower.endsWith(".jpeg")||lower.endsWith(".webp")||lower.endsWith(".ppt")
                 ||lower.endsWith(".pptx")||lower.endsWith(".doc")||lower.endsWith(".docx");
     }
+    private void renderCloudCourses(LinearLayout host){
+        host.removeAllViews();
+        if(a.authStore==null||!a.authStore.isSignedIn())return;
+        JSONArray cached=a.authStore.cachedCloudCourses();
+        List<JSONObject> remoteOnly=new ArrayList<>();
+        for(int i=0;i<cached.length();i++){
+            JSONObject item=cached.optJSONObject(i);
+            if(item==null)continue;
+            String cid=item.optString("courseId","");
+            if(cid.isEmpty()||cid.equals(bundledId)||a.prefs.contains("course."+cid))continue;
+            remoteOnly.add(item);
+        }
+        if(remoteOnly.isEmpty())return;
+        Ui u=a.u;
+        host.addView(u.gap(14));
+        LinearLayout card=u.card();
+        card.addView(u.text("云端题库",17,u.ink,true));
+        card.addView(u.gap(4));
+        card.addView(u.text("点击下载到本机（含图片与学习记录），长按可删除云端备份",12.5f,u.muted,false));
+        card.addView(u.gap(8));
+        LinearLayout list=u.col();
+        for(int i=0;i<remoteOnly.size();i++){
+            JSONObject item=remoteOnly.get(i);
+            if(i>0)u.rule(list,0);
+            String cid=item.optString("courseId","");
+            String title=item.optString("title",cid);
+            int qCnt=item.optInt("questionCount",0);
+            int imgCnt=item.optInt("imageCount",0);
+            LinearLayout r=u.row();r.setGravity(Gravity.CENTER_VERTICAL);
+            u.pad(r,8,12,8,12);
+            LinearLayout t=u.col();
+            t.addView(u.text(title,16,u.ink,true));
+            t.addView(u.gap(4));
+            t.addView(u.text(qCnt+" 题  ·  "+imgCnt+" 张图  ·  未下载",13,u.muted,false));
+            u.weight(r,t);
+            r.addView(u.icon("download",u.blue,18));
+            Liquid.installGhost(u,r,16,0,2,()->downloadCloudCourse(cid,title));
+            r.setLongClickable(true);
+            r.setOnLongClickListener(v->{
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                new GlassSheet(a).setTitle(title)
+                        .setItems(new String[]{"下载到本机","从云端删除"},(d,w)->{
+                            if(w==0)downloadCloudCourse(cid,title);
+                            else confirmDeleteCloudBackup(cid,title,false,()->{if(host.isAttachedToWindow())renderCloudCourses(host);});
+                        }).show();
+                return true;
+            });
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin=-u.dp(8);lp.rightMargin=-u.dp(8);
+            list.addView(r,lp);
+        }
+        card.addView(list);
+        host.addView(card);
+    }
+    private TextView[] showProgressDialog(Dialog[] outDialog,String initialText){
+        Ui u=a.u;
+        Dialog d=new Dialog(a);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel=u.col();panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        u.pad(panel,20,22,20,22);
+        ProgressBar spinner=new ProgressBar(a);
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(u.blue));
+        panel.addView(spinner,u.dp(34),u.dp(34));
+        panel.addView(u.gap(14));
+        TextView label=u.text(initialText,15,u.ink,true);
+        label.setGravity(Gravity.CENTER);
+        panel.addView(label);
+        GlassSheet.present(d,u,panel,false);
+        outDialog[0]=d;
+        return new TextView[]{label};
+    }
+    void uploadCourseWithProgress(String id,String title){
+        Dialog[] dialogHolder=new Dialog[1];
+        TextView[] label=showProgressDialog(dialogHolder,"准备同步「"+title+"」...");
+        a.syncEngine.uploadCourseNowAsync(id,step->{
+            if(label[0]!=null)label[0].setText(step);
+        },res->{
+            if(dialogHolder[0]!=null&&dialogHolder[0].isShowing())dialogHolder[0].dismiss();
+            a.toast(res.message);
+            a.invalidateTabs();
+            a.refreshTopPage();
+        });
+    }
+    void downloadCloudCourse(String id,String title){
+        Dialog[] dialogHolder=new Dialog[1];
+        TextView[] label=showProgressDialog(dialogHolder,"正在下载「"+title+"」...");
+        a.syncEngine.downloadCloudCourseAsync(id,step->{
+            if(label[0]!=null)label[0].setText(step);
+        },res->{
+            if(dialogHolder[0]!=null&&dialogHolder[0].isShowing())dialogHolder[0].dismiss();
+            a.toast(res.message);
+            a.invalidateTabs();
+            a.refreshTopPage();
+        });
+    }
+    void confirmDeleteCloudBackup(String id,String title,boolean hasLocal,Runnable onDeleted){
+        String msg=hasLocal
+                ?"将从云端删除「"+title+"」及不再被引用的云端图片以释放空间。\n本机题库与学习记录完整保留，且不再自动上传此题库（需要时可长按选择「上传到云端」）。"
+                :"确定从云端删除「"+title+"」及不再被引用的云端图片吗？删除后其他设备将无法再下载此题库。";
+        new GlassSheet(a).setTitle("删除云端备份？")
+                .setMessage(msg)
+                .setNegativeButton("取消",null)
+                .setPositiveButton("确认删除",(d,w)->{
+                    Dialog[] dialogHolder=new Dialog[1];
+                    showProgressDialog(dialogHolder,"正在删除云端备份...");
+                    a.syncEngine.deleteCloudCourseAsync(id,res->{
+                        if(dialogHolder[0]!=null&&dialogHolder[0].isShowing())dialogHolder[0].dismiss();
+                        a.toast(res.message);
+                        a.invalidateTabs();
+                        if(onDeleted!=null)onDeleted.run();
+                        else a.refreshTopPage();
+                    });
+                }).show();
+    }
+    private String courseSubtitle(String id,boolean builtin){
+        if(builtin)return "内置示例";
+        if(a.syncEngine!=null&&a.syncEngine.isDownloadingImages(id)){
+            return "本机题库 · "+a.syncEngine.imageDownloadProgress(id);
+        }
+        if(a.authStore!=null&&a.authStore.hasPendingImages(id)){
+            return "本机题库 · 图片待后台下载";
+        }
+        if(a.authStore!=null&&a.authStore.isSignedIn()){
+            if(a.authStore.isCloudExcluded(id))return "本机题库 · 仅本机（不同步）";
+            if(a.authStore.dirtyBanks().contains(id))return "本机题库 · 待同步";
+            if(!a.authStore.bankContentHash(id).isEmpty()||a.authStore.hasCloudCourse(id))return "本机题库 · 已同步云端";
+            return "本机题库 · 仅本机";
+        }
+        return "本机题库";
+    }
+    List<String[]> listLocalBanks(){
+        List<String[]> list=new ArrayList<>();
+        TreeMap<String,?> keys=new TreeMap<>(a.prefs.getAll());
+        for(String key:keys.keySet()){
+            if(key.startsWith("course.")){
+                String id=key.substring(7);
+                String title=a.prefs.getString(key,"");
+                if(!id.isEmpty())list.add(new String[]{id,title.isEmpty()?id:title});
+            }
+        }
+        if(bundledId!=null&&!bundledId.isEmpty()){
+            list.add(new String[]{bundledId,bundledTitle==null||bundledTitle.isEmpty()?bundledId:bundledTitle});
+        }
+        return list;
+    }
     void courseRow(LinearLayout list,String id,String title,boolean builtin){
+        courseRow(list,id,title,builtin,null);
+    }
+    void courseRow(LinearLayout list,String id,String title,boolean builtin,Map<String,TextView> subViews){
         Ui u=a.u;if(list.getChildCount()>0)u.rule(list,0);
         LinearLayout r=u.row();r.setGravity(Gravity.CENTER_VERTICAL);
         u.pad(r,8,12,8,12);
         boolean active=id.equals(a.courseId());LinearLayout t=u.col();
-        t.addView(u.text(title,17,u.ink,true));t.addView(u.gap(5));t.addView(u.text(builtin?"内置示例":"本机题库",13,u.muted,false));
+        t.addView(u.text(title,17,u.ink,true));t.addView(u.gap(5));
+        TextView subView=u.text(courseSubtitle(id,builtin),13,u.muted,false);
+        if(!builtin&&subViews!=null)subViews.put(id,subView);
+        t.addView(subView);
         u.weight(r,t);
         if(active){
             TextView badge=u.text("使用中",12,u.blue,true);
-            badge.setBackground(u.well(12,u.blue));
+            Liquid.installBadge(u,badge,u.blue,12);
             u.pad(badge,9,4,9,4);
             r.addView(badge);
             r.addView(u.space(8));
@@ -531,8 +733,25 @@ final class FilesHub {
         List<String> labels=new ArrayList<>();
         List<Runnable> actions=new ArrayList<>();
         if(!active){labels.add("切换至此题库");actions.add(()->load(id));}
+        if(!builtin&&a.authStore!=null&&a.authStore.isSignedIn()){
+            boolean inCloud=!a.authStore.bankContentHash(id).isEmpty()||a.authStore.hasCloudCourse(id);
+            boolean excluded=a.authStore.isCloudExcluded(id);
+            labels.add((excluded||!inCloud)?"上传到云端":"立即同步到云端");
+            actions.add(()->uploadCourseWithProgress(id,title));
+            if(inCloud){
+                labels.add("仅删除云端备份");
+                actions.add(()->confirmDeleteCloudBackup(id,title,true,null));
+            }
+        }
         if(!builtin){labels.add("重命名");actions.add(()->promptRename(id,title));}
-        labels.add("导出题库（含图）");actions.add(()->{exportTargetId=id;pick(EXPORT);});
+        labels.add("导出题库（含图）");actions.add(()->{
+            if(!builtin&&a.authStore!=null&&a.authStore.hasPendingImages(id)){
+                a.toast("该题库图片正在后台下载中，完成后即可导出含图文件");
+                if(a.syncEngine!=null)a.syncEngine.resumePendingImageDownloads();
+                return;
+            }
+            exportTargetId=id;pick(EXPORT);
+        });
         if(!builtin){labels.add("删除题库");actions.add(()->confirmDelete(id,title));}
         new GlassSheet(a).setTitle(title)
                 .setItems(labels.toArray(new String[0]),(d,w)->actions.get(w).run())
@@ -567,18 +786,22 @@ final class FilesHub {
     void renameCourse(String id,String newTitle){
         work(()->renameLocalBank(a,id,bundledId,newTitle),ok->{
             if(!ok){a.toast("重命名未完成");return;}
+            if(a.authStore!=null)a.authStore.markBankDirty(id);
             if(id.equals(a.courseId())&&a.bank!=null){
                 set(a.bank,"title",newTitle);
                 a.invalidateTabs();
             }
             a.refreshTopPage();
             a.toast("已重命名为「"+newTitle+"」");
+            if(a.syncEngine!=null)a.syncEngine.scheduleAutoSync(false);
         });
     }
     void confirmDelete(String id,String title){
         if(id==null||id.isEmpty()||id.equals(bundledId))return;
         Ui u=a.u;
         boolean active=id.equals(a.courseId());
+        boolean hasCloud=a.authStore!=null&&a.authStore.isSignedIn()
+                &&(!a.authStore.bankContentHash(id).isEmpty()||a.authStore.hasCloudCourse(id));
         LinearLayout box=u.col();u.pad(box,4,4,4,8);
         String msg="确定删除「"+title+"」吗？删除后需重新导入题库文件才能使用。"
                 +(active?"\n当前正在使用该题库，删除后将自动切换至其他可用题库。":"");
@@ -587,17 +810,37 @@ final class FilesHub {
         Switch clearBox=GlassSheet.preference(u,"同时清除本机学习记录、收藏与计划",true);
         clearBox.setTextSize(14);
         box.addView(clearBox);
+        Switch cloudBox=null;
+        if(hasCloud){
+            box.addView(u.gap(4));
+            cloudBox=GlassSheet.preference(u,"同时删除云端题库备份",false);
+            cloudBox.setTextSize(14);
+            box.addView(cloudBox);
+        }
+        final Switch finalCloudBox=cloudBox;
         new GlassSheet(a).setTitle("删除题库").setView(box)
                 .setNegativeButton("取消",null)
-                .setPositiveButton("确认删除",(d,w)->deleteCourse(id,title,clearBox.isChecked()))
+                .setPositiveButton("确认删除",(d,w)->deleteCourse(id,title,clearBox.isChecked(),finalCloudBox!=null&&finalCloudBox.isChecked()))
                 .show();
     }
     void deleteCourse(String id,String title,boolean clearProgress){
+        deleteCourse(id,title,clearProgress,false);
+    }
+    void deleteCourse(String id,String title,boolean clearProgress,boolean deleteCloud){
         if(!isValidCourseId(id)||id.equals(bundledId)){a.toast("内置示例不可删除");return;}
+        if(a.syncEngine!=null)a.syncEngine.cancelImageDownload(id);
         final boolean wasActive=id.equals(a.courseId());
         work(()->deleteLocalBank(a,id,bundledId,clearProgress),ok->{
             if(!ok)return;
+            if(a.authStore!=null)a.authStore.clearCourseLocalSync(id,clearProgress);
             a.toast("已删除「"+title+"」");
+            if(deleteCloud&&a.syncEngine!=null){
+                a.syncEngine.deleteCloudCourseAsync(id,res->{
+                    a.toast(res.message);
+                    a.invalidateTabs();
+                    a.refreshTopPage();
+                });
+            }
             if(wasActive){
                 String next=pickFallbackCourse(a.prefs,bundledId,id);
                 load(next);
@@ -607,26 +850,34 @@ final class FilesHub {
         });
     }
     View backups(){
-        Ui u=a.u;LinearLayout l=a.page("练习偏好与备份"),card=u.card();
-        LinearLayout heading=u.row();
-        u.weight(heading,u.text("答对反馈",19,u.ink,true));
-        heading.addView(u.text(android.animation.ValueAnimator.areAnimatorsEnabled()?"点选预览":"系统动画已关闭",13,u.muted,false));
-        card.addView(heading);card.addView(u.gap(14));
-        card.addView(feedbackOptions());
-        l.addView(card);l.addView(u.gap(18));card=u.card();
+        Ui u=a.u;LinearLayout l=a.page("记录与备份"),card=u.card();
         card.addView(u.text("学习记录",19,u.ink,true));card.addView(u.gap(8));
         card.addView(u.text(a.bank.optString("title")+"  ·  已练 "+a.records().length()+" 题",15,u.blue,false));card.addView(u.gap(11));
         card.addView(u.text("记录保存在本机，包含进度、计划、收藏和回顾日历。旧版用户可先在原应用导出记录，再在这里导入。同一门课只需迁移一次。",15,u.muted,false));card.addView(u.gap(18));
         LinearLayout row=u.row();u.weight(row,u.clearButton("导出记录",()->pick(PROGRESS)));row.addView(u.space(10));u.weight(row,u.button("导入记录",false,()->pick(RECORDS)));
         card.addView(row);l.addView(card);l.addView(u.gap(18));l.addView(u.text("知返·原生   "+Updater.currentVersionName(a)+"   ·   离线使用",14,u.muted,false));return a.pageScroll(l);
     }
-    private View feedbackOptions(){
-        return new SegmentedGlass(a.u,AnswerFeedback.Style.values());
+    View feedbackOptions(){
+        AnswerFeedback.Style[] styles=AnswerFeedback.Style.values();
+        String[] titles=new String[styles.length];
+        AnswerFeedback.Style current=a.feedback.choice();
+        int initial=0;
+        for(int i=0;i<styles.length;i++){
+            titles[i]=styles[i].title;
+            if(styles[i]==current)initial=i;
+        }
+        return segmentedOptions(titles,initial,idx->{
+            a.prefs.edit().putString(AnswerFeedback.KEY,styles[idx].name()).apply();
+            a.feedback.play(null);
+        });
+    }
+    View segmentedOptions(String[] titles,int initialIndex,java.util.function.IntConsumer onSelect){
+        return new SegmentedGlass(a.u,titles,initialIndex,onSelect);
     }
     /** Translucent segmented control with a spring-driven Liquid Glass thumb matching ButtonLens press physics. */
     private final class SegmentedGlass extends FrameLayout {
         private final Ui u;
-        private final AnswerFeedback.Style[] styles;
+        private final int count;
         private final View thumb;
         private final Liquid thumbLiquid;
         private final TextView[] labels;
@@ -642,10 +893,11 @@ final class FilesHub {
         private long lastFrame;
         private int selectedIndex;
         private int slotWidth;
-        SegmentedGlass(Ui u,AnswerFeedback.Style[] styles){
+        SegmentedGlass(Ui u,String[] titles,int initialIndex,java.util.function.IntConsumer onSelect){
             super(a);
             this.u=u;
-            this.styles=styles;
+            this.count=titles.length;
+            this.selectedIndex=Math.max(0,Math.min(titles.length-1,initialIndex));
             slop=ViewConfiguration.get(a).getScaledTouchSlop();
             setBackground(u.well(27));
             u.pad(this,4,4,4,4);
@@ -665,19 +917,16 @@ final class FilesHub {
             addView(thumb,new LayoutParams(0,u.dp(48),Gravity.START|Gravity.CENTER_VERTICAL));
 
             LinearLayout row=u.row();
-            labels=new TextView[styles.length];
-            AnswerFeedback.Style current=a.feedback.choice();
-            for(int i=0;i<styles.length;i++){
-                if(styles[i]==current)selectedIndex=i;
+            labels=new TextView[titles.length];
+            for(int i=0;i<titles.length;i++){
                 final int idx=i;
-                TextView option=u.text(styles[i].title,16,u.muted,true);
+                TextView option=u.text(titles[i],16,u.muted,true);
                 option.setGravity(Gravity.CENTER);
                 option.setMinHeight(u.dp(48));
                 option.setFocusable(true);
                 option.setOnClickListener(v->{
-                    a.prefs.edit().putString(AnswerFeedback.KEY,styles[idx].name()).apply();
                     select(idx,true);
-                    a.feedback.play(null);
+                    if(onSelect!=null)onSelect.accept(idx);
                 });
                 labels[i]=option;
                 u.weight(row,option);
@@ -751,7 +1000,7 @@ final class FilesHub {
                     pointer=-1;
                     if(!lost&&wasDragging&&slotWidth>0){
                         float local=fingerX-getPaddingLeft();
-                        int dest=Math.max(0,Math.min(styles.length-1,(int)(local/slotWidth)));
+                        int dest=Math.max(0,Math.min(count-1,(int)(local/slotWidth)));
                         if(dest!=selectedIndex){
                             sweepRight=dest>selectedIndex;
                             labels[dest].performClick();
@@ -807,7 +1056,7 @@ final class FilesHub {
             double dt=lastFrame==0?1.0/60:Math.min(1.0/30,Math.max(0,(now-lastFrame)*1e-9));
             lastFrame=now;
             double target=dragging&&slotWidth>0
-                    ?Math.max(0,Math.min((styles.length-1)*slotWidth,fingerX-getPaddingLeft()-slotWidth*.5f))
+                    ?Math.max(0,Math.min((count-1)*slotWidth,fingerX-getPaddingLeft()-slotWidth*.5f))
                     :selectedIndex*slotWidth;
             boolean moving=posSpring.step(target,dragging?34:24,dragging?.84:.70,dt);
             boolean pressing=pressure.step(held?1:0,held?28:23,held?.72:.58,dt);
@@ -850,7 +1099,7 @@ final class FilesHub {
         @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
             super.onLayout(changed,l,t,r,b);
             int inner=Math.max(0,r-l-getPaddingLeft()-getPaddingRight());
-            int w=styles.length==0?0:inner/styles.length;
+            int w=count==0?0:inner/count;
             if(w!=slotWidth&&w>0){
                 slotWidth=w;
                 LayoutParams lp=(LayoutParams)thumb.getLayoutParams();

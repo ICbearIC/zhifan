@@ -650,9 +650,11 @@ final class Recap {
         u.weight(header,u.text(heading,17,u.ink,true));
         String badgeText=done?"计划已完成":rows.isEmpty()?"未练习":"已练 "+rows.size()+" 题";
         int badgeColor=done?u.green:rows.isEmpty()?u.muted:u.blue;
-        TextView badge=u.text(badgeText,12,badgeColor,true);
-        u.pad(badge,10,4,10,4);
-        badge.setBackground(u.well(14,rows.isEmpty()?0:badgeColor));
+        TextView badge=u.text(badgeText,12,badgeColor,!rows.isEmpty());
+        if(!rows.isEmpty()){
+            Liquid.installBadge(u,badge,badgeColor,14);
+            u.pad(badge,10,4,10,4);
+        }
         header.addView(badge);
         box.addView(header);
 
@@ -963,10 +965,7 @@ final class Recap {
                 pill.setGravity(Gravity.CENTER);
                 pill.setMinWidth(u.dp(48));
                 pill.setFontFeatureSettings("tnum");
-                android.graphics.drawable.GradientDrawable pillBg=u.well(14,chColor);
-                pill.setBackground(pillBg);
-                if(pillBg instanceof Surface)((Surface)pillBg).bind(pill);
-                u.floatView(pill,u.dark?1.5f:2.2f);
+                Liquid.installBadge(u,pill,chColor,14);
                 u.pad(pill,10,4,10,4);
                 line.addView(pill);
                 line.addView(u.space(8));
@@ -1489,15 +1488,15 @@ final class Recap {
             sec+=item.optInt("sec",q==null?0:Planner.cost(q));
         }
         String minsLabel=items.length()==0?"0 分钟":"约 "+Math.max(1,Math.round(sec/60f))+" 分钟";
-        String[] badges={dateLabel(date.toString()),minsLabel,items.length()+" 题"};
-        for (int i=0;i<badges.length;i++) {
-            if (i>0) meta.addView(u.space(7));
-            boolean highlight=i==2;
-            TextView tag=u.text(badges[i],12,highlight?u.blue:u.muted,highlight);
-            tag.setBackground(u.well(12,highlight?u.blue:0));
-            u.pad(tag,10,5,10,5);
-            meta.addView(tag);
-        }
+        meta.setGravity(Gravity.CENTER_VERTICAL);
+        TextView metaPrefix=u.text(dateLabel(date.toString())+"  ·  "+minsLabel+"  ·  ",13.5f,u.muted,false);
+        metaPrefix.setFontFeatureSettings("tnum");
+        metaPrefix.setSingleLine(true);
+        meta.addView(metaPrefix);
+        TextView countTag=u.text(items.length()+" 题",14,u.blue,true);
+        countTag.setFontFeatureSettings("tnum");
+        countTag.setSingleLine(true);
+        meta.addView(countTag);
         intro.addView(meta);
         intro.addView(u.gap(10));
         intro.addView(u.text("按当前记录预计，继续练习后题目会随之调整。",13,u.muted,false));

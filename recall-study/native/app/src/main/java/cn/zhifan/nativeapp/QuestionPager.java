@@ -7,12 +7,19 @@ import android.graphics.Bitmap;
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.view.Choreographer;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -34,10 +41,13 @@ abstract class QuestionPager extends FrameLayout {
             super(ui.c);
             setOrientation(VERTICAL);
             header=ui.col();footer=ui.col();
-            scroll=new ScrollView(ui.c);
+            scroll=new FadeScrollView(ui);
             scroll.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
             scroll.setVerticalScrollBarEnabled(false);
             scroll.setClipToPadding(false);
+            scroll.setOnScrollChangeListener((v,sx,sy,osx,osy)->{
+                if(ui.light!=null)ui.light.onScroll(sy,sy-osy);
+            });
             addView(header,MATCH_PARENT,WRAP_CONTENT);
             addView(scroll,new LinearLayout.LayoutParams(MATCH_PARENT,0,1f));
             addView(footer,MATCH_PARENT,WRAP_CONTENT);
@@ -45,6 +55,66 @@ abstract class QuestionPager extends FrameLayout {
             ui.pad(scroll,16,6,16,14);
             ui.pad(footer,16,0,16,14);
             footer.setClipChildren(false);footer.setClipToPadding(false);
+        }
+    }
+
+    /** Hardware DST_OUT alpha-feathered ScrollView: zero overhead on short cards; when a long
+     *  card overflows, melts its top/bottom edges smoothly into the live flowing backdrop with
+     *  an S-curve feather (zero hard cut line, zero overlap with header or footer). */
+    private static final class FadeScrollView extends ScrollView {
+        private final float dp;
+        private final Paint maskPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix maskMat=new Matrix();
+        private final LinearGradient topGrad, botGrad;
+        FadeScrollView(Ui ui){
+            super(ui.c);
+            dp=ui.density;
+            maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+            // Smoothstep 5-stop alpha curve eliminates any visible gradient start seam.
+            float[] stops=new float[]{0f,.25f,.50f,.75f,1f};
+            topGrad=new LinearGradient(0f,0f,0f,1f,
+                    new int[]{0xff000000,0xbc000000,0x5c000000,0x1a000000,0x00000000},
+                    stops,Shader.TileMode.CLAMP);
+            botGrad=new LinearGradient(0f,0f,0f,1f,
+                    new int[]{0x00000000,0x1a000000,0x5c000000,0xbc000000,0xff000000},
+                    stops,Shader.TileMode.CLAMP);
+        }
+        @Override protected void dispatchDraw(Canvas c){
+            int w=getWidth(),h=getHeight();
+            if(w<=0||h<=0||getChildCount()==0){super.dispatchDraw(c);return;}
+            int sy=getScrollY();
+            View child=getChildAt(0);
+            int maxScroll=child.getBottom()+getPaddingBottom()-h;
+            int remain=maxScroll-sy;
+            float topFade=sy<=2?0f:Math.min(1f,sy/(22f*dp));
+            float botFade=remain<=2?0f:Math.min(1f,remain/(26f*dp));
+            if(topFade<=.005f&&botFade<=.005f){
+                super.dispatchDraw(c);
+                return;
+            }
+            // Clip vertically to the exact ScrollView viewport while feathering both edges cleanly.
+            int layer=c.saveLayer(0f,sy,w,sy+h,null);
+            super.dispatchDraw(c);
+            if(topFade>.005f){
+                float topLen=Math.min(28f*dp,h*.18f);
+                maskMat.setScale(1f,topLen);
+                maskMat.postTranslate(0f,sy);
+                topGrad.setLocalMatrix(maskMat);
+                maskPaint.setShader(topGrad);
+                maskPaint.setAlpha(Math.round(255f*topFade));
+                c.drawRect(0f,sy,w,sy+topLen,maskPaint);
+            }
+            if(botFade>.005f){
+                float botLen=Math.min(54f*dp,h*.28f);
+                float y0=sy+h-botLen;
+                maskMat.setScale(1f,botLen);
+                maskMat.postTranslate(0f,y0);
+                botGrad.setLocalMatrix(maskMat);
+                maskPaint.setShader(botGrad);
+                maskPaint.setAlpha(Math.round(255f*botFade));
+                c.drawRect(0f,y0,w,sy+h,maskPaint);
+            }
+            c.restoreToCount(layer);
         }
     }
 
@@ -57,30 +127,400 @@ abstract class QuestionPager extends FrameLayout {
     private Panel current;
     private float downX,downY,center,pull,fade;
     private final float[] ocean=new float[8];
+    private final int[] swipeLoc=new int[2];
     private int pointer=-1,direction,scrollStart;
     private boolean eligible,dragging,committed,interrupted;
+    private boolean pullFavEligible,pullFavDragging,pullFavCrossed,pullFavWasSaved;
+    private boolean pullConfirmBloom,pullAnimRunning;
+    private float pullFavOffset,pullFavRaw,pullProgress,pullOrbAlpha,pullPopRing;
+    private long pullLastNs;
+    private final int[] pullLoc=new int[2];
+    private final Spring pullCardSpring=new Spring();
+    private final Spring pullOrbScale=new Spring();
+    private final Spring pullStarPop=new Spring();
+    private final Choreographer.FrameCallback pullStep=this::stepPullFav;
+    private GlassRail pullOrbGlass;
+    private boolean pullThemeDark,pullThemeGlass;
+    private final Paint pullOrbFlat=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pullOrbFlatRim=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pullRingTrack=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pullRingArc=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pullRingSheen=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pullPopPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pullStarPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pullShadowPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pullGlowPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pullInnerPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF pullArcRect=new RectF();
+    private final Path pullStarPath=new Path();
+    private final Matrix pullMat=new Matrix();
+    private RadialGradient pullGlowGrad;
+    private RadialGradient pullShadowGrad;
+    private RadialGradient pullInnerGoldGrad;
+    private RadialGradient pullInnerSpecGrad;
     private final Runnable discardSnapshots=()->{
         if(refraction!=null&&!committed)refraction.release();
     };
+
+    private void syncPullTheme(){
+        if(pullGlowGrad!=null&&pullThemeDark==ui.dark&&pullThemeGlass==ui.glass)return;
+        pullThemeDark=ui.dark;
+        pullThemeGlass=ui.glass;
+        pullOrbGlass=ui.glass?new GlassRail(ui,false):null;
+        int orbSize=ui.dp(48);
+        if(pullOrbGlass!=null)pullOrbGlass.setBounds(0,0,orbSize,orbSize);
+        pullOrbFlat.setColor(ui.surface);
+        pullOrbFlatRim.setColor(ui.line);
+        pullGlowGrad=new RadialGradient(0f,0f,1f,
+                new int[]{ui.dark?0x40ffe066:0x36ffca28,ui.dark?0x16ffcc29:0x12ffbe0b,0x00ffc400},
+                new float[]{0f,.46f,1f},Shader.TileMode.CLAMP);
+        pullGlowPaint.setShader(pullGlowGrad);
+        pullShadowGrad=new RadialGradient(0f,0f,1f,
+                new int[]{ui.dark?0x72000000:0x38283c54,ui.dark?0x22000000:0x12283c54,0x00000000},
+                new float[]{0f,.52f,1f},Shader.TileMode.CLAMP);
+        pullShadowPaint.setShader(pullShadowGrad);
+        pullInnerGoldGrad=new RadialGradient(0f,0f,1f,
+                new int[]{ui.dark?0x58ffe47a:0x52ffd23f,ui.dark?0x22ffcb2b:0x20ffc414,0x00ffc400},
+                new float[]{0f,.52f,1f},Shader.TileMode.CLAMP);
+        pullInnerSpecGrad=new RadialGradient(0f,0f,1f,
+                new int[]{ui.dark?0x44ffffff:0x82ffffff,0x00ffffff},
+                new float[]{0f,1f},Shader.TileMode.CLAMP);
+    }
 
     QuestionPager(Ui ui){
         super(ui.c);
         this.ui=ui;
         edge=new SwipeEdge(ui);
         slop=Math.max(ui.dp(7),ViewConfiguration.get(ui.c).getScaledTouchSlop());
+        pullOrbFlatRim.setStyle(Paint.Style.STROKE);
+        pullOrbFlatRim.setStrokeWidth(Math.max(1f,ui.density*1.0f));
+        pullRingTrack.setStyle(Paint.Style.STROKE);
+        pullRingTrack.setStrokeWidth(Math.max(1.2f,ui.density*1.5f));
+        pullRingTrack.setStrokeCap(Paint.Cap.ROUND);
+        pullRingArc.setStyle(Paint.Style.STROKE);
+        pullRingArc.setStrokeWidth(Math.max(1.6f,ui.density*2.1f));
+        pullRingArc.setStrokeCap(Paint.Cap.ROUND);
+        pullRingSheen.setStyle(Paint.Style.STROKE);
+        pullRingSheen.setStrokeWidth(Math.max(0.8f,ui.density*0.8f));
+        pullRingSheen.setStrokeCap(Paint.Cap.ROUND);
+        pullPopPaint.setStyle(Paint.Style.STROKE);
+        pullPopPaint.setStrokeWidth(Math.max(1f,ui.density*1.6f));
+        pullStarPaint.setStrokeCap(Paint.Cap.ROUND);
+        pullStarPaint.setStrokeJoin(Paint.Join.ROUND);
+        pullStarPop.snap(1);
+        syncPullTheme();
     }
 
     abstract boolean allowed(int direction);
     abstract boolean useWave(int direction);
     abstract void advance(int direction);
     abstract void onSettled();
+    boolean canPullFavorite(){return false;}
+    boolean isCurrentFavorited(){return false;}
+    void onPullFavorite(float srcScreenX,float srcScreenY){}
 
-    boolean inTransition(){return committed;}
+    private float pullFavThreshold(){return ui.dp(74);}
+    private float pullFavMax(){return ui.dp(92);}
+    private float pullOrbCenterY(){
+        float top=current==null?0f:current.scroll.getTop();
+        return top+Math.max(ui.dp(10),pullFavOffset*.52f);
+    }
+    private View pullTarget(){
+        return current!=null&&current.scroll.getChildCount()>0?current.scroll.getChildAt(0):null;
+    }
+    private void stopPullLoop(){
+        if(pullAnimRunning){
+            Choreographer.getInstance().removeFrameCallback(pullStep);
+            pullAnimRunning=false;
+        }
+        pullLastNs=0;
+    }
+    private void ensurePullLoop(){
+        if(!pullAnimRunning&&isAttachedToWindow()&&ValueAnimator.areAnimatorsEnabled()){
+            pullAnimRunning=true;
+            Choreographer.getInstance().postFrameCallback(pullStep);
+        }
+    }
+    private void resetPullFavImmediate(){
+        stopPullLoop();
+        if(ui.light!=null)ui.light.clearLiveLight();
+        pullFavEligible=pullFavDragging=pullFavCrossed=pullConfirmBloom=false;
+        pullFavOffset=pullFavRaw=pullProgress=pullOrbAlpha=0f;
+        pullPopRing=1f;
+        pullCardSpring.snap(0);
+        pullOrbScale.snap(0);
+        pullStarPop.snap(1);
+        View target=pullTarget();
+        if(target!=null)target.setTranslationY(0f);
+    }
+    private void updatePullFav(float rawDy){
+        pullFavRaw=Math.max(0f,rawDy);
+        float max=pullFavMax();
+        float targetOffset=max*(1f-1f/(1f+pullFavRaw*1.15f/Math.max(1f,max)));
+        float targetProgress=Liquid.clamp(pullFavRaw/Math.max(1f,pullFavThreshold()));
+        if(!ValueAnimator.areAnimatorsEnabled()){
+            pullFavOffset=targetOffset;
+            pullProgress=targetProgress;
+            pullOrbAlpha=Liquid.clamp(targetOffset/Math.max(1f,ui.dp(18)));
+            pullCardSpring.snap(targetOffset);
+            pullOrbScale.snap(.72f+.28f*pullOrbAlpha);
+        }else{
+            pullProgress+=(targetProgress-pullProgress)*.42f;
+            if(Math.abs(targetProgress-pullProgress)<.004f)pullProgress=targetProgress;
+            pullOrbAlpha=Liquid.clamp(pullFavOffset/Math.max(1f,ui.dp(20)));
+            ensurePullLoop();
+        }
+        View target=pullTarget();
+        if(target!=null)target.setTranslationY(pullFavOffset);
+        boolean crossed=pullFavRaw>=pullFavThreshold();
+        if(crossed!=pullFavCrossed){
+            pullFavCrossed=crossed;
+            if(crossed){
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                pullPopRing=0f;
+                pullStarPop.x=.55;
+                pullStarPop.v=6.8;
+                pullOrbScale.v+=1.6;
+                ensurePullLoop();
+            }else{
+                pullStarPop.v-=1.2;
+            }
+        }
+        invalidate();
+    }
+    private void stepPullFav(long now){
+        pullAnimRunning=false;
+        if(!isAttachedToWindow()||!ValueAnimator.areAnimatorsEnabled()){
+            resetPullFavImmediate();
+            invalidate();
+            return;
+        }
+        double dt=pullLastNs==0?1.0/60:Math.min(1.0/30,Math.max(0,(now-pullLastNs)*1e-9));
+        pullLastNs=now;
+        boolean moving=false;
+        if(pullFavDragging){
+            float max=pullFavMax();
+            float desiredOff=max*(1f-1f/(1f+pullFavRaw*1.15f/Math.max(1f,max)));
+            float desiredProg=Liquid.clamp(pullFavRaw/Math.max(1f,pullFavThreshold()));
+            moving|=pullCardSpring.step(desiredOff,32,.92,dt);
+            pullFavOffset=(float)pullCardSpring.x;
+            float diff=desiredProg-pullProgress;
+            if(Math.abs(diff)>.003f){
+                pullProgress+=diff*Math.min(1f,(float)dt*18f);
+                moving=true;
+            }else pullProgress=desiredProg;
+            float desiredAlpha=Liquid.clamp(pullFavOffset/Math.max(1f,ui.dp(20)));
+            pullOrbAlpha+=(desiredAlpha-pullOrbAlpha)*Math.min(1f,(float)dt*16f);
+            float scaleTarget=pullFavCrossed?1.06f:(.76f+.24f*desiredAlpha);
+            moving|=pullOrbScale.step(scaleTarget,22,.56,dt);
+            moving|=pullStarPop.step(1.0,22,.42,dt);
+            if(pullPopRing<1f){
+                pullPopRing=Math.min(1f,pullPopRing+(float)dt/.42f);
+                moving=true;
+            }
+            moving=true;
+        }else{
+            moving|=pullCardSpring.step(0,19,.84,dt);
+            pullFavOffset=(float)pullCardSpring.x;
+            if(pullConfirmBloom){
+                if(pullFavWasSaved){
+                    // Accepted unfavorite: settle gently without golden bloom.
+                    moving|=pullOrbScale.step(.84,22,.88,dt);
+                    pullOrbAlpha=Math.max(0f,pullOrbAlpha-(float)dt/.18f);
+                    if(pullOrbAlpha>.005f)moving=true;
+                }else{
+                    moving|=pullOrbScale.step(1.24,18,.78,dt);
+                    pullOrbAlpha=Math.max(0f,pullOrbAlpha-(float)dt/.21f);
+                    if(pullOrbAlpha>.005f)moving=true;
+                    if(pullPopRing<1f){
+                        pullPopRing=Math.min(1f,pullPopRing+(float)dt/.36f);
+                        moving=true;
+                    }
+                }
+            }else{
+                moving|=pullOrbScale.step(.65,24,.90,dt);
+                pullOrbAlpha=Math.max(0f,pullOrbAlpha-(float)dt/.15f);
+                if(pullOrbAlpha>.005f)moving=true;
+                pullProgress=Math.max(0f,pullProgress-(float)dt/.14f);
+            }
+            moving|=pullStarPop.step(1.0,22,.48,dt);
+        }
+        View target=pullTarget();
+        if(target!=null)target.setTranslationY(pullFavOffset);
+        if(ui.light!=null){
+            if(pullFavDragging&&!pullFavWasSaved&&ui.glass&&ValueAnimator.areAnimatorsEnabled()&&pullOrbAlpha>.02f){
+                getLocationOnScreen(pullLoc);
+                float sx=pullLoc[0]+getWidth()*.5f;
+                float sy=pullLoc[1]+pullOrbCenterY();
+                float liveAmt=Liquid.clamp(pullProgress*.78f+(pullFavCrossed?.22f:0f))*Liquid.clamp(pullOrbAlpha);
+                ui.light.setLiveLight(EdgeBeam.GOLD,sx,sy,liveAmt);
+            }else{
+                ui.light.clearLiveLight();
+            }
+        }
+        invalidate();
+        if(moving&&isAttachedToWindow()){
+            pullAnimRunning=true;
+            Choreographer.getInstance().postFrameCallback(pullStep);
+        }else{
+            pullLastNs=0;
+            if(!pullFavDragging){
+                pullFavOffset=pullFavRaw=pullProgress=pullOrbAlpha=0f;
+                pullConfirmBloom=false;
+                pullPopRing=1f;
+                if(target!=null)target.setTranslationY(0f);
+            }
+        }
+    }
+    private void finishPullFav(boolean accept){
+        float orbScreenX=Float.NaN,orbScreenY=Float.NaN;
+        if(accept){
+            getLocationOnScreen(pullLoc);
+            orbScreenX=pullLoc[0]+getWidth()*.5f;
+            orbScreenY=pullLoc[1]+pullOrbCenterY();
+        }
+        releasePointer();
+        if(ui.light!=null)ui.light.clearLiveLight();
+        pullFavCrossed=false;
+        pullConfirmBloom=accept;
+        if(!ValueAnimator.areAnimatorsEnabled()){
+            resetPullFavImmediate();
+            invalidate();
+        }else{
+            ensurePullLoop();
+        }
+        if(accept)onPullFavorite(orbScreenX,orbScreenY);
+    }
+    private void buildStarPath(float cx,float cy,float outerR){
+        pullStarPath.reset();
+        float innerR=outerR*.46f;
+        for(int i=0;i<10;i++){
+            double ang=-Math.PI*.5+i*Math.PI/5.0;
+            float r=(i&1)==0?outerR:innerR;
+            float x=cx+(float)Math.cos(ang)*r;
+            float y=cy+(float)Math.sin(ang)*r;
+            if(i==0)pullStarPath.moveTo(x,y);
+            else pullStarPath.lineTo(x,y);
+        }
+        pullStarPath.close();
+    }
+    private void drawPullFavOverlay(Canvas c,int w){
+        if(current==null||(pullOrbAlpha<=.006f&&pullFavOffset<=.8f))return;
+        syncPullTheme();
+        float vis=Liquid.clamp(pullOrbAlpha);
+        float prog=Liquid.clamp(pullProgress);
+        boolean favoriting=!pullFavWasSaved;
+        boolean activeCrossed=pullFavDragging?pullFavCrossed:pullConfirmBloom;
+        float orbSize=ui.dp(48);
+        float orbR=orbSize*.5f;
+        float cx=w*.5f;
+        float cy=pullOrbCenterY();
+        float scale=Math.max(.45f,(float)(pullOrbScale.x>0?pullOrbScale.x:(.78f+.22f*vis)));
+        c.save();
+        c.translate(cx,cy);
+        c.scale(scale,scale);
+
+        // Soft circular radial aura centered strictly behind the glass orb (no hard rect cutoff).
+        if(ui.glass&&favoriting&&vis>.01f&&prog>.05f){
+            float auraR=orbR*(1.65f+.78f*prog);
+            pullMat.setScale(auraR,auraR);
+            pullMat.postTranslate(0f,0f);
+            pullGlowGrad.setLocalMatrix(pullMat);
+            pullGlowPaint.setAlpha(Math.round(255*vis*(.28f+.72f*prog)));
+            c.drawCircle(0f,0f,auraR,pullGlowPaint);
+        }
+
+        // Soft ambient drop shadow beneath the floating circular glass orb.
+        float sr=orbR*1.65f;
+        pullMat.setScale(sr,sr);
+        pullMat.postTranslate(0f,ui.dp(3.5f));
+        pullShadowGrad.setLocalMatrix(pullMat);
+        pullShadowPaint.setAlpha(Math.round(255*vis));
+        c.drawCircle(0f,ui.dp(3.5f),sr,pullShadowPaint);
+
+        // Crisp circular Liquid Glass orb (shares GlassRail's optical coating).
+        if(pullOrbGlass!=null){
+            pullOrbGlass.setAlpha(Math.round(255*vis));
+            pullOrbGlass.light(.5f,.18f*prog);
+            c.save();
+            c.translate(-orbR,-orbR);
+            pullOrbGlass.draw(c);
+            c.restore();
+            // Internal optical sheen + warm golden caustic fill (fills on favorite, drains on unfavorite).
+            float fillAmt=favoriting?prog:(1f-prog);
+            float innerR=Math.max(1f,orbR-ui.density*1.0f);
+            if(fillAmt>.02f){
+                pullMat.setScale(innerR*1.25f,innerR*1.25f);
+                pullMat.postTranslate(innerR*.22f,innerR*.32f);
+                pullInnerGoldGrad.setLocalMatrix(pullMat);
+                pullInnerPaint.setShader(pullInnerGoldGrad);
+                pullInnerPaint.setAlpha(Math.round(255*vis*fillAmt));
+                c.drawCircle(0f,0f,innerR,pullInnerPaint);
+            }
+            pullMat.setScale(innerR*.95f,innerR*.95f);
+            pullMat.postTranslate(-innerR*.28f,-innerR*.36f);
+            pullInnerSpecGrad.setLocalMatrix(pullMat);
+            pullInnerPaint.setShader(pullInnerSpecGrad);
+            pullInnerPaint.setAlpha(Math.round(255*vis*.65f));
+            c.drawCircle(0f,0f,innerR,pullInnerPaint);
+        }else{
+            pullOrbFlat.setAlpha(Math.round(255*vis));
+            c.drawCircle(0f,0f,orbR,pullOrbFlat);
+            pullOrbFlatRim.setAlpha(Math.round(255*vis));
+            float ri=pullOrbFlatRim.getStrokeWidth()*.5f;
+            c.drawCircle(0f,0f,Math.max(0f,orbR-ri),pullOrbFlatRim);
+        }
+
+        // Embedded progress ring nestled cleanly inside the curved glass bezel.
+        float arcR=orbR-ui.dp(2.6f);
+        pullArcRect.set(-arcR,-arcR,arcR,arcR);
+        pullRingTrack.setColor(Ui.alpha(ui.dark?0xffffffff:0xff5a708c,Math.round((ui.dark?22:24)*vis)));
+        c.drawOval(pullArcRect,pullRingTrack);
+        if(prog>.008f){
+            int arcCol=favoriting?(ui.dark?0xffffd63b:0xfff5b200):(ui.dark?0xffaeb9ca:0xff7a889a);
+            pullRingArc.setColor(Ui.alpha(arcCol,Math.round(255*vis)));
+            c.drawArc(pullArcRect,-90f,360f*prog,false,pullRingArc);
+            if(ui.glass){
+                pullRingSheen.setColor(Ui.alpha(0xffffffff,Math.round((favoriting?112:82)*vis)));
+                c.drawArc(pullArcRect,-90f,360f*prog,false,pullRingSheen);
+            }
+        }
+
+        // Delicate dual expanding halo ring when crossing 100% on favorite.
+        if(favoriting&&pullPopRing<1f){
+            float out=1f-(1f-pullPopRing)*(1f-pullPopRing)*(1f-pullPopRing);
+            float pAlpha=WindowWave.ramp(pullPopRing,0f,.12f)*(1f-WindowWave.ramp(pullPopRing,.18f,1f))*vis;
+            if(pAlpha>.005f){
+                pullPopPaint.setStrokeWidth(Math.max(1f,ui.density*(1.8f-1.0f*out)));
+                pullPopPaint.setColor(Ui.alpha(ui.dark?0xfffff0b3:0xffffd43b,Math.round(215*pAlpha)));
+                c.drawCircle(0f,0f,orbR+ui.dp(1)+ui.dp(18)*out,pullPopPaint);
+                pullPopPaint.setStrokeWidth(Math.max(1f,ui.density*(1.1f-.6f*out)));
+                pullPopPaint.setColor(Ui.alpha(0xffffffff,Math.round(145*pAlpha)));
+                c.drawCircle(0f,0f,orbR+ui.dp(10)*out,pullPopPaint);
+            }
+        }
+
+        // Centered 5-point vector star with generous clearance inside the embedded ring.
+        float starScale=(float)Math.max(.5,Math.min(1.36,pullStarPop.x));
+        float starR=ui.dp(8.4f)*starScale;
+        buildStarPath(0f,0f,starR);
+        boolean filled=favoriting?activeCrossed:!activeCrossed;
+        int starColor=favoriting
+                ?(ui.dark?0xffffdc3b:0xffe5a400)
+                :(filled?(ui.dark?0xffffdc3b:0xffe5a400):(ui.dark?0xffb8c4d4:0xff64748b));
+        pullStarPaint.setStyle(filled?Paint.Style.FILL_AND_STROKE:Paint.Style.STROKE);
+        pullStarPaint.setStrokeWidth(Math.max(1f,ui.density*1.75f));
+        pullStarPaint.setColor(Ui.alpha(starColor,Math.round(255*vis)));
+        c.drawPath(pullStarPath,pullStarPaint);
+        c.restore();
+    }
+
+    boolean inTransition(){return committed&&fade<.68f;}
 
     // A DOWN on the outgoing image can dismiss the wave, but must never
     // become a click on the already-bound question (including its star).
     boolean settleWave(){
-        if(!committed)return false;
+        if(!inTransition())return false;
         finish();
         return true;
     }
@@ -93,16 +533,63 @@ abstract class QuestionPager extends FrameLayout {
     }
     private void releasePointer(){
         if(speed!=null){speed.recycle();speed=null;}
-        eligible=dragging=false;pointer=-1;
+        eligible=dragging=pullFavEligible=pullFavDragging=false;pointer=-1;
     }
+    private void syncSwipeEmitter(){
+        if(ui.light==null)return;
+        if(!ui.glass||!ui.glassGlow||direction==0||(!committed&&pull<=.01f)||fade>=.96f){
+            ui.light.unregisterEmitter(this);
+            return;
+        }
+        int w=getWidth(),h=getHeight();
+        if(w<2||h<2){ui.light.unregisterEmitter(this);return;}
+        getLocationOnScreen(swipeLoc);
+        int color=ui.dark?0xff46c8ff:0xff1678f5;
+        if(!committed){
+            float u=1f-Liquid.clamp(fade);
+            float charge=pull*u*u*u;
+            if(charge<=.01f){
+                ui.light.unregisterEmitter(this);
+                return;
+            }
+            float sx=swipeLoc[0]+(direction>0?w:0f);
+            float sy=swipeLoc[1]+Math.max(0f,Math.min(h,center));
+            ui.light.setLocalEmitter(this,sx,sy,ui.dp(145f+80f*charge),
+                    (.24f+.42f*charge)*(ui.dark?1f:.82f),color);
+            ui.light.wake(false);
+            return;
+        }
+        if(edge.sampleChordWave(w,h,ocean)){
+            float ax=ocean[0],ay=ocean[1],bx=ocean[2],by=ocean[3];
+            float nSign=ocean[4],edgeBias=ocean[6],power=ocean[7];
+            if(power<=.01f){
+                ui.light.unregisterEmitter(this);
+                return;
+            }
+            float cdx=bx-ax,cdy=by-ay;
+            float len=(float)Math.sqrt(cdx*cdx+cdy*cdy);
+            float nx=len<1f?-direction:(nSign*(cdy/len));
+            float ny=len<1f?0f:(-nSign*(cdx/len));
+            float midOff=SwipeEdge.oceanOffset(.5f,len,fade,ui.density)+edgeBias;
+            float sx=swipeLoc[0]+(ax+bx)*.5f+nx*midOff;
+            float sy=swipeLoc[1]+(ay+by)*.5f+ny*midOff;
+            ui.light.setLocalEmitter(this,sx,sy,ui.dp(195f),power*(ui.dark?.78f:.64f),color);
+            ui.light.wake(false);
+        }else{
+            ui.light.unregisterEmitter(this);
+        }
+    }
+
     private void finish(){
+        resetPullFavImmediate();
         releasePointer();
-        if(afterglow!=null)afterglow.cancel();
+        if(afterglow!=null){afterglow.cancel();afterglow=null;}
         direction=0;pull=fade=0;committed=false;
         clearLight();
     }
     private void clearLight(){
         edge.clear();
+        if(ui.light!=null)ui.light.unregisterEmitter(this);
         if(refraction!=null){
             refraction.invalidate();
             removeCallbacks(discardSnapshots);
@@ -120,6 +607,7 @@ abstract class QuestionPager extends FrameLayout {
     }
     private void paintEdge(){
         edge.show(this,direction,center,pull,fade,committed);
+        syncSwipeEmitter();
         if(committed)invalidate();
     }
     @Override protected void onDetachedFromWindow(){
@@ -139,7 +627,7 @@ abstract class QuestionPager extends FrameLayout {
     @Override public boolean dispatchTouchEvent(MotionEvent e){
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
-            interrupted=committed;
+            interrupted=inTransition();
             if(afterglow!=null||pointer!=-1)finish();
             // A completed fade must not suppress the next drag. This also
             // covers a cancelled short stroke followed by a full-length one.
@@ -149,6 +637,11 @@ abstract class QuestionPager extends FrameLayout {
             if(eligible){
                 pointer=e.getPointerId(0);
                 scrollStart=current.scroll.getScrollY();
+                pullFavEligible=canPullFavorite()&&scrollStart==0;
+                pullFavDragging=false;
+                pullFavCrossed=false;
+                pullConfirmBloom=false;
+                stopPullLoop();
                 speed=VelocityTracker.obtain();
             }
         }
@@ -157,8 +650,19 @@ abstract class QuestionPager extends FrameLayout {
         if(pointer<0)return handled;
         int i=e.findPointerIndex(pointer);
         if(i<0||action==MotionEvent.ACTION_CANCEL||e.getPointerCount()!=1){
-            if(dragging)release(false);else releasePointer();
+            if(pullFavDragging)finishPullFav(false);
+            else if(dragging)release(false,0f);
+            else releasePointer();
             return handled;
+        }
+        if(pullFavDragging){
+            float rawDy=e.getY(i)-downY;
+            if(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP)
+                updatePullFav(rawDy);
+            if(action==MotionEvent.ACTION_UP){
+                finishPullFav(rawDy>=pullFavThreshold());
+            }
+            return true;
         }
         if(dragging){
             float dx=e.getX(i)-downX;
@@ -172,7 +676,7 @@ abstract class QuestionPager extends FrameLayout {
                 boolean flick=toward>=ui.dp(740)&&distance>=Math.max(3*slop,ui.dp(34));
                 boolean far=distance>=limit();
                 boolean across=distance>Math.abs(e.getY(i)-downY)*1.28f;
-                release(direction!=0&&across&&(flick||far&&toward>-ui.dp(650)));
+                release(direction!=0&&across&&(flick||far&&toward>-ui.dp(650)),vx);
             }
             return true;
         }
@@ -181,22 +685,45 @@ abstract class QuestionPager extends FrameLayout {
     }
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
         if(interrupted&&e.getActionMasked()==MotionEvent.ACTION_DOWN)return true;
-        if(dragging)return true;
-        if(!eligible||e.getActionMasked()!=MotionEvent.ACTION_MOVE||e.getPointerCount()!=1)return false;
-        float dx=Math.abs(e.getX()-downX),dy=Math.abs(e.getY()-downY);
-        if(Math.abs(current.scroll.getScrollY()-scrollStart)>slop||dy>slop&&dy*1.28f>=dx){
-            eligible=false;return false;
+        if(dragging||pullFavDragging)return true;
+        if((!eligible&&!pullFavEligible)||e.getActionMasked()!=MotionEvent.ACTION_MOVE||e.getPointerCount()!=1)return false;
+        float rawDx=e.getX()-downX,rawDy=e.getY()-downY;
+        float dx=Math.abs(rawDx),dy=Math.abs(rawDy);
+        if(eligible&&Math.abs(current.scroll.getScrollY()-scrollStart)>slop){
+            eligible=false;
         }
-        if(dx>slop&&dx>dy*1.28f){
+        if(eligible&&dx>slop&&dx>dy*1.28f){
             dragging=true;
+            pullFavEligible=false;
             if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
+            return true;
         }
-        return dragging;
+        if(pullFavEligible){
+            if(current.scroll.getScrollY()>0||rawDy<-slop){
+                pullFavEligible=false;
+            }else if(rawDy>slop&&rawDy>dx*1.35f){
+                pullFavDragging=true;
+                eligible=false;
+                pullFavWasSaved=isCurrentFavorited();
+                pullFavCrossed=false;
+                pullConfirmBloom=false;
+                pullOrbScale.snap(.68);
+                pullStarPop.snap(1);
+                pullPopRing=1f;
+                ensurePullLoop();
+                if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
+                return true;
+            }
+        }
+        if(dy>slop&&dy*1.28f>=dx){
+            eligible=false;
+        }
+        return false;
     }
     @Override public boolean onTouchEvent(MotionEvent e) {
         // The empty area under a short card is also a valid drag surface.
-        if(eligible&&!dragging)onInterceptTouchEvent(e);
-        return interrupted||dragging||eligible||super.onTouchEvent(e);
+        if((eligible||pullFavEligible)&&!dragging&&!pullFavDragging)onInterceptTouchEvent(e);
+        return interrupted||dragging||pullFavDragging||eligible||pullFavEligible||super.onTouchEvent(e);
     }
 
     private float limit(){
@@ -218,9 +745,9 @@ abstract class QuestionPager extends FrameLayout {
         center=y;
         paintEdge();
     }
-    private void release(boolean accept){
+    private void release(boolean accept,float vx){
         // Capture the outgoing panel before replacing it so the undulating
-        // ocean wave itself transforms Old -> New rather than swapping first.
+        // ocean wave itself transforms Old -> New in place rather than swapping first.
         int dir=direction;
         // A summary has its own live card and badge entrance. Never snapshot
         // it while transparent, or spend a frame capturing an unused panel.
@@ -240,10 +767,13 @@ abstract class QuestionPager extends FrameLayout {
             return;
         }
         if(oldSnap!=null)refraction.snapOld=oldSnap;
-        direction=dir;committed=accept;pull=amount;fade=accept?.006f:0f;
+        float towardDp=dir!=0?Math.max(0f,(-dir*vx)/Math.max(1f,ui.density)):0f;
+        float boost=Liquid.clamp((towardDp-360f)/1600f);
+        long durationMs=accept?Math.round(640f-80f*boost):175L;
+        direction=dir;committed=accept;pull=amount;fade=accept?.004f:0f;
         ValueAnimator run=ValueAnimator.ofFloat(0,1);
         afterglow=run;
-        run.setDuration(accept?680:155);
+        run.setDuration(durationMs);
         run.setInterpolator(new LinearInterpolator());
         run.addUpdateListener(a->{float f=a.getAnimatedFraction();fade=accept&&f<.001f?.001f:f;paintEdge();});
         run.addListener(new AnimatorListenerAdapter(){
@@ -262,6 +792,7 @@ abstract class QuestionPager extends FrameLayout {
         int w=getWidth(),h=getHeight();
         if(w<2||h<2||!edge.sampleChordWave(w,h,ocean)){
             super.dispatchDraw(c);
+            drawPullFavOverlay(c,w);
             return;
         }
         if(refraction==null)refraction=new Refraction();
@@ -273,13 +804,16 @@ abstract class QuestionPager extends FrameLayout {
             c.restore();
             return;
         }
+        // Single-pass draw: never stack semi-transparent Liquid Glass snapshot on top of
+        // live views (which thickens glass alpha). At fade >= 0.86 sampleChordWave returns
+        // false once reveal == 1.0 everywhere and wavePower == 0, handing back seamlessly.
         refraction.draw(c,w,h,ocean,ui.density,ui.dark);
     }
 
-    /** 2D ocean-wave liquid distortion mesh with Old->New per-vertex reveal and
+    /** 2D ocean-wave liquid distortion mesh with Old->New per-vertex in-place morph and
      * RGB chromatic dispersion spanning the chord between the two splitting edge lights. */
     private static final class Refraction {
-        private static final int COLS=26,ROWS=40;
+        private static final int COLS=30,ROWS=46;
         private static final int VERTS=(COLS+1)*(ROWS+1);
         private final float[] mesh=new float[VERTS*2];
         private final float[] meshR=new float[VERTS*2];
@@ -410,6 +944,11 @@ abstract class QuestionPager extends FrameLayout {
             return true;
         }
 
+        private static float smoothReveal(float d,float span){
+            float s=Liquid.clamp((-d+span)/(2f*span));
+            return s*s*s*(s*(s*6f-15f)+10f);
+        }
+
         void draw(Canvas c,int w,int h,float[] chord,float dp,boolean dark){
             float ax=chord[0],ay=chord[1],bx=chord[2],by=chord[3];
             float nSign=chord[4],fade=chord[5],edgeBias=chord[6],power=chord[7];
@@ -426,13 +965,14 @@ abstract class QuestionPager extends FrameLayout {
             float sigma=64f*dp;
             float invS2=1f/(sigma*sigma);
             float pinSpan=12f*dp;
-            float revealSpan=16f*dp;
+            float revealSpan=22f*dp;
             float du=.015f;
             float invSlopeDen=1f/(2f*du*Math.max(1f,chordLen));
             float redPeak=dark?64f:32f;
             float bluePeak=dark?72f:36f;
-            boolean hasOld=snapOld!=null&&!snapOld.isRecycled();
-            boolean doDisp=power>.05f;
+            boolean hasOld=snapOld!=null&&!snapOld.isRecycled()&&fade<.85f;
+            boolean doDisp=power>.02f;
+            boolean anyOld=false;
             int k=0,v=0;
             for(int j=0;j<=ROWS;j++){
                 float vy=h*(j/(float)ROWS);
@@ -445,7 +985,7 @@ abstract class QuestionPager extends FrameLayout {
                     float dPerp=rx*nx+ry*ny;
                     float wOff=SwipeEdge.oceanOffset(u,chordLen,fade,dp)+edgeBias;
                     float d=dPerp-wOff;
-                    float reveal=WindowWave.ramp(-d,-revealSpan,revealSpan);
+                    float reveal=smoothReveal(d,revealSpan);
                     float dx=0f,dy=0f,split=0f,env=0f;
                     float wnx=nx,wny=ny;
                     if(pin>.001f){
@@ -472,9 +1012,11 @@ abstract class QuestionPager extends FrameLayout {
                     mesh[k]=bxOut;
                     mesh[k+1]=byOut;
                     if(hasOld){
-                        colorsOld[v]=Ui.alpha(0xffffff,Math.round(255f*(1f-reveal*reveal)));
-                        colorsNew[v]=Ui.alpha(0xffffff,Math.round(255f*reveal));
+                        int oa=Math.round(255f*(1f-reveal*reveal));
+                        if(oa>2)anyOld=true;
+                        colorsOld[v]=Ui.alpha(0xffffff,oa);
                     }
+                    colorsNew[v]=Ui.alpha(0xffffff,Math.round(255f*reveal));
                     if(doDisp){
                         meshR[k]=bxOut+wnx*split;
                         meshR[k+1]=byOut+wny*split;
@@ -489,15 +1031,13 @@ abstract class QuestionPager extends FrameLayout {
                     v++;
                 }
             }
-            if(hasOld){
+            if(hasOld&&anyOld){
                 c.drawBitmapMesh(snapOld,COLS,ROWS,mesh,0,colorsOld,0,meshPaint);
-                c.drawBitmapMesh(snapNew,COLS,ROWS,mesh,0,colorsNew,0,meshPaint);
-            }else{
-                c.drawBitmapMesh(snapNew,COLS,ROWS,mesh,0,null,0,meshPaint);
             }
+            c.drawBitmapMesh(snapNew,COLS,ROWS,mesh,0,colorsNew,0,meshPaint);
             if(doDisp){
                 Paint dpPaint=dark?dispDark:dispLight;
-                c.drawBitmapMesh(hasOld?snapOld:snapNew,COLS,ROWS,meshR,0,colorsR,0,dpPaint);
+                c.drawBitmapMesh(hasOld&&anyOld?snapOld:snapNew,COLS,ROWS,meshR,0,colorsR,0,dpPaint);
                 c.drawBitmapMesh(snapNew,COLS,ROWS,meshB,0,colorsB,0,dpPaint);
             }
         }

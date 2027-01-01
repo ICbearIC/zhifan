@@ -37,8 +37,30 @@ final class GlassLight {
         }
     }
 
+    /** Dynamic light emitter (e.g. frameless living flame) that continuously illuminates
+     *  neighboring Liquid Glass frames through GlassCaustic internal lightguide physics. */
+    interface EmitterSampler {
+        void sample(float phaseSec, LocalEmitter out);
+    }
+
+    static final class LocalEmitter {
+        final View source;
+        EmitterSampler sampler;
+        float screenX, screenY;
+        float radiusPx;
+        float energy;
+        int color;
+        boolean active;
+
+        LocalEmitter(View source, EmitterSampler sampler) {
+            this.source = source;
+            this.sampler = sampler;
+        }
+    }
+
     private final Ui ui;
     private final ArrayList<Entry> targets = new ArrayList<>();
+    private final ArrayList<LocalEmitter> emitters = new ArrayList<>();
     private final int[] loc = new int[2];
     private final float[] compat8 = new float[8];
     private final Choreographer.FrameCallback frame = this::step;
@@ -80,6 +102,30 @@ final class GlassLight {
     private final float[] streamY = new float[STREAM_COUNT];
     private final float[] streamGlow = new float[STREAM_COUNT];
     private int viewportLeft, viewportTop, viewportW, viewportH;
+
+    // Transient colored pulse (GREEN/RED/GOLD) and persistent lit-star ambient field.
+    private int pulseTone = EdgeBeam.BLUE;
+    private float pulseAge = 1f;
+    private float pulseDur = 0.85f;
+    private float pulseSrcX, pulseSrcY;
+    private float pulseEnergy;
+    private boolean pulseHasSrc;
+    // Per-trigger organic fluid wave variation (alternating tilt + fresh harmonic phase).
+    private float pulseSeed, pulseSkewDeg, pulseEchoBoost;
+    private float pulseFlip = 1f;
+    private float starBurstSeed;
+    private boolean starLit;
+    private float starBlend;
+    private float starTarget;
+    private float starBurst = 1f;
+    private float starSrcX, starSrcY;
+    private boolean starHasSrc;
+    // Continuous interactive point-light (e.g. pull-down favorite orb charging in real time).
+    private int liveTone = EdgeBeam.GOLD;
+    private float liveSrcX, liveSrcY;
+    private float liveIntensity, liveTarget;
+    private boolean liveHasSrc;
+    private GlassCaustic caustic;
 
     GlassLight(Ui ui) {
         this.ui = ui;
@@ -281,8 +327,22 @@ final class GlassLight {
     }
 
     void refresh() {
+        if (!ui.glassGlow) {
+            pulseAge = 1f;
+            pulseEnergy = 0f;
+            starBurst = 1f;
+            liveIntensity = 0f;
+            liveTarget = 0f;
+            liveHasSrc = false;
+        }
         if (active()) {
             wake(false);
+            if (!ui.glassGlow) {
+                for (int i = 0; i < targets.size(); i++) {
+                    Entry e = targets.get(i);
+                    if (e.host.isAttachedToWindow()) e.onTick.run();
+                }
+            }
         } else {
             sleeping = false;
             stop();
@@ -291,10 +351,357 @@ final class GlassLight {
             touchPresence = 0f;
             scrollVel = 0f;
             scrollTilt = 0f;
+            pulseAge = 1f;
+            pulseEnergy = 0f;
+            starBurst = 1f;
+            starBlend = starTarget;
+            liveIntensity = 0f;
+            liveTarget = 0f;
+            liveHasSrc = false;
             for (int i = 0; i < targets.size(); i++) {
                 Entry e = targets.get(i);
                 if (e.host.isAttachedToWindow()) e.onTick.run();
             }
+        }
+    }
+
+    /** Updates a continuous real-time point-light source (e.g., while dragging pull-down favorite). */
+    void setLiveLight(int tone, float srcX, float srcY, float intensity) {
+        if (!ui.glass || !ui.glassGlow || !ValueAnimator.areAnimatorsEnabled() || intensity <= 0.005f
+                || Float.isNaN(srcX) || Float.isNaN(srcY)) {
+            clearLiveLight();
+            return;
+        }
+        liveTone = tone;
+        liveSrcX = srcX;
+        liveSrcY = srcY;
+        liveHasSrc = true;
+        liveTarget = clamp(intensity, 0f, 1f);
+        if (liveIntensity < liveTarget * 0.35f) liveIntensity = liveTarget * 0.35f;
+        wake(true);
+    }
+
+    void clearLiveLight() {
+        liveTarget = 0f;
+        if (!ui.glass || !ValueAnimator.areAnimatorsEnabled()) {
+            liveIntensity = 0f;
+            liveHasSrc = false;
+        }
+    }
+
+    void pulseColor(int tone, float srcX, float srcY, float durationSec) {
+        pulseColor(tone, srcX, srcY, durationSec, 1);
+    }
+
+    void pulseColor(int tone, float srcX, float srcY, float durationSec, int streak) {
+        if (!ui.glass || !ui.glassGlow || !ValueAnimator.areAnimatorsEnabled()) {
+            pulseAge = 1f;
+            pulseEnergy = 0f;
+            return;
+        }
+        float streakBoost = Math.min(4, Math.max(0, streak - 1)) * 0.25f;
+        float cadenceJitter = 0.94f + rng.nextFloat() * 0.13f;
+        pulseTone = tone;
+        pulseAge = 0.035f;
+        pulseDur = Math.max(0.28f, durationSec * cadenceJitter + streakBoost * 0.07f);
+        pulseHasSrc = !Float.isNaN(srcX) && !Float.isNaN(srcY);
+        if (pulseHasSrc) {
+            pulseSrcX = srcX;
+            pulseSrcY = srcY;
+        }
+        // Alternate wave tilt sign so back-to-back triggers visibly breathe in fresh directions.
+        pulseFlip = -pulseFlip;
+        pulseSeed = rng.nextFloat() * 6.2831853f;
+        pulseSkewDeg = pulseFlip * (4.5f + rng.nextFloat() * 7.5f);
+        pulseEchoBoost = streakBoost;
+        pulseEnergy = 0.96f;
+        wake(true);
+    }
+
+    /** Updates the active wave origin once a freshly-created anchor finishes its first layout. */
+    void updatePulseSource(float srcX, float srcY) {
+        if (pulseAge >= 1f || Float.isNaN(srcX) || Float.isNaN(srcY)) return;
+        pulseSrcX = srcX;
+        pulseSrcY = srcY;
+        pulseHasSrc = true;
+    }
+
+    void setStarLight(boolean lit, float sx, float sy, boolean burst) {
+        starLit = lit;
+        starTarget = lit ? 1f : 0f;
+        if (!Float.isNaN(sx) && !Float.isNaN(sy)) {
+            starSrcX = sx;
+            starSrcY = sy;
+            starHasSrc = true;
+        } else if (!lit) {
+            starHasSrc = false;
+        }
+        if (!ui.glass || !ValueAnimator.areAnimatorsEnabled()) {
+            starBlend = starTarget;
+            starBurst = 1f;
+            return;
+        }
+        if (lit && burst) {
+            starBurst = 0.12f;
+            starBurstSeed = rng.nextFloat() * 6.2831853f;
+            if (starBlend < 0.25f) starBlend = 0.25f;
+        }
+        wake(lit && burst);
+    }
+
+    int reactiveToneColor(int tone) {
+        if (tone == EdgeBeam.GREEN) return ui.dark ? 0xff38f59d : 0xff0ec872;
+        if (tone == EdgeBeam.RED) return ui.dark ? 0xffff5e6c : 0xffe83848;
+        if (tone == EdgeBeam.GOLD) return ui.dark ? 0xffffd842 : 0xffffc618;
+        return ui.dark ? 0xff6ec4ff : 0xff1e88ff;
+    }
+
+    /** Writes [dirX, dirY, intensity, tone] into out4 and returns the ARGB color,
+     *  or 0 immediately when idle and unstarred (or glass/animations are disabled).
+     *  Uses physical nearest-edge distance, an expanding circular specular wavefront
+     *  during flashes, and steep inverse-square proximity for the resting lit star. */
+    int sampleReactive(View host, float[] out4) {
+        if (!ui.glass || !ui.glassGlow || !ValueAnimator.areAnimatorsEnabled()) return 0;
+        float pE = pulseEnergy;
+        float sB = starBurst < 1f
+                ? WindowWave.ramp(starBurst, 0f, 0.14f) * (1f - WindowWave.ramp(starBurst, 0.18f, 1f))
+                : 0f;
+        float sRest = starBlend * 0.48f * (0.86f + 0.14f * breath2);
+        float lE = liveIntensity;
+        if (pE <= 0.008f && sRest <= 0.008f && sB <= 0.008f && lE <= 0.008f) return 0;
+
+        boolean attached = host != null && host.isAttachedToWindow() && host.getWidth() > 0 && host.getHeight() > 0;
+        float vw = viewportW > 0 ? viewportW : Math.max(1, ui.c.getResources().getDisplayMetrics().widthPixels);
+        float vh = viewportH > 0 ? viewportH : Math.max(1, ui.c.getResources().getDisplayMetrics().heightPixels);
+        float maxR = (float) Math.hypot(vw, vh) * 0.92f;
+        float sigma = Math.max(210f * ui.density, vw * 0.48f);
+        float invSig2 = 1f / (sigma * sigma);
+
+        float pulseOut = 0f, pDx = 0f, pDy = 1f;
+        if (pE > 0.008f) {
+            if (pulseHasSrc && attached) {
+                host.getLocationOnScreen(loc);
+                float left = loc[0], top = loc[1], right = left + host.getWidth(), bottom = top + host.getHeight();
+                float nx = clamp(pulseSrcX, left, right);
+                float ny = clamp(pulseSrcY, top, bottom);
+                float dist = (float) Math.hypot(pulseSrcX - nx, pulseSrcY - ny);
+                float vx = pulseSrcX - (left + right) * 0.5f;
+                float vy = pulseSrcY - (top + bottom) * 0.5f;
+                float cDist = (float) Math.hypot(vx, vy);
+                if (cDist > 1f) { pDx = vx / cDist; pDy = vy / cDist; }
+                float p = clamp(pulseAge, 0f, 1f);
+                float waveR = maxR * (1f - (1f - p) * (1f - p));
+                float dW = dist - waveR;
+                float wave = (float) Math.exp(-(dW * dW) * invSig2);
+                float nearDen = dist / (180f * ui.density);
+                float near = (1f / (1f + nearDen * nearDen)) * (1f - WindowWave.ramp(p, 0.12f, 0.65f));
+                pulseOut = Math.max(wave * pE, near * pE * 0.95f);
+            } else {
+                pulseOut = pE;
+            }
+        }
+
+        float starOut = 0f, sDx = 0.62f, sDy = 0.78f;
+        if (sRest > 0.008f || sB > 0.008f) {
+            if (starHasSrc && attached) {
+                host.getLocationOnScreen(loc);
+                float left = loc[0], top = loc[1], right = left + host.getWidth(), bottom = top + host.getHeight();
+                float nx = clamp(starSrcX, left, right);
+                float ny = clamp(starSrcY, top, bottom);
+                float dist = (float) Math.hypot(starSrcX - nx, starSrcY - ny);
+                float vx = starSrcX - (left + right) * 0.5f;
+                float vy = starSrcY - (top + bottom) * 0.5f;
+                float cDist = (float) Math.hypot(vx, vy);
+                if (cDist > 1f) { sDx = vx / cDist; sDy = vy / cDist; }
+                float starProx = 1f / (1f + (float) Math.pow(dist / (125f * ui.density), 2.5));
+                float restI = starProx < 0.06f ? 0f : sRest * starProx;
+                float burstI = 0f;
+                if (sB > 0.008f) {
+                    float sp = clamp(starBurst, 0f, 1f);
+                    float waveR = maxR * (1f - (1f - sp) * (1f - sp));
+                    float dW = dist - waveR;
+                    float wave = (float) Math.exp(-(dW * dW) * invSig2);
+                    float nearDen = dist / (180f * ui.density);
+                    float near = (1f / (1f + nearDen * nearDen)) * (1f - WindowWave.ramp(sp, 0.12f, 0.65f));
+                    burstI = Math.max(wave * sB * 0.90f, near * sB * 0.95f);
+                }
+                starOut = Math.max(restI, burstI);
+            } else {
+                starOut = Math.max(sRest, sB * 0.85f);
+            }
+        }
+
+        if (pulseOut <= 0.012f && starOut <= 0.012f && lE <= 0.012f) return 0;
+        if (lE > pulseOut && lE > starOut) {
+            out4[0] = 0f;
+            out4[1] = -1f;
+            out4[2] = clamp(lE, 0f, 1f);
+            out4[3] = liveTone;
+            return reactiveToneColor(liveTone);
+        }
+        boolean usePulse = pulseOut >= starOut;
+        int tone = usePulse ? pulseTone : EdgeBeam.GOLD;
+        out4[0] = usePulse ? pDx : sDx;
+        out4[1] = usePulse ? pDy : sDy;
+        out4[2] = clamp(usePulse ? pulseOut : starOut, 0f, 1f);
+        out4[3] = tone;
+        return reactiveToneColor(tone);
+    }
+
+    void drawReactiveGlass(Canvas c, View host, float left, float top, float w, float h,
+                           float cornerRadius, int alpha, boolean skipGold) {
+        drawReactiveGlass(c, host, left, top, w, h, cornerRadius, alpha, skipGold, 1.0f, false);
+    }
+
+    void drawReactiveGlass(Canvas c, View host, float left, float top, float w, float h,
+                           float cornerRadius, int alpha, boolean skipGold, float surfaceGain) {
+        drawReactiveGlass(c, host, left, top, w, h, cornerRadius, alpha, skipGold, surfaceGain, false);
+    }
+
+    /** Renders thick-acrylic / ice internal lightguide transmission, white-core entry facet,
+     *  and concentrated opposite-facet exit focus inside a Liquid Glass surface.
+     *  overlayMode=true keeps center transmission ultra-light so ViewOverlay never veils button text. */
+    void drawReactiveGlass(Canvas c, View host, float left, float top, float w, float h,
+                           float cornerRadius, int alpha, boolean skipGold, float surfaceGain,
+                           boolean overlayMode) {
+        if (!ui.glass || !ui.glassGlow || !ValueAnimator.areAnimatorsEnabled() || alpha <= 0 || w < 2f || h < 2f) return;
+        float pE = pulseEnergy;
+        float sB = starBurst < 1f
+                ? WindowWave.ramp(starBurst, 0f, 0.14f) * (1f - WindowWave.ramp(starBurst, 0.18f, 1f))
+                : 0f;
+        float sRest = starBlend * (ui.dark ? 0.62f : 0.82f) * (0.88f + 0.12f * breath2);
+        float lE = liveHasSrc ? liveIntensity : 0f;
+        boolean hasEmitter = hasActiveEmitter(host);
+        if (pE <= 0.008f && sRest <= 0.008f && sB <= 0.008f && lE <= 0.008f && !hasEmitter) return;
+        if (host == null || !host.isAttachedToWindow()) return;
+
+        boolean liveAllowed = lE > 0.01f && (!skipGold || liveTone != EdgeBeam.GOLD);
+        boolean pulseAllowed = pE > 0.008f && (!skipGold || pulseTone != EdgeBeam.GOLD);
+        boolean starAllowed = !skipGold && (sRest > 0.008f || sB > 0.008f);
+        if (!liveAllowed && !pulseAllowed && !starAllowed && !hasEmitter) return;
+
+        float vw = viewportW > 0 ? viewportW : Math.max(1, ui.c.getResources().getDisplayMetrics().widthPixels);
+        float vh = viewportH > 0 ? viewportH : Math.max(1, ui.c.getResources().getDisplayMetrics().heightPixels);
+        float maxR = (float) Math.hypot(vw, vh) * 0.94f;
+        float waveSigma = 62f * ui.density;
+
+        host.getLocationOnScreen(loc);
+        float hx = loc[0] + left;
+        float hy = loc[1] + top;
+
+        if (caustic == null) caustic = new GlassCaustic();
+
+        // 1) Continuous real-time drag light (tracks moving pull-down orb cleanly inside nearby glass).
+        if (liveAllowed) {
+            caustic.draw(c, left, top, w, h, cornerRadius, hx, hy, liveSrcX, liveSrcY,
+                    false, 0f, maxR, 215f * ui.density, lE, reactiveToneColor(liveTone),
+                    ui.dark, ui.density, alpha, surfaceGain, 0f, 0f, 0f, overlayMode);
+        }
+
+        // 2) Finite-speed propagating internal lightguide pulse (entry -> internal shaft -> opposite exit).
+        boolean pulseIsGold = pulseAllowed && pulseTone == EdgeBeam.GOLD;
+        if (pulseAllowed) {
+            float sx = pulseHasSrc ? pulseSrcX : vw * 0.5f;
+            float sy = pulseHasSrc ? pulseSrcY : vh * 0.5f;
+            caustic.draw(c, left, top, w, h, cornerRadius, hx, hy, sx, sy,
+                    true, pulseAge, maxR, waveSigma, pE, reactiveToneColor(pulseTone),
+                    ui.dark, ui.density, alpha, surfaceGain,
+                    pulseSeed, pulseSkewDeg, pulseEchoBoost, overlayMode);
+        }
+
+        // 3) Resting lit-star internal lightguide (enters Dock's right curved acrylic facet cleanly).
+        if (starAllowed) {
+            float sx = starHasSrc ? starSrcX : vw * 0.84f;
+            float sy = starHasSrc ? starSrcY : vh * 0.94f;
+            int gold = reactiveToneColor(EdgeBeam.GOLD);
+            if (!pulseIsGold && sB > 0.008f) {
+                caustic.draw(c, left, top, w, h, cornerRadius, hx, hy, sx, sy,
+                        true, starBurst, maxR, waveSigma, sB * 0.95f, gold,
+                        ui.dark, ui.density, alpha, surfaceGain,
+                        starBurstSeed, -pulseSkewDeg * 0.6f, 0.15f, overlayMode);
+            } else if (sRest > 0.008f) {
+                float suppress = Math.max(pulseIsGold ? pE : 0f, (liveAllowed && liveTone == EdgeBeam.GOLD) ? lE : 0f);
+                float restEnergy = sRest * (1f - suppress);
+                if (restEnergy > 0.014f) {
+                    caustic.draw(c, left, top, w, h, cornerRadius, hx, hy, sx, sy,
+                            false, 0f, maxR, 140f * ui.density, restEnergy, gold,
+                            ui.dark, ui.density, alpha, surfaceGain, 0f, 0f, 0f, overlayMode);
+                }
+            }
+        }
+
+        // 4) Dynamic local light emitters (e.g. frameless living flame) illuminating nearby glass frames.
+        if (hasEmitter) {
+            for (int i = 0; i < emitters.size(); i++) {
+                LocalEmitter e = emitters.get(i);
+                if (!e.active || e.energy <= 0.012f || e.radiusPx <= 1f || e.source == host) continue;
+                if (e.source != null && (!e.source.isAttachedToWindow() || !e.source.isShown())) continue;
+                float cx = clamp(e.screenX, hx, hx + w);
+                float cy = clamp(e.screenY, hy, hy + h);
+                float dist = (float) Math.hypot(e.screenX - cx, e.screenY - cy);
+                if (dist > e.radiusPx * 2.15f) continue;
+                caustic.draw(c, left, top, w, h, cornerRadius, hx, hy, e.screenX, e.screenY,
+                        false, 0f, maxR, e.radiusPx, e.energy, e.color,
+                        ui.dark, ui.density, alpha, surfaceGain * 1.18f, 0f, 0f, 0f, overlayMode);
+            }
+        }
+    }
+
+    private boolean hasActiveEmitter(View host) {
+        for (int i = 0; i < emitters.size(); i++) {
+            LocalEmitter e = emitters.get(i);
+            if (!e.active || e.energy <= 0.012f || e.source == host) continue;
+            if (e.source != null && (!e.source.isAttachedToWindow() || !e.source.isShown())) continue;
+            return true;
+        }
+        return false;
+    }
+
+    void registerEmitter(View source, EmitterSampler sampler) {
+        if (source == null || sampler == null) return;
+        for (int i = 0; i < emitters.size(); i++) {
+            LocalEmitter e = emitters.get(i);
+            if (e.source == source) {
+                e.sampler = sampler;
+                e.active = true;
+                sampler.sample((float) timeSec, e);
+                wake(false);
+                return;
+            }
+        }
+        LocalEmitter added = new LocalEmitter(source, sampler);
+        added.active = true;
+        sampler.sample((float) timeSec, added);
+        emitters.add(added);
+        wake(false);
+    }
+
+    void setLocalEmitter(View source, float screenX, float screenY, float radiusPx, float energy, int color) {
+        for (int i = 0; i < emitters.size(); i++) {
+            LocalEmitter e = emitters.get(i);
+            if (e.source == source) {
+                e.screenX = screenX;
+                e.screenY = screenY;
+                e.radiusPx = radiusPx;
+                e.energy = energy;
+                e.color = color;
+                e.active = energy > 0.01f;
+                return;
+            }
+        }
+        LocalEmitter added = new LocalEmitter(source, null);
+        added.screenX = screenX;
+        added.screenY = screenY;
+        added.radiusPx = radiusPx;
+        added.energy = energy;
+        added.color = color;
+        added.active = energy > 0.01f;
+        emitters.add(added);
+    }
+
+    void unregisterEmitter(View source) {
+        for (int i = emitters.size() - 1; i >= 0; i--) {
+            if (emitters.get(i).source == source) emitters.remove(i);
         }
     }
 
@@ -413,15 +820,44 @@ final class GlassLight {
         scrollTilt += (tiltTarget - scrollTilt) * tiltBlend;
         if (scrollVel == 0f && Math.abs(scrollTilt) < 0.002f) scrollTilt = 0f;
 
+        if (pulseAge < 1f) {
+            pulseAge = Math.min(1f, pulseAge + (float) dt / pulseDur);
+            // Hold wave crest bright across the entire screen travel (0.045 -> 0.62) so far
+            // glass surfaces catch the same crisp sheen when the wavefront arrives.
+            pulseEnergy = pulseAge < 1f
+                    ? WindowWave.ramp(pulseAge, 0f, 0.045f) * (1f - WindowWave.ramp(pulseAge, 0.62f, 1f))
+                    : 0f;
+        } else {
+            pulseEnergy = 0f;
+        }
+        if (liveIntensity != liveTarget) {
+            float lRate = liveTarget > liveIntensity ? 15f : 9f;
+            liveIntensity += (liveTarget - liveIntensity) * Math.min(1f, (float) dt * lRate);
+            if (Math.abs(liveIntensity - liveTarget) < 0.005f) {
+                liveIntensity = liveTarget;
+                if (liveIntensity == 0f) liveHasSrc = false;
+            }
+        }
+        if (starBurst < 1f) {
+            starBurst = Math.min(1f, starBurst + (float) dt / 0.78f);
+        }
+        if (starBlend != starTarget) {
+            float sRate = starTarget > starBlend ? 7.5f : 5.5f;
+            starBlend += (starTarget - starBlend) * Math.min(1f, (float) dt * sRate);
+            if (Math.abs(starBlend - starTarget) < 0.004f) starBlend = starTarget;
+        }
+
         boolean fast = (touchDown && !scrollGesture) || touchPresence > 0.02f
-                || Math.abs(scrollVel) > 0.015f || Math.abs(scrollTilt) > 0.008f;
+                || Math.abs(scrollVel) > 0.015f || Math.abs(scrollTilt) > 0.008f
+                || pulseAge < 1f || starBurst < 1f || starBlend != starTarget
+                || liveIntensity > 0.006f || liveTarget > 0.006f;
         long nowMs = SystemClock.uptimeMillis();
         if (fast) {
             lastActivityMs = nowMs;
             sleeping = false;
         }
         long idleMs = Math.max(0L, nowMs - lastActivityMs);
-        if (!fast && idleMs >= idleSleepMs) {
+        if (ui.powerSaveMotion && !fast && idleMs >= idleSleepMs) {
             sleeping = true;
             lastNs = 0;
             return;
@@ -430,7 +866,7 @@ final class GlassLight {
         float easeWindow = Math.min(SLEEP_EASE_SEC, idleSleepMs * 0.00045f);
         float remainSec = Math.max(0f, (idleSleepMs - idleMs) * 0.001f);
         float speed = 1f;
-        if (!fast && easeWindow > 0.05f && remainSec < easeWindow) {
+        if (ui.powerSaveMotion && !fast && easeWindow > 0.05f && remainSec < easeWindow) {
             float u = remainSec / easeWindow;
             speed = 0.06f + 0.94f * u * u * (3f - 2f * u);
         }
@@ -438,6 +874,17 @@ final class GlassLight {
         timeSec += stepDt;
         advanceWanderers(stepDt);
         updateField();
+
+        for (int i = emitters.size() - 1; i >= 0; i--) {
+            LocalEmitter e = emitters.get(i);
+            if (e.source != null && !e.source.isAttachedToWindow()) {
+                emitters.remove(i);
+                continue;
+            }
+            if (e.sampler != null) {
+                e.sampler.sample((float) timeSec, e);
+            }
+        }
 
         boolean dispatched = false;
         for (int i = targets.size() - 1; i >= 0; i--) {
@@ -758,6 +1205,10 @@ final class GlassLight {
                 float gr = Math.max(0f, r - gi);
                 c.drawRoundRect(b.left + gi, b.top + gi, b.right - gi, b.bottom - gi, gr, gr, glintPaint);
             }
+
+            // Overlay buttons use overlayMode=true so center text stays untouched while entry/exit facets gleam.
+            float gain = (radiusPx == 0f || w < 260f * ui.density) ? 1.24f : 1.04f;
+            ui.light.drawReactiveGlass(c, host, b.left, b.top, w, h, r, Math.round(255f * vis), false, gain, true);
         }
 
         @Override public void onViewAttachedToWindow(View v) {

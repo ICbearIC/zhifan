@@ -24,6 +24,7 @@ public final class MainActivity extends Activity {
     Ui u;
     JSONObject bank,state;
     final Map<String,JSONObject> lookup=new LinkedHashMap<>();
+    private TermIndex termIndex;
     SharedPreferences prefs,progress;
     final AnswerFeedback feedback=new AnswerFeedback(this);
     final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -50,6 +51,9 @@ public final class MainActivity extends Activity {
     private boolean daily;
     private Pages pages;
     FilesHub files;
+    AuthStore authStore;
+    CloudClient cloudClient;
+    SyncEngine syncEngine;
     private String date;
     private Consumer<Boolean> noticePermissionCallback;
     private Consumer<Boolean> calendarPermissionCallback;
@@ -81,6 +85,9 @@ public final class MainActivity extends Activity {
         stage.addView(root,new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT));
         setContentView(stage);
         files=new FilesHub(this);
+        authStore=new AuthStore(this);
+        cloudClient=new CloudClient(this,authStore);
+        syncEngine=new SyncEngine(this,authStore,cloudClient);
         colors();
         if(playSplash){
             splash=new LaunchSplash(this,u,root,this::removeSplash);
@@ -264,6 +271,51 @@ public final class MainActivity extends Activity {
         prefs.edit().putInt("theme",mode).putBoolean("glass",glass).apply();
         applyAppearance(mode,glass,Ui.night(getResources().getConfiguration()));
     }
+    void setGlassGlow(boolean on){
+        if(u.glassGlow==on)return;
+        u.glassGlow=on;
+        prefs.edit().putBoolean("glassGlow",on).apply();
+        if(u.light!=null){
+            if(!on){
+                u.light.clearLiveLight();
+                u.light.refresh();
+            }else{
+                u.light.wake(true);
+            }
+        }
+        if(dock!=null)dock.invalidate();
+    }
+    void setPowerSaveMotion(boolean on){
+        if(u.powerSaveMotion==on)return;
+        u.powerSaveMotion=on;
+        prefs.edit().putBoolean("powerSaveMotion",on).apply();
+        if(u.light!=null)u.light.wake(true);
+    }
+    void setIconButtons(boolean on){
+        if(u.iconButtons==on)return;
+        u.iconButtons=on;
+        prefs.edit().putBoolean("iconButtons",on).apply();
+        if(practice!=null)practice.refreshAppearance();
+        if(learning!=null)learning.refreshAppearance();
+        if(parked!=null)parked.refreshAppearance();
+        if(parkedLearn!=null)parkedLearn.refreshAppearance();
+    }
+    void setDisplayPref(String key,boolean on){
+        boolean changed=false;
+        if("showStreak".equals(key)){
+            if(u.showStreak!=on){u.showStreak=on;changed=true;}
+        }else if("showHomeClock".equals(key)){
+            if(u.showHomeClock!=on){u.showHomeClock=on;changed=true;}
+        }else if("showExamCountdown".equals(key)){
+            if(u.showExamCountdown!=on){u.showExamCountdown=on;changed=true;}
+        }
+        if(!changed)return;
+        prefs.edit().putBoolean(key,on).apply();
+        tabs=null;
+    }
+    void openAppearanceAndFeedback(){
+        if(pages!=null)open(pages::themes);
+    }
     @Override public void onConfigurationChanged(Configuration config){
         super.onConfigurationChanged(config);
         if(u!=null&&u.mode==Ui.SYSTEM&&u.dark!=Ui.night(config))
@@ -272,6 +324,7 @@ public final class MainActivity extends Activity {
     private void applyAppearance(int mode,boolean glass,boolean night){
         // Keep the palette object shared by existing page factories and rounds.
         // Redrawing must never change the queue or score an answer.
+        GlassSelect.dismissActive(this,true);
         u.apply(mode,glass,night);colors();
         if(pages==null)return;
         if(practice!=null){
@@ -372,6 +425,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){
         flushSave();
+        if(syncEngine!=null)syncEngine.shutdown();
         if(backdrop!=null){backdrop.unbind();backdrop=null;}
         finishSplash();handler.removeCallbacksAndMessages(null);worker.shutdown();saveWorker.shutdown();super.onDestroy();
     }
@@ -398,6 +452,7 @@ public final class MainActivity extends Activity {
         if(learning!=null&&!learning.isPreview())saveLearnDraft(learning.draft());
         flushSave();
         if(state!=null&&CalendarSync.isActive(this))CalendarSync.syncAsync(this,false);
+        if(state!=null&&syncEngine!=null)syncEngine.scheduleAutoSync(false);
         feedback.stop();handler.removeCallbacks(midnight);super.onPause();
     }
     private void checkDay(){
@@ -428,12 +483,13 @@ public final class MainActivity extends Activity {
             JSONArray list=arr(bank,k);
             for(int i=0;i<list.length();i++){JSONObject q=list.optJSONObject(i);lookup.put(q.optString("id"),q);}
         }
+        termIndex=TermIndex.build(bank);
         progress=getSharedPreferences("course-"+courseId(),MODE_PRIVATE);
         String stored=progress.getString("state","{}");
         try{state=new JSONObject(stored);}catch(Exception e){
             new GlassSheet(this).setMessage("这份学习记录无法读取，原文件已保留。").setPositiveButton("退出",(d,w)->finish()).setCancelable(false).show();return;
         }
-        for(String k:new String[]{"records","days","completedDays","sets","notes","timing"})set(state,k,obj(state,k));
+        for(String k:new String[]{"records","days","completedDays","sets","notes","timing","wrongBook"})set(state,k,obj(state,k));
         set(state,"saved",new JSONArray(strings(arr(state,"saved")).stream().filter(lookup::containsKey).collect(java.util.stream.Collectors.toList())));
         set(state,"course",courseId());set(state,"v",1);set(state,"revision",4);set(state,"goal",15);
         set(state,"profile",Planner.config(bank,state.optJSONObject("profile")));
@@ -441,9 +497,14 @@ public final class MainActivity extends Activity {
             for(String k:new String[]{"draft","dailyDraft","learnDraft","today","todayLearned"})state.remove(k);
             Iterator<String> keys=records().keys();while(keys.hasNext())if(!lookup.containsKey(keys.next()))keys.remove();
             Iterator<String> noteKeys=obj(state,"notes").keys();while(noteKeys.hasNext())if(!lookup.containsKey(noteKeys.next()))noteKeys.remove();
+            Iterator<String> wbKeys=obj(state,"wrongBook").keys();while(wbKeys.hasNext())if(!lookup.containsKey(wbKeys.next()))wbKeys.remove();
+        }else{
+            Iterator<String> wbKeys=obj(state,"wrongBook").keys();while(wbKeys.hasNext())if(!lookup.containsKey(wbKeys.next()))wbKeys.remove();
         }
+        Planner.seedWrongBook(state,lookup.keySet(),System.currentTimeMillis());
         prepare();home(0);checkDay();
         Notifier.syncSchedules(this);
+        if(syncEngine!=null){syncEngine.scheduleAutoSync(false);syncEngine.resumePendingImageDownloads();}
         if(pendingNoticeAction!=null){
             String action=pendingNoticeAction;
             pendingNoticeAction=null;
@@ -507,6 +568,7 @@ public final class MainActivity extends Activity {
         set(state,"today",Planner.build(bank,state,System.currentTimeMillis(),arr(plan(),"items")));
         state.remove("dailyDraft");
         if(arr(plan(),"items").length()>0)state.optJSONObject("completedDays").remove(date);
+        if(bank!=null&&authStore!=null)authStore.recordProfileChange(courseId(),System.currentTimeMillis());
         checkComplete();save();Notifier.syncSchedules(this);home(0);
     }
     void setExamDateQuick(String isoDate){
@@ -517,6 +579,7 @@ public final class MainActivity extends Activity {
             replan(next);
         }else{
             set(state,"profile",Planner.config(bank,next));
+            if(bank!=null&&authStore!=null)authStore.recordProfileChange(courseId(),System.currentTimeMillis());
             save();Notifier.syncSchedules(this);home(0);
         }
     }
@@ -531,6 +594,7 @@ public final class MainActivity extends Activity {
     float lastTouchY(){return root==null?.5f:root.lastTouchY();}
     void save(){
         if(progress==null||state==null)return;
+        if(bank!=null&&authStore!=null)authStore.markDirty(courseId());
         saveDirty=true;
         handler.removeCallbacks(saveTask);
         handler.postDelayed(saveTask,SAVE_DEBOUNCE_MS);
@@ -560,19 +624,140 @@ public final class MainActivity extends Activity {
             if(snapshot!=null){target.edit().putString("state",snapshot).commit();saveCommits.incrementAndGet();}
         }
     }
+    boolean isStudyingSessionActive(){return practice!=null||learning!=null;}
+    void applyCloudUpdatedBank(String cid,JSONObject updatedBank){
+        if(bank==null||updatedBank==null||!cid.equals(courseId())||isStudyingSessionActive())return;
+        bank=updatedBank;
+        lookup.clear();
+        for(String k:new String[]{"cards","quiz"}){
+            JSONArray list=arr(bank,k);
+            for(int i=0;i<list.length();i++){JSONObject q=list.optJSONObject(i);if(q!=null)lookup.put(q.optString("id"),q);}
+        }
+        termIndex=TermIndex.build(bank);
+        if(prefs!=null)prefs.edit().putString("course."+cid,bank.optString("title",cid)).apply();
+        tabs=null;
+        if(stack.isEmpty())display(tabRoot(),0);
+    }
+    void applyCloudImagesReady(String cid,JSONObject imageIndex){
+        if(bank!=null&&cid!=null&&cid.equals(courseId())&&imageIndex!=null&&imageIndex.length()>0){
+            set(bank,"imageIndex",imageIndex);
+        }
+        if(!isStudyingSessionActive())tabs=null;
+    }
+    void applyCloudMergedState(String cid,JSONObject mergedState){
+        if(bank==null||mergedState==null||!cid.equals(courseId())||isStudyingSessionActive())return;
+        state=mergedState;
+        for(String k:new String[]{"records","days","completedDays","sets","notes","timing","wrongBook"})set(state,k,obj(state,k));
+        set(state,"profile",Planner.config(bank,state.optJSONObject("profile")));
+        Planner.seedWrongBook(state,lookup.keySet(),System.currentTimeMillis());
+        if(!today().equals(state.optString("date"))||plan()==null||!today().equals(plan().optString("date"))||plan().optInt("v")<2){
+            date=today();
+            set(state,"date",date);
+            set(state,"today",Planner.build(bank,state,System.currentTimeMillis(),new JSONArray()));
+        }
+        flushSave();
+        Notifier.syncSchedules(this);
+        tabs=null;
+        if(stack.isEmpty())display(tabRoot(),0);
+    }
     void restore(JSONObject replacement){
-        state=replacement;prepare();flushSave();Notifier.syncSchedules(this);home(0);toast("已导入这门课的学习记录");
+        state=replacement;
+        for(String k:new String[]{"records","days","completedDays","sets","notes","timing","wrongBook"})set(state,k,obj(state,k));
+        Planner.seedWrongBook(state,lookup.keySet(),System.currentTimeMillis());
+        if(bank!=null&&authStore!=null)authStore.touchAllMetaForImport(courseId(),replacement,System.currentTimeMillis());
+        prepare();flushSave();Notifier.syncSchedules(this);home(0);toast("已导入这门课的学习记录");
+    }
+    boolean wrongAutoRemove(){return prefs==null||prefs.getBoolean("wrongAutoRemove",true);}
+    int setWrongAutoRemove(boolean on){
+        if(prefs!=null)prefs.edit().putBoolean("wrongAutoRemove",on).apply();
+        int pruned=0;
+        if(on&&state!=null){
+            pruned=Planner.pruneMasteredWrong(state);
+            tabs=null;
+            save();
+        }
+        return pruned;
+    }
+    JSONObject wrongBook(){return Planner.wrongBook(state);}
+    List<String> activeWrongIds(){return state==null?Collections.emptyList():Planner.wrongIds(state,lookup.keySet(),false,false);}
+    void removeWrong(String id){
+        if(Planner.removeWrong(state,id)){tabs=null;save();}
+    }
+    void resetWrong(String id){
+        Planner.resetWrongItem(state,id,System.currentTimeMillis());
+        tabs=null;save();
+    }
+    int clearMasteredWrong(){
+        int n=Planner.pruneMasteredWrong(state);
+        if(n>0){tabs=null;save();}
+        return n;
+    }
+    void recordLearnQuizMiss(String id){
+        if(!lookup.containsKey(id))return;
+        Planner.updateWrongBook(state,id,0,false,wrongAutoRemove(),System.currentTimeMillis());
+        tabs=null;save();
     }
     boolean saved(String id){return strings(arr(state,"saved")).contains(id);}
     void syncFavoriteGlow(boolean saved,boolean burst){
+        syncFavoriteGlow(saved,burst,null);
+    }
+    void syncFavoriteGlow(boolean saved,boolean burst,View starView){
         if(dock!=null)dock.warmNeighbour(saved,burst);
+        if(u==null||u.light==null)return;
+        float sx=Float.NaN,sy=Float.NaN;
+        if(starView!=null&&starView.isAttachedToWindow()&&starView.getWidth()>0&&starView.getHeight()>0){
+            int[] pos=new int[2];
+            starView.getLocationOnScreen(pos);
+            sx=pos[0]+starView.getWidth()*.5f;
+            sy=pos[1]+starView.getHeight()*.5f;
+        }
+        u.light.setStarLight(saved,sx,sy,burst);
+    }
+    void pulseGlassLight(int tone,View anchor){
+        pulseGlassLight(tone,anchor,1);
+    }
+    void pulseGlassLight(int tone,View anchor,int streak){
+        if(u==null||u.light==null||!u.glass||!ValueAnimator.areAnimatorsEnabled())return;
+        float dur=tone==EdgeBeam.GREEN?.94f:tone==EdgeBeam.RED?.88f:.86f;
+        if(anchor!=null&&anchor.isAttachedToWindow()&&anchor.getWidth()>0&&anchor.getHeight()>0){
+            int[] pos=new int[2];
+            anchor.getLocationOnScreen(pos);
+            u.light.pulseColor(tone,pos[0]+anchor.getWidth()*.5f,pos[1]+anchor.getHeight()*.5f,dur,streak);
+            return;
+        }
+        u.light.pulseColor(tone,Float.NaN,Float.NaN,dur,streak);
+        if(anchor!=null){
+            // Freshly inflated grade rows have width==0 on the trigger frame; lock exact screen
+            // coordinates on the very first layout pass (~4ms later) so the wave radiates cleanly.
+            anchor.post(()->{
+                if(u!=null&&u.light!=null&&anchor.isAttachedToWindow()&&anchor.getWidth()>0&&anchor.getHeight()>0){
+                    int[] pos=new int[2];
+                    anchor.getLocationOnScreen(pos);
+                    u.light.updatePulseSource(pos[0]+anchor.getWidth()*.5f,pos[1]+anchor.getHeight()*.5f);
+                }
+            });
+        }
+    }
+    void pulseGlassLightAt(int tone,float screenX,float screenY){
+        pulseGlassLightAt(tone,screenX,screenY,1);
+    }
+    void pulseGlassLightAt(int tone,float screenX,float screenY,int streak){
+        if(u==null||u.light==null||!u.glass||!ValueAnimator.areAnimatorsEnabled())return;
+        u.light.pulseColor(tone,screenX,screenY,tone==EdgeBeam.GREEN?.94f:tone==EdgeBeam.RED?.88f:.86f,streak);
     }
     void pulseDockEmerald(){
         if(dock!=null)dock.emeraldPulse();
     }
+    void pulseDockCrimson(){
+        if(dock!=null)dock.crimsonPulse();
+    }
     void toggleSaved(String id){
         List<String> saved=strings(arr(state,"saved"));
-        if(!saved.remove(id))saved.add(id);set(state,"saved",new JSONArray(saved));save();tabs=null;
+        boolean nowSaved=!saved.remove(id);
+        if(nowSaved)saved.add(id);
+        set(state,"saved",new JSONArray(saved));
+        if(bank!=null&&authStore!=null)authStore.recordSavedChange(courseId(),id,nowSaved,System.currentTimeMillis());
+        save();tabs=null;
     }
     String note(String id){return obj(state,"notes").optString(id,"").trim();}
     void setNote(String id,String text){
@@ -581,6 +766,7 @@ public final class MainActivity extends Activity {
         if(val.length()>300)val=val.substring(0,300);
         if(val.isEmpty())notes.remove(id);else set(notes,id,val);
         set(state,"notes",notes);
+        if(bank!=null&&authStore!=null)authStore.recordNoteChange(courseId(),id,System.currentTimeMillis());
         save();
     }
     List<JSONObject> siblings(JSONObject q){
@@ -608,7 +794,9 @@ public final class MainActivity extends Activity {
         boolean wasReview=records().has(id);
         int expectedSec=Planner.cost(q,obj(state,"timing"),wasReview);
         set(records(),id,Planner.answer(records().optJSONObject(id),n,time,bank,profile(),assisted,elapsedSec,expectedSec));
+        Planner.updateWrongBook(state,id,n,assisted,wrongAutoRemove(),time);
         Planner.updateTiming(obj(state,"timing"),q,wasReview,elapsedSec);
+        if(elapsedSec>0&&bank!=null&&authStore!=null)authStore.recordTimingChange(courseId(),time);
         if(n==0)Planner.dampenSiblings(bank,records(),id,time);
         JSONObject days=state.optJSONObject("days"),results=obj(days,date);
         set(results,id,n);set(days,date,results);
@@ -620,10 +808,37 @@ public final class MainActivity extends Activity {
         if(r==null)return null;
         try{return new JSONObject(r.toString());}catch(Exception e){return null;}
     }
+    TermIndex termIndex(){
+        if(termIndex==null&&bank!=null)termIndex=TermIndex.build(bank);
+        return termIndex;
+    }
+    void saveActiveSessionDraft(){
+        if(practice!=null)saveDraft(practice.draft());
+        if(learning!=null&&!learning.isPreview())saveLearnDraft(learning.draft());
+    }
+    void syncActiveFavoriteGlow(){
+        if(practice!=null)practice.syncFavoriteGlow();
+        else if(learning!=null)learning.syncFavoriteGlow();
+    }
+    JSONObject wrongEntrySnapshot(String id){
+        JSONObject e=wrongBook().optJSONObject(id);
+        if(e==null)return null;
+        try{return new JSONObject(e.toString());}catch(Exception ex){return null;}
+    }
     void regrade(String id,JSONObject prior,int n){
+        regrade(id,prior,wrongEntrySnapshot(id),n);
+    }
+    void regrade(String id,JSONObject prior,JSONObject priorWrong,int n){
         if(!lookup.containsKey(id))return;
         long time=System.currentTimeMillis();
         set(records(),id,Planner.answer(prior,n,time,bank,profile(),false));
+        JSONObject wb=wrongBook();
+        if(priorWrong!=null){
+            try{wb.put(id,new JSONObject(priorWrong.toString()));}catch(Exception ignored){}
+        }else{
+            wb.remove(id);
+        }
+        Planner.updateWrongBook(state,id,n,false,wrongAutoRemove(),time);
         JSONObject days=state.optJSONObject("days"),results=obj(days,date);
         set(results,id,n);set(days,date,results);
         tabs=null;
@@ -711,6 +926,7 @@ public final class MainActivity extends Activity {
         if(!lookup.containsKey(id))return;
         long time=System.currentTimeMillis();
         set(records(),id,Planner.answerLearned(rating,time,bank,profile(),assisted,hadMiss));
+        Planner.updateWrongBook(state,id,hadMiss&&rating==2?1:rating,assisted||hadMiss,wrongAutoRemove(),time);
         JSONObject days=state.optJSONObject("days"),results=obj(days,date);
         int dayRating=hadMiss&&rating==2?1:rating;
         set(results,id,dayRating);set(days,date,results);
@@ -729,6 +945,7 @@ public final class MainActivity extends Activity {
                 ?Planner.answerLearned(2,time,bank,profile(),true,true)
                 :Planner.answer(existing,rating,time,bank,profile(),assisted);
         set(records(),id,updated);
+        Planner.updateWrongBook(state,id,hadMiss&&rating==2?1:rating,assisted||hadMiss,wrongAutoRemove(),time);
         JSONObject days=state.optJSONObject("days"),results=obj(days,date);
         int dayRating=hadMiss&&rating==2?1:rating;
         if(results.has(id))dayRating=Math.min(results.optInt(id,2),dayRating);
@@ -814,7 +1031,8 @@ public final class MainActivity extends Activity {
             if(completed)saveLearnDraft(null);
             else saveLearnDraft(learning.draft());
         }
-        learning=null;parkedLearn=null;tabs=null;restorePage();
+        learning=null;parkedLearn=null;tabs=null;syncFavoriteGlow(false,false,null);restorePage();
+        if(syncEngine!=null){syncEngine.applyDeferredIfReady();syncEngine.scheduleAutoSync(false);}
     }
     void endLearningToChapters(){
         if(learning==null)return;
@@ -823,7 +1041,7 @@ public final class MainActivity extends Activity {
             if(learning.isComplete())saveLearnDraft(null);
             else saveLearnDraft(learning.draft());
         }
-        learning=null;parkedLearn=null;tabs=null;
+        learning=null;parkedLearn=null;tabs=null;syncFavoriteGlow(false,false,null);
         if(fromChapters){
             restorePage();
         }else{
@@ -835,7 +1053,7 @@ public final class MainActivity extends Activity {
     void endLearningToHome(){
         if(learning==null)return;
         if(!learning.isPreview())saveLearnDraft(learning.isComplete()?null:learning.draft());
-        learning=null;parkedLearn=null;home(0);
+        learning=null;parkedLearn=null;syncFavoriteGlow(false,false,null);home(0);
     }
     void refreshTopPage(){
         if(stack.isEmpty())return;
@@ -860,12 +1078,14 @@ public final class MainActivity extends Activity {
     void endPractice(boolean completed){
         if(practice==null)return;
         if(completed)saveDraft(null);else saveDraft(practice.draft());
-        practice=null;tabs=null;restorePage();
+        practice=null;tabs=null;syncFavoriteGlow(false,false,null);restorePage();
+        if(syncEngine!=null){syncEngine.applyDeferredIfReady();syncEngine.scheduleAutoSync(false);}
     }
     void photos(JSONObject q,boolean question){files.photos(q,question);}
     boolean hasPhotos(JSONObject q,boolean question){return !files.photoIds(q,question).isEmpty();}
     void home(int selected){
         practice=null;parked=null;learning=null;parkedLearn=null;stack.clear();offsets.clear();tab=selected;tabs=null;pages=new Pages(this);
+        syncFavoriteGlow(false,false,null);
         display(tabRoot(),0);
     }
     private View tabRoot(){
@@ -968,11 +1188,12 @@ public final class MainActivity extends Activity {
         dock.dirt();
         if(practice!=null)practice.syncFavoriteGlow();
         else if(learning!=null)learning.syncFavoriteGlow();
-        else if(dock!=null)dock.warmNeighbour(false,false);
+        else syncFavoriteGlow(false,false,null);
         if(practice!=null||parked!=null||learning!=null||parkedLearn!=null)dock.requestLayout();
         body.select(previous,page,index);
     }
     void display(View content,int direction){
+        GlassSelect.dismissActive(this,true);
         if(u!=null&&u.light!=null)u.light.wake();
         feedback.stop();
         if(body!=null)body.finishTab();
@@ -1002,6 +1223,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onBackPressed(){
         if(splash!=null){splash.requestSkip();return;}
+        if(GlassSelect.dismissActive(this,false))return;
         if(practice!=null){if(!practice.back())endPractice(practice.draft().optBoolean("complete"));return;}
         if(learning!=null){if(!learning.back())endLearning(learning.isComplete());return;}
         if(!stack.isEmpty()){stack.pop();restorePage();return;}
@@ -1245,6 +1467,7 @@ public final class MainActivity extends Activity {
                 liveRimGrad.setLocalMatrix(rimMat);
                 liveRim.setAlpha(Math.min(255,Math.round(255*(.16f+.74f*energy)*(ui.dark?.88f:.96f))));
                 c.drawRoundRect(b.left+ld,b.top+ld,b.right-ld,b.bottom-ld,Math.max(0f,r-ld),Math.max(0f,r-ld),liveRim);
+                ui.light.drawReactiveGlass(c,host,b.left,b.top,w,h,r,255,false,1.22f);
             }
         }
         @Override public void getOutline(Outline out){
@@ -1263,18 +1486,64 @@ public final class MainActivity extends Activity {
         v.addView(l,new ScrollView.LayoutParams(MATCH_PARENT,WRAP_CONTENT));return v;
     }
     View questionRow(JSONObject q,String detail){
+        return questionRow(q,detail,null,null,null,null);
+    }
+    View questionRow(JSONObject q,String detail,List<String> highlightTokens,
+                     String snippetLabel,String snippetText,
+                     Runnable onLongPress){
         LinearLayout r=u.row();u.pad(r,8,13,8,13);
         LinearLayout left=u.col();
         left.addView(u.text(detail,13,u.blue,false));left.addView(u.gap(6));
         String stem=q.optString("stem");
         if(!stem.isEmpty()){left.addView(u.text(stem,14,u.muted,false));left.addView(u.gap(7));}
-        TextView question=u.text(q.optString("q").replaceAll("\\{\\{[^}]+\\}\\}","____"),16,u.ink,false);
+        String rawQ=q.optString("q").replaceAll("\\{\\{[^}]+\\}\\}","____");
+        TextView question=u.text(rawQ,16,u.ink,false);
+        if(highlightTokens!=null&&!highlightTokens.isEmpty()){
+            applyHighlightSpans(question,highlightTokens,0,u.blue);
+        }
         question.setMaxLines(5);question.setEllipsize(android.text.TextUtils.TruncateAt.END);left.addView(question);
+        if(snippetText!=null&&!snippetText.isEmpty()){
+            left.addView(u.gap(6));
+            String prefix=(snippetLabel==null||snippetLabel.isEmpty())?"":(snippetLabel+"：");
+            String full=prefix+snippetText;
+            TextView snip=u.text(full,13,u.muted,false);
+            if(highlightTokens!=null&&!highlightTokens.isEmpty()){
+                applyHighlightSpans(snip,highlightTokens,prefix.length(),u.blue);
+            }
+            snip.setMaxLines(2);snip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            left.addView(snip);
+        }
         u.weight(r,left);r.addView(u.space(8));r.addView(u.icon("right",u.muted,15));
         Liquid.installGhost(u,r,16,0,2,()->start(Collections.singletonList(q.optString("id")),Planner.label(Planner.kind(q))));
+        if(onLongPress!=null){
+            r.setLongClickable(true);
+            r.setOnLongClickListener(v->{
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                onLongPress.run();
+                return true;
+            });
+        }
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT);
         lp.leftMargin=-u.dp(8);lp.rightMargin=-u.dp(8);
         r.setLayoutParams(lp);
         return r;
+    }
+    private static void applyHighlightSpans(TextView tv,List<String> tokens,int minOffset,int color){
+        if(tokens==null||tokens.isEmpty())return;
+        CharSequence rendered=tv.getText();
+        if(rendered==null||rendered.length()<=minOffset)return;
+        String target=rendered.toString().substring(minOffset);
+        List<int[]> ranges=SearchEngine.findHighlightRanges(target,tokens);
+        if(ranges.isEmpty())return;
+        android.text.SpannableStringBuilder ssb=new android.text.SpannableStringBuilder(rendered);
+        int len=ssb.length();
+        for(int[] rng:ranges){
+            int s=Math.max(minOffset,Math.min(len,rng[0]+minOffset));
+            int e=Math.max(s,Math.min(len,rng[1]+minOffset));
+            if(e<=s)continue;
+            ssb.setSpan(new android.text.style.ForegroundColorSpan(color),s,e,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),s,e,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        tv.setText(ssb);
     }
 }

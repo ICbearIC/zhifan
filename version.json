@@ -1,9 +1,9 @@
 {
-  "versionName": "2.2.8",
-  "versionCode": 43,
-  "publishedAt": "2026-12-26",
-  "changelog": "1. 系统日历免后台提醒（CalendarSync）：将未来 3 天每日复习、睡前巩固与考前/断签保护日程同步至系统日历（无本地日历时自动创建专属「知返复习」日历），无需开启自启动或后台高耗电；今日学完自动撤回当日日程，支持「1 分钟后日历测试」、zhifan://notice/* 深链直达及零权限手动写入兜底。\n2. 检查更新免登录 APK 直链跳转（Updater）：自动探测 mirrors 与 GitHub Release 302 签发直链（跳过登录重定向），并通过 <queries> 强制交由真实系统浏览器打开，绕过未登录 GitHub App 拦截。\n3. 像素最近距离八方向波纹与防串台退出（WindowWave / RevealHost）：改按屏幕真实像素距四边距离与四角热区判定方向，消除竖屏宽高比畸变与中心跨点甩角；退出点击回收窗口缩至 90ms 并拦截取消手势，杜绝系统侧滑返回误吃前次无关点击。\n4. 同步包含 v2.2.7 零门槛免费 AI 制题三步向导与剪贴板自动识别导入。",
-  "downloadUrl": "https://github.com/ICbearIC/zhifan/releases/download/v2.2.8/zhifan-native-2.2.8.apk",
-  "releaseUrl": "https://github.com/ICbearIC/zhifan/releases/tag/v2.2.8",
+  "versionName": "2.3.0",
+  "versionCode": 44,
+  "publishedAt": "2027-01-01",
+  "changelog": "1. 智能搜索、错题本与题干专业词跳转：新增多维度检索与高亮（SearchEngine）、自动收集与移除的错题本（WrongBook）及自由练习按错题筛选；题干/答案自动识别课程专业名词（TermIndex/TermSheet），点击直接弹出词条定义与关联考点。\n2. 刷题手势与交互全面升级：新增下拉卡片收藏（液态玻璃圆形星标+进度环+金黄泛光与全屏玻璃彩光联动）、回看长按重新评估掌握度与放大版遮挡/揭示/回到当前题操作栏；优化原版原地海浪左右切题曲线、精细网格与尾段零跳变收尾。\n3. 液态玻璃光学与首页极简重构：新增清透内部导光引擎（GlassCaustic）、长卡底部羽化（FadeScrollView）、液态拉丝抽屉（GlassSelect）与「更多练习」分组模式切换、主页极简收口为按章学习+今日复习（20:00 自动睡前巩固）与无框活态打卡火焰跨框暖光联动。\n4. 外观与反馈全面可配：设置页合并「外观与反馈」，新增按钮风格（图标优先/文字标签）、静止休眠省电与首页元素（打卡火焰/时钟/考试倒计时）独立开关；同步优化账号页支持自建 HTTPS 同步服务配置。",
+  "downloadUrl": "https://github.com/ICbearIC/zhifan/releases/download/v2.3.0/zhifan-native-2.3.0.apk",
+  "releaseUrl": "https://github.com/ICbearIC/zhifan/releases/tag/v2.3.0",
   "mirrors": []
 }

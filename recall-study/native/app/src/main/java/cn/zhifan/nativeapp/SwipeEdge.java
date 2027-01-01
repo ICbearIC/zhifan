@@ -21,8 +21,9 @@ import android.view.animation.PathInterpolator;
  * joined by an undulating ocean-like moire & dispersion ribbon until reuniting opposite.
  * The overlay never intercepts a touch or affects the layout. */
 final class SwipeEdge extends Drawable {
-    private static final int RIBBON_ROWS = 24;
-    private static final PathInterpolator FLIGHT = new PathInterpolator(.39f, .01f, .28f, 1f);
+    private static final int RIBBON_ROWS = 28;
+    // Smooth balanced flight across the full sweep without start stall or abrupt tail stop.
+    private static final PathInterpolator FLIGHT = new PathInterpolator(.26f, .05f, .32f, 1f);
     private final Ui ui;
     private final Paint light = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint moirePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -169,15 +170,19 @@ final class SwipeEdge extends Drawable {
 
     float bend() {
         if (!committed) return 0;
-        return (.78f + .22f * pull) * WindowWave.ramp(fade, .02f, .16f)
+        return (.78f + .22f * pull) * WindowWave.ramp(fade, .01f, .14f)
                 * (1 - WindowWave.ramp(fade, .68f, .96f));
     }
 
+    static float flightProgress(float t) {
+        return FLIGHT.getInterpolation(Liquid.clamp(t));
+    }
+
     /** Both arms start at (0, cy) and travel identical arc length H = w + h
-     * to reunite at the opposite point (w, h - cy).
+     * along the real screen perimeter to reunite at the opposite point (w, h - cy).
      * out[off..off+3] = {px, py, tx, ty} with unit movement tangent (tx, ty). */
-    private static void evalPerimeter(float w, float h, float cy, boolean upper,
-                                      float dist, float[] out, int off) {
+    static void evalPerimeter(float w, float h, float cy, boolean upper,
+                              float dist, float[] out, int off) {
         float total = w + h;
         float d = dist < 0f ? 0f : (dist > total ? total : dist);
         if (upper) {
@@ -230,14 +235,16 @@ final class SwipeEdge extends Drawable {
     }
 
     /** Writes 8 floats in QuestionPager view coordinates:
-     * [Ax, Ay, Bx, By, nSign, fade, edgeBias, power]. */
+     * [Ax, Ay, Bx, By, nSign, fade, edgeBias, power].
+     * Hands cleanly back to native single-pass live rendering at fade >= 0.86 after
+     * reveal reaches 1.0 everywhere and wavePower has smoothly decayed to 0. */
     boolean sampleChordWave(float vw, float vh, float[] out) {
-        if (!committed || fade < 0f || fade >= .995f) return false;
+        if (!committed || fade < 0f || fade >= .86f) return false;
         float w = getBounds().width(), h = getBounds().height();
         if (w < 2f || h < 2f) return false;
         float dp = ui.density;
         float cy = Math.max(0f, Math.min(h, center));
-        float t = Liquid.clamp(fade / .94f);
+        float t = Liquid.clamp(fade / .92f);
         float dist = (w + h) * FLIGHT.getInterpolation(t);
         evalPerimeter(w, h, cy, true, dist, ptA, 0);
         evalPerimeter(w, h, cy, false, dist, ptB, 0);
@@ -251,10 +258,10 @@ final class SwipeEdge extends Drawable {
         }
         float ox = here[0] - origin[0];
         float oy = here[1] - origin[1];
-        float edgeBias = (-34f * dp) * (1f - WindowWave.ramp(fade, 0f, .12f))
-                + (34f * dp) * WindowWave.ramp(fade, .84f, .98f);
-        float power = (.78f + .22f * pull) * WindowWave.ramp(fade, .01f, .12f)
-                * (1f - WindowWave.ramp(fade, .82f, .99f));
+        float edgeBias = (-36f * dp) * (1f - WindowWave.ramp(fade, 0f, .12f))
+                + (54f * dp) * WindowWave.ramp(fade, .68f, .84f);
+        float decay = 1f - WindowWave.ramp(fade, .54f, .86f);
+        float power = (.78f + .22f * pull) * WindowWave.ramp(fade, .01f, .10f) * decay * decay;
         out[0] = ax - ox;
         out[1] = ay - oy;
         out[2] = bx - ox;
@@ -401,7 +408,8 @@ final class SwipeEdge extends Drawable {
         if (side > 0) { c.translate(w, 0); c.scale(-1, 1); }
 
         if (!committed) {
-            float charge = pull * (1 - Liquid.smooth(fade));
+            float u = 1f - Liquid.clamp(fade);
+            float charge = pull * u * u * u;
             float span = dp * (62 + 124 * charge);
             focus(c, 0, cy, span, charge, 0f);
             c.restore();
@@ -415,11 +423,11 @@ final class SwipeEdge extends Drawable {
             focus(c, 0, cy, dp * (64 + 120 * release), release * .88f, WindowWave.ramp(fade, 0f, .10f));
         }
 
-        float t = Liquid.clamp(fade / .94f);
+        float t = Liquid.clamp(fade / .92f);
         float b = FLIGHT.getInterpolation(t);
         float b0 = FLIGHT.getInterpolation(Math.max(0f, t - .01f));
         float b1 = FLIGHT.getInterpolation(Math.min(1f, t + .01f));
-        float speed = Math.max(.45f, Math.min(1.65f, (b1 - b0) / .02f));
+        float speed = Math.max(.40f, Math.min(1.65f, (b1 - b0) / .02f));
         float total = w + h;
         float dist = total * b;
         float wakeDist = Math.max(0f, dist - 95f * dp);
@@ -428,26 +436,31 @@ final class SwipeEdge extends Drawable {
         evalPerimeter(w, h, cy, true, wakeDist, wakeA, 0);
         evalPerimeter(w, h, cy, false, wakeDist, wakeB, 0);
 
-        float edgeBias = (-34f * dp) * (1f - WindowWave.ramp(fade, 0f, .12f))
-                + (34f * dp) * WindowWave.ramp(fade, .84f, .98f);
-        float wavePower = (.78f + .22f * pull) * WindowWave.ramp(fade, .01f, .12f)
-                * (1f - WindowWave.ramp(fade, .82f, .99f));
+        float edgeBias = (-36f * dp) * (1f - WindowWave.ramp(fade, 0f, .12f))
+                + (54f * dp) * WindowWave.ramp(fade, .68f, .84f);
+        float waveDecay = 1f - WindowWave.ramp(fade, .54f, .86f);
+        float wavePower = (.78f + .22f * pull) * WindowWave.ramp(fade, .01f, .10f) * waveDecay * waveDecay;
 
         // 1. Undulating ocean-wave moire ribbon & prismatic crest linking the splitting points
-        drawChordRibbon(c, w, h, ptA[0], ptA[1], ptB[0], ptB[1], edgeBias, wavePower);
+        if (wavePower > .01f) {
+            drawChordRibbon(c, w, h, ptA[0], ptA[1], ptB[0], ptB[1], edgeBias, wavePower);
+        }
 
-        // 2. Two equal-speed electric-blue edge lights splitting outward from (0, cy)
-        float lightEnv = WindowWave.ramp(fade, 0f, .05f) * (1f - WindowWave.ramp(fade, .88f, .99f));
+        // 2. Two equal-speed electric-blue edge lights with a long velvety quadratic exhale
+        float lightDecay = 1f - WindowWave.ramp(fade, .64f, .99f);
+        float lightEnv = WindowWave.ramp(fade, 0f, .05f) * lightDecay * lightDecay;
         float lightPow = (.78f + .22f * pull) * lightEnv;
-        if (lightPow > .008f) {
+        if (lightPow > .006f) {
             drawEdgePoint(c, ptA, wakeA, true, speed, lightPow, dp);
             drawEdgePoint(c, ptB, wakeB, false, speed, lightPow, dp);
         }
 
-        // 3. Soft convergence pulse at the opposite meeting point (w, h - cy)
-        float converge = WindowWave.ramp(fade, .76f, .88f) * (1f - WindowWave.ramp(fade, .88f, .98f));
-        if (converge > .01f) {
-            focus(c, w, h - cy, h * (.36f + .28f * converge), converge * .78f, converge);
+        // 3. Gentle, kink-free reunion exhale at (w, h - cy) instead of a sharp flash-bulb cutoff
+        float cIn = WindowWave.ramp(fade, .62f, .78f);
+        float cOut = 1f - WindowWave.ramp(fade, .76f, 1.00f);
+        float converge = cIn * cOut * cOut;
+        if (converge > .008f) {
+            focus(c, w, h - cy, h * (.28f + .14f * converge), converge * .46f, converge * .65f);
         }
 
         c.restore();

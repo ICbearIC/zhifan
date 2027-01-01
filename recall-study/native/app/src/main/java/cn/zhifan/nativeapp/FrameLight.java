@@ -77,16 +77,18 @@ final class FrameLight extends Drawable implements View.OnAttachStateChangeListe
         this.opening = opening;
         w = card.getWidth();
         dp = ui.density;
-        beamPower = tone == EdgeBeam.RED ? .62f : .86f;
+        beamPower = tone == EdgeBeam.RED ? .62f : tone == EdgeBeam.GOLD ? .90f : .86f;
         Drawable bg = card.getBackground();
         capsuleRadius = isCapsuleBackground(bg);
         baseRadius = resolveRadius(bg, ui, w, card.getHeight());
         radius = Math.min(baseRadius, Math.min(w, Math.max(1, card.getHeight())) * .5f);
         int arc = tone == EdgeBeam.GREEN ? (ui.dark ? 0xff2ce08a : 0xff14a85e)
                 : tone == EdgeBeam.RED ? (ui.dark ? 0xffff6e76 : 0xffd9414a)
+                : tone == EdgeBeam.GOLD ? (ui.dark ? 0xffffd852 : 0xfff5aa12)
                 : (ui.dark ? 0xff419aff : 0xff095fe7);
         int white = tone == EdgeBeam.GREEN ? (ui.dark ? 0xffc6ffe2 : 0xff7ef2b8)
                 : tone == EdgeBeam.RED ? (ui.dark ? 0xffffcfd2 : 0xffffa6ac)
+                : tone == EdgeBeam.GOLD ? (ui.dark ? 0xfffffae6 : 0xfffff0b3)
                 : (ui.dark ? 0xffaaddff : 0xff73c6ff);
         top.setShader(new RadialGradient(0, 0, 1, arc, Ui.alpha(arc,0), Shader.TileMode.CLAMP));
         bottom.setShader(new RadialGradient(0, 0, 1, arc, Ui.alpha(arc,0), Shader.TileMode.CLAMP));
