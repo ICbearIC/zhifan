@@ -217,6 +217,19 @@ final class FilesHub {
         }
         return data;
     }
+    static final String PREF_BUILTIN_HIDDEN="builtin.hidden";
+    static boolean isBuiltinHidden(SharedPreferences appPrefs){
+        return appPrefs!=null&&appPrefs.getBoolean(PREF_BUILTIN_HIDDEN,false);
+    }
+    static boolean hasOtherLocalCourse(SharedPreferences appPrefs,String bundledId){
+        if(appPrefs==null)return false;
+        for(String key:appPrefs.getAll().keySet()){
+            if(!key.startsWith("course."))continue;
+            String cand=key.substring(7);
+            if(!cand.isEmpty()&&!cand.equals(bundledId))return true;
+        }
+        return false;
+    }
     static String pickFallbackCourse(SharedPreferences appPrefs,String bundledId,String excludingId){
         TreeMap<String,?> keys=new TreeMap<>(appPrefs.getAll());
         for(String key:keys.keySet()){
@@ -227,10 +240,19 @@ final class FilesHub {
         return bundledId==null?"":bundledId;
     }
     static boolean deleteLocalBank(Context ctx,String id,String bundledId,boolean clearProgress){
-        if(!isValidCourseId(id)||id.equals(bundledId))return false;
+        if(!isValidCourseId(id))return false;
+        SharedPreferences appPrefs=ctx.getSharedPreferences("app",Context.MODE_PRIVATE);
+        if(id.equals(bundledId)){
+            if(!hasOtherLocalCourse(appPrefs,bundledId))return false;
+            appPrefs.edit().putBoolean(PREF_BUILTIN_HIDDEN,true).commit();
+            if(clearProgress){
+                ctx.getSharedPreferences("course-"+id,Context.MODE_PRIVATE).edit().clear().commit();
+                ctx.deleteSharedPreferences("course-"+id);
+            }
+            return true;
+        }
         bankFile(ctx,id).delete();
         deleteDir(imageDir(ctx,id));
-        SharedPreferences appPrefs=ctx.getSharedPreferences("app",Context.MODE_PRIVATE);
         appPrefs.edit().remove("course."+id).commit();
         if(clearProgress){
             ctx.getSharedPreferences("course-"+id,Context.MODE_PRIVATE).edit().clear().commit();
@@ -331,7 +353,20 @@ final class FilesHub {
                 }
                 fallbackNotice[0]="已自动导入 "+inboxImported.size()+" 套题库";
             }
-            if(targetId.isEmpty()||targetId.equals(bundledId))return builtin;
+            if(targetId.isEmpty()||targetId.equals(bundledId)){
+                if(isBuiltinHidden(a.prefs)){
+                    String altId=pickFallbackCourse(a.prefs,bundledId,bundledId);
+                    if(!altId.isEmpty()&&!altId.equals(bundledId)){
+                        try{
+                            JSONObject alt=existing(altId);
+                            if(alt!=null)return alt;
+                        }catch(Exception ignored){}
+                    }
+                    a.prefs.edit().putBoolean(PREF_BUILTIN_HIDDEN,false).apply();
+                    fallbackNotice[0]="已无其他题库，已恢复内置示例";
+                }
+                return builtin;
+            }
             JSONObject data=null;
             try{data=existing(targetId);}catch(Exception ignored){}
             if(data!=null)return data;
@@ -352,6 +387,7 @@ final class FilesHub {
                 if(builtin==null){
                     builtin=new JSONObject(asset("course.json"));bundledId=builtin.getString("id");bundledTitle=builtin.getString("title");
                 }
+                if(isBuiltinHidden(a.prefs))a.prefs.edit().putBoolean(PREF_BUILTIN_HIDDEN,false).apply();
                 fallbackNotice[0]="energy-storage".equals(targetId)?"储能题库已移出内置，可在「我的题库」导入使用":"原选题库已不存在，已自动切换";
                 return builtin;
             }
@@ -441,7 +477,9 @@ final class FilesHub {
         Map<String,TextView> subViews=new LinkedHashMap<>();
         TreeMap<String,?> keys=new TreeMap<>(a.prefs.getAll());
         for(String key:keys.keySet())if(key.startsWith("course."))courseRow(list,key.substring(7),a.prefs.getString(key,""),false,subViews);
-        courseRow(list,bundledId,bundledTitle,true,subViews);
+        if(bundledId!=null&&!bundledId.isEmpty()&&(!isBuiltinHidden(a.prefs)||!hasOtherLocalCourse(a.prefs,bundledId))){
+            courseRow(list,bundledId,bundledTitle,true,subViews);
+        }
         Runnable refreshSubs=()->{
             for(Map.Entry<String,TextView> e:subViews.entrySet()){
                 e.getValue().setText(courseSubtitle(e.getKey(),false));
@@ -691,7 +729,7 @@ final class FilesHub {
                 if(!id.isEmpty())list.add(new String[]{id,title.isEmpty()?id:title});
             }
         }
-        if(bundledId!=null&&!bundledId.isEmpty()){
+        if(bundledId!=null&&!bundledId.isEmpty()&&(!isBuiltinHidden(a.prefs)||list.isEmpty())){
             list.add(new String[]{bundledId,bundledTitle==null||bundledTitle.isEmpty()?bundledId:bundledTitle});
         }
         return list;
@@ -752,7 +790,7 @@ final class FilesHub {
             }
             exportTargetId=id;pick(EXPORT);
         });
-        if(!builtin){labels.add("删除题库");actions.add(()->confirmDelete(id,title));}
+        labels.add("删除题库");actions.add(()->confirmDelete(id,title));
         new GlassSheet(a).setTitle(title)
                 .setItems(labels.toArray(new String[0]),(d,w)->actions.get(w).run())
                 .show();
@@ -797,13 +835,20 @@ final class FilesHub {
         });
     }
     void confirmDelete(String id,String title){
-        if(id==null||id.isEmpty()||id.equals(bundledId))return;
+        if(id==null||id.isEmpty())return;
+        boolean builtin=id.equals(bundledId);
+        if(builtin&&!hasOtherLocalCourse(a.prefs,bundledId)){
+            a.toast("至少保留一套题库，请先导入新题库后再删除");
+            return;
+        }
         Ui u=a.u;
         boolean active=id.equals(a.courseId());
-        boolean hasCloud=a.authStore!=null&&a.authStore.isSignedIn()
+        boolean hasCloud=!builtin&&a.authStore!=null&&a.authStore.isSignedIn()
                 &&(!a.authStore.bankContentHash(id).isEmpty()||a.authStore.hasCloudCourse(id));
         LinearLayout box=u.col();u.pad(box,4,4,4,8);
-        String msg="确定删除「"+title+"」吗？删除后需重新导入题库文件才能使用。"
+        String msg=(builtin
+                ?"确定删除内置题库「"+title+"」吗？删除后将不再显示在题库列表中（删空全部自定义题库时会自动恢复）。"
+                :"确定删除「"+title+"」吗？删除后需重新导入题库文件才能使用。")
                 +(active?"\n当前正在使用该题库，删除后将自动切换至其他可用题库。":"");
         box.addView(u.text(msg,15,u.muted,false));
         box.addView(u.gap(14));
@@ -827,20 +872,26 @@ final class FilesHub {
         deleteCourse(id,title,clearProgress,false);
     }
     void deleteCourse(String id,String title,boolean clearProgress,boolean deleteCloud){
-        if(!isValidCourseId(id)||id.equals(bundledId)){a.toast("内置示例不可删除");return;}
-        if(a.syncEngine!=null)a.syncEngine.cancelImageDownload(id);
+        if(!isValidCourseId(id))return;
+        boolean builtin=id.equals(bundledId);
+        if(builtin&&!hasOtherLocalCourse(a.prefs,bundledId)){a.toast("至少保留一套题库，请先导入新题库后再删除");return;}
+        if(!builtin&&a.syncEngine!=null)a.syncEngine.cancelImageDownload(id);
         final boolean wasActive=id.equals(a.courseId());
         work(()->deleteLocalBank(a,id,bundledId,clearProgress),ok->{
-            if(!ok)return;
+            if(!ok){
+                if(builtin)a.toast("至少保留一套题库，请先导入新题库后再删除");
+                return;
+            }
             if(a.authStore!=null)a.authStore.clearCourseLocalSync(id,clearProgress);
             a.toast("已删除「"+title+"」");
-            if(deleteCloud&&a.syncEngine!=null){
+            if(!builtin&&deleteCloud&&a.syncEngine!=null){
                 a.syncEngine.deleteCloudCourseAsync(id,res->{
                     a.toast(res.message);
                     a.invalidateTabs();
                     a.refreshTopPage();
                 });
             }
+            a.invalidateTabs();
             if(wasActive){
                 String next=pickFallbackCourse(a.prefs,bundledId,id);
                 load(next);

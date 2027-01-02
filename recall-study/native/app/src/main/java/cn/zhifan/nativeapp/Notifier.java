@@ -844,7 +844,16 @@ final class Notifier {
         }
         JSONObject builtin = loadBuiltinBank(app);
         String bundledId = builtin == null ? "" : builtin.optString("id");
-        if (selectedId == null || selectedId.isEmpty() || selectedId.equals(bundledId)) return builtin;
+        if (selectedId == null || selectedId.isEmpty() || selectedId.equals(bundledId)) {
+            if (FilesHub.isBuiltinHidden(appPrefs)) {
+                String alt = FilesHub.pickFallbackCourse(appPrefs, bundledId, bundledId);
+                if (!alt.isEmpty() && !alt.equals(bundledId)) {
+                    JSONObject altBank = readLocalBank(app, alt);
+                    if (altBank != null) return altBank;
+                }
+            }
+            return builtin;
+        }
         String fallback = FilesHub.pickFallbackCourse(appPrefs, bundledId, selectedId);
         if (!fallback.isEmpty() && !fallback.equals(bundledId)) {
             JSONObject alt = readLocalBank(app, fallback);

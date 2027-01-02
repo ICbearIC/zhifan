@@ -190,10 +190,17 @@ public final class BankIOChecks {
         // Local bank deletion & fallback checks (isolated temporary IDs)
         String tmpA = "del-test-es", tmpB = "del-test-other";
         android.content.SharedPreferences appPrefs = c.getSharedPreferences("app", android.content.Context.MODE_PRIVATE);
+        boolean origBuiltinHidden = FilesHub.isBuiltinHidden(appPrefs);
         try {
-            check(!FilesHub.deleteLocalBank(c, "example-deck", "example-deck", true), "内置示例不可删除");
+            appPrefs.edit().putBoolean(FilesHub.PREF_BUILTIN_HIDDEN, false).commit();
+            if (!FilesHub.hasOtherLocalCourse(appPrefs, "example-deck")) {
+                check(!FilesHub.deleteLocalBank(c, "example-deck", "example-deck", true), "仅剩内置示例时不可删除");
+            }
             check(!FilesHub.deleteLocalBank(c, "../bad", "example-deck", true), "拒绝非法课程 ID 删除");
             appPrefs.edit().putString("course." + tmpA, "测试A").putString("course." + tmpB, "测试B").commit();
+            check(FilesHub.deleteLocalBank(c, "example-deck", "example-deck", false), "存在其他题库时允许删除内置示例");
+            check(FilesHub.isBuiltinHidden(appPrefs), "删除内置示例后持久化隐藏标记");
+            appPrefs.edit().putBoolean(FilesHub.PREF_BUILTIN_HIDDEN, false).commit();
             try (java.io.FileOutputStream outA = FilesHub.bankFile(c, tmpA).startWrite()) {
                 outA.write("{}".getBytes("UTF-8"));
                 FilesHub.bankFile(c, tmpA).finishWrite(outA);
@@ -224,7 +231,7 @@ public final class BankIOChecks {
         } finally {
             FilesHub.bankFile(c, tmpA).delete();
             FilesHub.bankFile(c, tmpB).delete();
-            appPrefs.edit().remove("course." + tmpA).remove("course." + tmpB).commit();
+            appPrefs.edit().remove("course." + tmpA).remove("course." + tmpB).putBoolean(FilesHub.PREF_BUILTIN_HIDDEN, origBuiltinHidden).commit();
             c.deleteSharedPreferences("course-" + tmpA);
             c.deleteSharedPreferences("course-" + tmpB);
         }

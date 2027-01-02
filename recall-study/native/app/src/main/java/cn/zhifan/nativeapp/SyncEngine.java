@@ -787,7 +787,7 @@ final class SyncEngine {
 
         final Set<String> installedIds = new LinkedHashSet<>();
         installedIds.add(activeId);
-        if (bundledId != null && !bundledId.isEmpty()) installedIds.add(bundledId);
+        if (bundledId != null && !bundledId.isEmpty() && !FilesHub.isBuiltinHidden(a.prefs)) installedIds.add(bundledId);
         for (String key : a.prefs.getAll().keySet()) {
             if (key.startsWith("course.")) installedIds.add(key.substring(7));
         }
